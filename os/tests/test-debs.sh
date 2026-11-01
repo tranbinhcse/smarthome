@@ -56,6 +56,10 @@ if [ -n "$r" ]; then
   has "$u" 'HUBD_GEN_DIR=/var/lib/inix/gen '
   grep -q 'HUBD_GEN_DIR=/var/lib/inix/hubd/gen' "$u" && bad "inix-hubd: gen không được nằm trong /var/lib/inix/hubd"
   has "$r/usr/lib/tmpfiles.d/inix-hubd.conf" 'd /var/lib/inix/gen 2770 hubd inix'
+  # ghi hình camera (recorder.go): thư mục của hubd; ổ riêng gắn ở đó (fstab, nofail) thì chờ gắn xong và sửa quyền gốc ổ
+  for s in 'HUBD_REC_DIR=/srv/hubd-video' 'WantsMountsFor=/srv/hubd-video' \
+           'ExecStartPre=+/usr/bin/systemd-tmpfiles --create inix-hubd.conf'; do has "$u" "$s"; done
+  has "$r/usr/lib/tmpfiles.d/inix-hubd.conf" 'd /srv/hubd-video 0700 hubd inix'
   rm -rf "$r"
 fi
 

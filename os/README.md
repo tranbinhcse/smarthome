@@ -24,6 +24,13 @@ ISO dựa trên Debian 13, cài như một hệ điều hành; `hubd`, mosquitto
    ![Xác nhận xoá ổ](images/iso-xac-nhan-xoa-o.png)
 4. Khởi động lại, màn hình console in địa chỉ dashboard (`http://<IP>:8080`, `http://inix.local:8080`) và PIN tạm. Router lên chậm hơn máy (sau mất điện) thì hub vẫn chạy, console báo "chưa có địa chỉ IP" rồi tự đổi sang IP khi có, không cần khởi động lại.
 5. Tường lửa chỉ mở cổng của hub cho nguồn trong mạng nhà (dải IPv4 riêng `10/8`, `172.16/12`, `192.168/16`, IPv6 link-local và ULA). Mạng nhà dùng dải khác thì sửa `/etc/inix/firewall.nft`.
+6. Ghi hình camera cần ổ cứng riêng (`hubd` từ chối ghi vào ổ hệ thống). Gắn ổ thứ hai rồi, với `/dev/sdb` là ổ mới (xem `lsblk`; lệnh định dạng xoá sạch ổ):
+   ```bash
+   mkfs.ext4 /dev/sdb
+   echo "UUID=$(blkid -s UUID -o value /dev/sdb) /srv/hubd-video ext4 defaults,nofail 0 2" >> /etc/fstab
+   reboot
+   ```
+   `nofail`: ổ hỏng hay bị rút thì máy vẫn khởi động, chỉ ghi hình dừng. Thẻ "Ổ ghi hình" trong Cài đặt báo dung lượng.
 
 ## Máy dựng trên Proxmox
 
@@ -76,6 +83,7 @@ ssh -i ~/.ssh/inix_proxmox_ed25519 builder@180.93.139.233 'cd hubd && os/tests/s
 - MQTT chặn kết nối vô danh;
 - quét cổng: đúng 22, 8080, 8443, 1883, 1704, 8555/tcp và 5353, 8555/udp được mở; một cổng lạ (9999) mở trên máy thử vẫn bị tường lửa chặn;
 - `tuya-bridge` không đọc được dữ liệu riêng của `hubd` (`hubd.db`), chỉ ghi được thư mục cấu hình sinh dùng chung `/var/lib/inix/gen`;
+- ghi hình: chưa gắn ổ riêng thì `hubd` báo thư mục nằm trên ổ hệ thống; gắn ổ thứ hai (VM có `scsi1` 4 GB) theo hướng dẫn trên rồi khởi động lại thì `hubd` ghi được;
 - khởi động lại không đổi bí mật;
 - mất IP thì dịch vụ vẫn chạy và console tự báo "chưa có địa chỉ IP" (timer làm mới mỗi 30 giây).
 

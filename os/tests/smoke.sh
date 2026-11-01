@@ -54,12 +54,32 @@ r "systemctl stop inix-smoke-9999" >/dev/null 2>&1
 r "runuser -u tuya -- test -r /var/lib/inix/hubd/hubd.db" && bad "tuya đọc được hubd.db"
 r "runuser -u tuya -- test -w /var/lib/inix/gen" || bad "tuya không ghi được /var/lib/inix/gen"
 
+# ghi hình camera: chưa gắn ổ riêng thì hubd từ chối ổ hệ thống (không ghi đầy ổ hệ thống)
+jar=$(mktemp)
+curl -s -o /dev/null -c "$jar" -H 'Content-Type: application/json' \
+  -d "{\"PIN\":\"$(r sed -n 's/^HUBD_PIN=//p' /etc/inix/hubd.env)\"}" "http://$ip:8080/api/login"
+storage() { curl -s -b "$jar" "http://$ip:8080/api/rec/storage"; }
+s=$(storage); grep -q 'ổ hệ thống' <<<"$s" || bad "ghi hình: chưa gắn ổ mà hubd không báo thư mục nằm trên ổ hệ thống (${s:0:120})"
+# gắn ổ ghi hình như README: ổ trống thứ hai (test-install.sh gắn scsi1), ext4, fstab nofail, rồi bước khởi động lại dưới đây
+r sh -s <<'DISK' || bad "không gắn được ổ ghi hình thử"
+set -e
+root=$(lsblk -npo PKNAME "$(findmnt -nvo SOURCE /)")
+dev=$(lsblk -dnpo NAME,TYPE | awk '$2 == "disk" {print $1}' | grep -vx "$root")
+[ "$(echo "$dev" | wc -w)" = 1 ] || { echo "VM thử phải có đúng một ổ ngoài ổ hệ thống (test-install.sh gắn scsi1)" >&2; exit 1; }
+if ! grep -q /srv/hubd-video /etc/fstab; then
+  [ -z "$(blkid -p "$dev")" ] || { echo "$dev không trống, không định dạng" >&2; exit 1; }
+  mkfs.ext4 -q "$dev"
+  echo "UUID=$(blkid -s UUID -o value "$dev") /srv/hubd-video ext4 defaults,nofail 0 2" >> /etc/fstab
+fi
+DISK
+
 # khởi động lại: dịch vụ lên lại, bí mật không đổi
 before=$(r sha256sum /etc/inix/*.env /etc/mosquitto/inix-passwd)
 r systemctl reboot 2>/dev/null; sleep 20
 wait_up || bad "không lên lại sau khởi động lại"
 wait_active || bad "sau khởi động lại có dịch vụ không active"
 [ "$before" = "$(r sha256sum /etc/inix/*.env /etc/mosquitto/inix-passwd)" ] || bad "khởi động lại làm đổi bí mật"
+s=$(storage); grep -q '"ok":true' <<<"$s" || bad "ghi hình: đã gắn ổ riêng mà hubd không ghi được (${s:0:160})"
 
 # mất mạng: bỏ IP, dịch vụ vẫn chạy, console báo chưa có IP; rồi khởi động lại để lấy lại mạng
 r "nohup sh -c 'sleep 2; dev=\$(ip -o -4 addr show | awk \"\\\$4 ~ /^$ip\\// {print \\\$2}\"); ip -4 addr flush dev \$dev;
@@ -72,5 +92,6 @@ grep -q 'chưa có địa chỉ IP' <<<"$nonet" || bad "mất mạng: console kh
 [ "$(grep -c '^active$' <<<"$nonet")" = "$(wc -w <<<"$units")" ] || bad "mất mạng: có dịch vụ không active"
 wait_active || bad "sau bài mất mạng có dịch vụ không active"
 
+rm -f "$jar"
 [ $fail = 0 ] && echo "smoke: OK" || echo "smoke: HỎNG"
 exit $fail

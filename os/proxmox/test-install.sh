@@ -45,5 +45,6 @@ for _ in $(seq 160); do
   sleep 15
 done
 [ "$s" = stopped ] || { echo "cài quá 40 phút, xem console VM $VMID trên Proxmox" >&2; exit 1; }
-ssh $o "$PVE" "qm set $VMID --ide2 none --boot order=scsi0 >/dev/null && qm start $VMID"
+# ổ ghi hình 4 GB gắn sau khi cài (trình cài chỉ thấy một ổ); smoke.sh định dạng và gắn vào /srv/hubd-video
+ssh $o "$PVE" "qm set $VMID --ide2 none --boot order=scsi0 --scsi1 local-lvm:4,discard=on,iothread=1 >/dev/null && qm start $VMID"
 echo "đã cài xong và khởi động VM $VMID"
