@@ -44,6 +44,12 @@ Nhược điểm phải nói thẳng:
 
 **Phần cứng [Đề xuất]:** N150 với 4 cổng i226-V. Nhà chủ (có `voiced` và 10 camera) dùng 16 GB vì máy chỉ có một khe RAM. i226-V cần bước kiểm khi nhận máy (ASPM, EEE, NVM). Chưa tìm thấy hộp 4 cổng N100/N150 nào có tài liệu cấp nguồn cho ổ 3,5″ bên trong; các lựa chọn ổ ghi hình ở mục 5.5.
 
+**Thiết bị chủ nhà gửi xem (2026-11-01) [Đề xuất]:**
+- **Meraki MR33:** dùng làm AP chạy OpenWrt được; không chạy được hub (mục 4.4).
+- **Meraki MX65W:** làm router riêng chạy OpenWrt được, nhưng Wi-Fi của nó không dùng được; không chạy được hub (mục 4.4).
+- **Meraki Z1:** không dùng; OpenWrt bản hiện hành không còn hỗ trợ (mục 4.4).
+- **Mini PC MQR6:** làm hub tốt, nhưng chỉ có một cổng LAN nên muốn làm router phải thêm switch quản lý được hoặc máy router riêng (mục 5.8).
+
 **Lưu ý khi đọc:**
 1. Ngày hết hỗ trợ Aruba lấy từ trang EoL chính thức của HPE ở trên. Thông báo PDF năm 2021 ghi EOSL 2026-10-31 (320 Series) và 2026-12-30 (310 Series); các ngày này đã bị thay, nhưng vài trang bên thứ ba vẫn ghi số cũ [Nguồn 16, 17]. Chỉ SKU quản lý bằng Central (đuôi `CM`) hết sớm hơn: JW327ACM ngày 2026-10-31, JW813ACM ngày 2026-12-31.
 2. Giữ `192.168.1.0/24` cho VLAN IoT là hợp lý để thiết bị tự nối lại, nhưng **trùng dải LAN thường gặp của ONT nhà mạng**. Các VLAN mới dùng dải `10.x` cũng vì lý do này. Muốn giữ dải cũ thì ONT phải chạy bridge (PPPoE trên MiniPC) hoặc đổi dải LAN của ONT [Ước tính].
@@ -313,6 +319,45 @@ Nguồn: datasheet 320 Series và 310 Series [Nguồn 61, 62].
 - **Đồ cũ, lỗi thường gặp:** mua nhầm bản controller; bản US; AP còn gắn Central của chủ cũ, reset xong vẫn bị kéo về; APBoot cũ trên AP-315. Cách gỡ khoá Central là người bán huỷ gán hoặc HPE hỗ trợ khi có giấy tờ sở hữu (diễn đàn) [Nguồn 66]. Chỉ mua thêm IAP-xxx-RW.
 - **Bảo mật:** dịch vụ quản trị của Instant (web, SSH, PAPI UDP 8211, REST 4343) có nhiều CVE nghiêm trọng [Nguồn 76, 73]. Chỉ máy quản trị ở OWNER được vào VLAN 10.
 
+### 4.4 Thiết bị Meraki cũ chạy OpenWrt: MR33, MX65W, Z1
+
+Chủ nhà gửi ảnh và tin rao của ba máy Meraki cũ, người bán cài sẵn OpenWrt [Nguồn L17]. Máy Meraki gốc phải quản lý qua cloud của Meraki, nên khi cài OpenWrt thì không còn phụ thuộc cloud đó.
+
+| | MR33 | MX65W | Z1 |
+|---|---|---|---|
+| Loại | AP gắn trần | Router 12 cổng, có Wi-Fi | Router nhỏ có Wi-Fi |
+| Chip, RAM, flash | Qualcomm IPQ4029 (ARM), 256 MiB, NAND 128 MiB [Nguồn 196] | Broadcom BCM58625 hai nhân Cortex-A9 1,2 GHz, 2 GB, NAND 1 GB [Nguồn 200] | Atheros AR9344 (MIPS) 560 MHz, 128 MiB, flash 128 MiB (trích tìm kiếm) [Nguồn 203] |
+| Cổng mạng | 1 cổng có PoE (biểu tượng trên nhãn) [Nguồn L17]; tốc độ chưa đối chiếu datasheet | 2 WAN + 10 LAN GbE; LAN 11, 12 cấp PoE [Nguồn 200]; Meraki ghi 2 cổng PoE+, không ghi tổng công suất PoE; nguồn 90 W [Nguồn 202] | — |
+| Wi-Fi | 802.11ac Wave 2, 2×2:2 MU-MIMO, thêm một radio quét an ninh, có BLE (trích tìm kiếm) [Nguồn 198] | 2 chip Broadcom BCM43520, **OpenWrt không hỗ trợ** [Nguồn 200] | 802.11n (trích tìm kiếm) [Nguồn 203] |
+| OpenWrt 25.12 | **Có** (`meraki_mr33`, nhánh ipq40xx) [Nguồn 197] | **Có**, dùng ảnh `meraki_mx65` [Nguồn 201] | **Không**. Thêm vào nhánh cũ ar71xx năm 2016 [Nguồn 204]; diễn đàn báo không có trong 21.02 [Nguồn 205]; không có trong `ath79/nand.mk` của 25.12 [Nguồn 206] |
+| Cách cài | Mở vỏ, nối serial, nạp U-Boot đã sửa bằng `ubootwrite.py`, rồi TFTP. Wiki cảnh báo: thấy dòng báo đốt fuse trên console là máy hỏng hẳn (trích tìm kiếm) [Nguồn 196] | Không cần serial: giữ reset lúc cấp điện để vào chế độ chẩn đoán, telnet `192.168.1.1`, nạp U-Boot và initramfs từ USB, rồi `sysupgrade` qua SSH [Nguồn 200] | Cần UART (trích tìm kiếm) [Nguồn 203] |
+| Dùng được vào đâu | **AP** | **Router riêng** (chỉ có dây) | **Không dùng** |
+
+Hai máy đầu đều không chạy được hub: ARM 32-bit, RAM và flash nhỏ, OpenWrt dùng musl nên `voiced` và Soloist không chạy (mục 2.1).
+
+**MR33 làm AP [Đề xuất]:**
+- So với Aruba đang có: MR33 2×2, yếu hơn AP-325 (4×4). Bù lại, firmware OpenWrt còn được vá, còn AP-325 hết hỗ trợ ngày 2027-07-31 (mục 4.2). Không vướng khoá Activate/Central.
+- Không có Virtual Controller: `hubd` đẩy cấu hình tới từng AP, qua SSH (`uci set …`, `uci commit`, `wifi reload`) hoặc ubus JSON-RPC `POST /ubus` có ACL [Nguồn 21].
+- Bảng SSID ở mục 4.2 bước 6 dịch sang tuỳ chọn OpenWrt 25.12 như sau [Nguồn 199]:
+  - SSID Nhà: `ieee80211r '1'`; `mobility_domain` mặc định lấy từ băm tên SSID nên mọi AP cùng SSID tự trùng; `ft_psk_generate_local` mặc định bật với PSK; `ieee80211k '1'` bật luôn neighbor report và beacon report; `bss_transition '1'` cho 802.11v.
+  - SSID IoT: để `ieee80211r` mặc định `0`; `ieee80211w '1'` (PMF tuỳ chọn, hợp với ESP32).
+  - SSID Khách: bật cách ly client trên AP (tên tuỳ chọn trên 25.12 chưa đối chiếu); chặn tới các VLAN khác vẫn do tường lửa hub (mục 3.3).
+- Mỗi SSID gắn vào một VLAN trên cổng trunk duy nhất của AP. Cách khai VLAN trên MR33 với OpenWrt 25.12 chưa kiểm.
+- PoE: nhãn có biểu tượng PoE và nguồn DC 12 V 1,5 A [Nguồn L17]; chuẩn 802.3af hay at chưa kiểm từ datasheet.
+
+**MX65W làm router riêng [Đề xuất, chỉ cho nhà chủ]:**
+- Đủ cổng cho sơ đồ mục 3.2 mà khỏi cần switch riêng cho vài thiết bị đầu tiên; 2 cổng PoE+ nuôi được AP. Ngân sách PoE thực tế chưa kiểm.
+- Wi-Fi của MX65W bỏ không dùng; máy chỉ là router có dây.
+- Tốc độ định tuyến NAT trên OpenWrt chưa đo. Meraki ghi 250 Mbit/s tường lửa ở chế độ NAT, nhưng đó là số của firmware Meraki [Nguồn 202]. Gói cáp quang từ 300 Mbit/s trở lên phải đo trước khi dùng.
+- Firmware Meraki của dòng này dừng ở MX 18.1 [Nguồn 202]; với OpenWrt điều đó không còn ảnh hưởng.
+- Đi cặp với một máy hub riêng (ví dụ mini PC mục 5.8). Đây là mô hình **hai máy**, khác mục tiêu một hộp của sản phẩm, nên chỉ hợp cho nhà chủ.
+
+**Chung cho mọi máy mua lại có OpenWrt cài sẵn:**
+- Không giữ firmware người bán cài (có chặn quảng cáo, không rõ phiên bản, không rõ bên trong). Nhận máy xong, nạp lại ảnh chính thức từ downloads.openwrt.org và xoá cấu hình cũ (`sysupgrade -n`).
+- Chặn quảng cáo đặt ở dnsmasq của hub (mục 7.2), không cần trên từng AP.
+- Mua một máy thử trước: VLAN theo SSID, roaming, ESP32 trên SSID IoT, PoE từ switch; đạt rồi mới mua cả thùng.
+- Hàng Wi-Fi cũ nhập về: chuyện hợp quy tần số để chủ nhà xét sau, như các phần pháp lý khác.
+
 ## 5. Phần cứng MiniPC gợi ý
 
 ### 5.1 CPU
@@ -402,6 +447,37 @@ Chi tiết phương án C:
 5. Watchdog: bật nếu BIOS có.
 6. Ghi lại phiên bản BIOS; chỉ nâng khi có lý do.
 7. TPM (PTT) bật; ghi lại BIOS có Setup Mode cho Secure Boot, có giữ BootNext/BootOrder không (danh sách kiểm ở mục 6.10).
+
+### 5.8 Mini PC một cổng LAN (ví dụ MQR6)
+
+Chủ nhà gửi ảnh một mini PC [Nguồn L17]:
+- **Nhãn hộp:** model MQR6, CPU 6600H, RAM 12G, Storage "---", Network WiFi + LAN 1000M, nguồn 19 V 3,42 A.
+- **Bo mạch:** ghi `HAHAPPYLIFE-FP7-SE-LP`; hai khe M.2 NVMe (2280 đã có ổ, 2242 còn trống).
+- **Mặt sau:** 4 cổng USB-A, 2 HDMI, 1 cổng LAN, jack nguồn DC.
+
+FP7 là đế chip của dòng Ryzen 6000 bản laptop, nên "6600H" nhiều khả năng là AMD Ryzen 5 6600H: 6 nhân 12 luồng, Zen 3+, TDP 45 W, GPU Radeon 660M, ra 1/2022 (nguồn bên thứ ba) [Nguồn 207, 208]. Chưa kiểm trên máy thật.
+
+**Làm hub [Đề xuất]:** dư sức. CPU mạnh hơn N150 nhiều; 12 GB đủ cho `hubd`, `voiced` và 10 camera ghi hình [Ước tính, chưa đo].
+- Ảnh OS Debian 13 chạy được trên AMD x86-64. Bước kiểm i226-V ở mục 5.3 không áp dụng; chip mạng của máy này chưa biết, phải xem bằng `lspci`.
+- Chip AMD không có Quick Sync của Intel, nên các tính toán Frigate/OpenVINO ở mục 5.1 không áp dụng.
+- Điện: cục nguồn 65 W; điện lúc rảnh chưa đo, chắc chắn cao hơn N150 (TDP 6 W).
+- Không dùng Wi-Fi của máy để phát sóng (mục 3.1: Wi-Fi do AP lo).
+- 12 GB nhiều khả năng là hai thanh lệch nhau hoặc RAM hàn; số khe chưa kiểm.
+
+**Ổ cứng:**
+- Khe 2242 cho ổ hệ thống (256–512 GB là đủ, xem mục 6.2), khe 2280 cho ghi hình.
+- Thiết kế camera khuyên HDD dòng giám sát vì SSD mòn khi ghi liên tục. Có thể tính tuổi thọ SSD theo TBW in trên datasheet: 10 camera ghi khoảng 158 TB/năm (mục 5.5), nên số năm ≈ TBW ÷ 158. Ví dụ ổ ghi 1.200 TBW dùng được khoảng 7,6 năm; 4 camera (~63 TB/năm) thì gấp 2,5 lần [Ước tính].
+- Nếu cần dung lượng lớn: HDD 3,5″ qua USB 3, kèm rủi ro reset UAS ở mục 5.5.
+
+**Làm router: chỉ có một cổng LAN.** Ba cách [Đề xuất]:
+
+| Cách | Làm thế nào | Được | Mất |
+|---|---|---|---|
+| A. Router trên một cổng (router-on-a-stick) | ONT cắm vào cổng access thuộc VLAN WAN riêng trên switch quản lý được; cổng của MQR6 là trunk mang cả WAN lẫn các VLAN mục 3.1 | Không thêm phần cứng ngoài switch đã cần cho AP | Switch thành điểm sống còn; cấu hình sai là WAN lộ vào LAN. Cổng 1 Gbit/s song công: tải xuống đi chiều nhận từ ONT và chiều gửi tới máy, nên một chiều vẫn gần 1 Gbit/s, nhưng tải lên và tải xuống cùng lúc thì chia nhau [Ước tính] |
+| B. Thêm card mạng USB | Dùng 1–2 card USB 3 Ethernet làm WAN/LAN | Có cổng WAN riêng | Card USB chạy 24/7 làm router: độ ổn định chưa kiểm |
+| C. Hai máy | MX65 chạy OpenWrt (mục 4.4) hoặc một hộp 4 cổng làm router; MQR6 chỉ làm hub | Router và hub độc lập; hub khởi động lại không ảnh hưởng internet | Hai máy, hai lớp cập nhật; khác mục tiêu một hộp của sản phẩm |
+
+Kết luận: MQR6 hợp làm hub cho nhà chủ theo cách C hoặc A. Với sản phẩm Hub Center, hộp 4 cổng (mục 5.2) vẫn là khuyến nghị.
 
 ## 6. Đóng gói thành ảnh OS
 
@@ -635,6 +711,10 @@ Cả mục này là [Đề xuất], chưa dựng thử.
 | PPPoE với networkd không có sẵn; route mặc định sai sau khi `ppp0` lên (diễn đàn, cũ) | Thấp | Thử trên máy thật trước ngày chuyển |
 | CGNAT chặn WireGuard | Thấp | Tailscale |
 | mDNS không tới điện thoại vì `broadcast-filter` | Thấp | `Unicast-ARP-Only` trên SSID Nhà, IoT |
+| Máy Meraki mua lại chạy firmware OpenWrt do người bán tự làm, không rõ phiên bản và nội dung | Cao | Nạp lại ảnh chính thức, `sysupgrade -n` (mục 4.4) |
+| Cài OpenWrt lên MR33 qua serial làm hỏng máy | Trung bình | Để người bán làm bước mở khoá; thử một máy trước (mục 4.4) |
+| MX65 định tuyến NAT không đủ nhanh cho gói cáp quang | Trung bình | Đo trước khi dùng; dùng hộp 4 cổng nếu không đạt (mục 4.4) |
+| Router trên một cổng: switch cấu hình sai làm WAN lộ vào LAN | Trung bình | Cổng WAN là access riêng; khoá trang quản trị switch; kiểm sau mỗi lần đổi (mục 5.8) |
 
 ## 9. Câu hỏi chủ nhà cần chốt
 
@@ -658,6 +738,8 @@ Cả mục này là [Đề xuất], chưa dựng thử.
 18. **Secure Boot ở bản đầu hay để sau?** Mặc định: để sau. Bản đầu dùng root verity, bản cập nhật có ký, `/var` khoá bằng TPM2 (mục 6.10).
 19. **Ảnh OS có cho cài lên PC x86 cũ của người dùng không?** Mặc định: chưa ở bản đầu; chỉ hỗ trợ bo đã kiểm. Nếu sau này cho cài thì làm như bản x86-64 UEFI chung của HAOS [Nguồn 182], và tắt chức năng router (câu 17).
 20. **Bản Hub Center 4 GB có kèm `voiced` không?** Mặc định: không. `voiced` dùng 615–860 MiB và chỉ bật trên máy 8–16 GB (mục 5.4).
+21. **AP cho nhà chủ: Aruba đang có hay MR33 chạy OpenWrt?** Mặc định: dùng Aruba đang có trước; mua một MR33 thử, thay dần AP-325 trước 2027-07-31 nếu đạt (mục 4.4).
+22. **Nhà chủ dùng một máy hay hai máy?** Mặc định: một hộp 4 cổng như khuyến nghị. Nếu dùng MQR6 làm hub thì router là MX65 chạy OpenWrt (cách C) hoặc router trên một cổng qua switch (cách A) (mục 5.8).
 
 ## 10. Nguồn
 
@@ -679,6 +761,7 @@ Tệp nội bộ (đọc, không sửa):
 - L14. `voiced/voiced.py` (nghe `("", 8090)`, gọi `{url}/chat/completions`, chỉ nhập thẳng `vieneu`, `sherpa_onnx`, `numpy`, `paho.mqtt`), `voiced/Dockerfile` (`python:3.12-slim`, `HF_HUB_OFFLINE=1`, `NUMBA_CACHE_DIR`), `voiced/requirements.txt`
 - L15. `go2rtc/go2rtc.yaml` (`api.listen: ":1984"`, `webrtc.candidates: 192.168.1.254:8555`), `mosquitto/mosquitto.conf` (`listener 1883 0.0.0.0`), `mosquitto/start.sh`, `hikbridge/main.go` (`MQTT_HOST` mặc định `mosquitto`)
 - L16. `docs/2026-10-26-trung-tam-dieu-khien-nha-design.md`, mục 6 (Docker Compose trên máy thử; cập nhật bằng `git pull` và `docker compose up -d --build`)
+- L17. Ảnh và tin rao chủ nhà gửi ngày 2026-11-01: nhãn đáy Meraki MR33 (`MR33-HW`, 12 V 1,5 A, biểu tượng PoE) kèm tin rao 330.000 ₫/bộ mới, 250.000 ₫/bộ khi lấy 8 bộ, phí mở khoá cài 30.000 ₫; ảnh quảng cáo Meraki Z1 chạy OpenWrt của người bán; nhãn hộp, bo mạch và mặt sau mini PC MQR6
 
 Nguồn ngoài:
 
@@ -877,3 +960,16 @@ Nguồn ngoài:
 193. firewalla/firewalla — https://github.com/firewalla/firewalla
 194. PyPI, tinytuya 1.17.4 — https://pypi.org/pypi/tinytuya/1.17.4/json
 195. PyPI, tuya-device-sharing-sdk 0.2.15 — https://pypi.org/pypi/tuya-device-sharing-sdk/0.2.15/json
+196. OpenWrt wiki, Meraki MR33 — https://openwrt.org/toh/meraki/mr33 (trích tìm kiếm, trang chặn truy cập tự động)
+197. OpenWrt 25.12, ipq40xx/image/generic.mk — https://github.com/openwrt/openwrt/blob/openwrt-25.12/target/linux/ipq40xx/image/generic.mk
+198. Meraki MR33 datasheet (bản sao) — https://cdn.blueally.com/cloudwifiworks/datasheets/meraki_datasheet_mr33.pdf (trích tìm kiếm)
+199. OpenWrt 25.12, wifi-scripts hostapd.sh — https://github.com/openwrt/openwrt/blob/openwrt-25.12/package/network/config/wifi-scripts/files/lib/netifd/hostapd.sh
+200. OpenWrt commit, bcm53xx: thêm Meraki MX64/MX65 — https://github.com/openwrt/openwrt/commit/d14cfa3ecacedbaa19363e7b6368a0637dea711e
+201. OpenWrt 25.12, bcm53xx/image/Makefile — https://github.com/openwrt/openwrt/blob/openwrt-25.12/target/linux/bcm53xx/image/Makefile
+202. Meraki, MX64 and MX65 Overview and Specifications — https://documentation.meraki.com/MX/MX_Overviews_and_Specifications/MX64_and_MX65_Overview_and_Specifications
+203. OpenWrt wiki, Meraki Z1 — https://openwrt.org/toh/meraki/z1 (trích tìm kiếm)
+204. openwrt-devel 4/2016, add support for Cisco Z1 — https://lists.openwrt.org/pipermail/openwrt-devel/2016-April/014847.html
+205. Diễn đàn OpenWrt, Meraki Z1 and 21.02.0 Stable — https://forum.openwrt.org/t/meraki-z1-and-21-02-0-stable/105674 (diễn đàn)
+206. OpenWrt 25.12, ath79/image/nand.mk — https://github.com/openwrt/openwrt/blob/openwrt-25.12/target/linux/ath79/image/nand.mk
+207. TechPowerUp, AMD Ryzen 5 6600H — https://techpowerup.com/cpu-specs/ryzen-5-6600h.c2525 (bên thứ ba)
+208. Notebookcheck, AMD Ryzen 5 6600H — https://www.notebookcheck.com/AMD-Ryzen-5-6600H-Prozessor-Benchmarks-und-Specs.589890.0.html (bên thứ ba)
