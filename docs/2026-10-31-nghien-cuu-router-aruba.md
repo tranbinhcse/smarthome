@@ -48,7 +48,7 @@ Nhược điểm phải nói thẳng:
 - **Meraki MR33:** dùng làm AP chạy OpenWrt được; không chạy được hub (mục 4.4).
 - **Meraki MX65W:** làm router riêng chạy OpenWrt được, nhưng Wi-Fi của nó không dùng được; không chạy được hub (mục 4.4).
 - **Meraki Z1:** không dùng; OpenWrt bản hiện hành không còn hỗ trợ (mục 4.4).
-- **Mini PC MQR6:** làm hub tốt, nhưng chỉ có một cổng LAN nên muốn làm router phải thêm switch quản lý được hoặc máy router riêng (mục 5.8).
+- **Mini PC MQR6:** làm hub tốt, nhưng chỉ có một cổng LAN nên muốn làm router phải thêm switch quản lý được hoặc máy router riêng (mục 5.8). **Chủ nhà bỏ qua (2026-11-01):** giá khoảng 7 triệu ₫, quá cao.
 
 **Lưu ý khi đọc:**
 1. Ngày hết hỗ trợ Aruba lấy từ trang EoL chính thức của HPE ở trên. Thông báo PDF năm 2021 ghi EOSL 2026-10-31 (320 Series) và 2026-12-30 (310 Series); các ngày này đã bị thay, nhưng vài trang bên thứ ba vẫn ghi số cũ [Nguồn 16, 17]. Chỉ SKU quản lý bằng Central (đuôi `CM`) hết sớm hơn: JW327ACM ngày 2026-10-31, JW813ACM ngày 2026-12-31.
@@ -450,6 +450,8 @@ Chi tiết phương án C:
 
 ### 5.8 Mini PC một cổng LAN (ví dụ MQR6)
 
+> **Chủ nhà bỏ qua MQR6 (2026-11-01):** tin rao ghi "SOAYAN MQR6 AMD Ryzen 5 6600H 8GB/16GB DDR5", giá khoảng 7 triệu ₫, quá cao. Phần dưới giữ lại làm mốc cho các mini PC một cổng khác.
+
 Chủ nhà gửi ảnh một mini PC [Nguồn L17]:
 - **Nhãn hộp:** model MQR6, CPU 6600H, RAM 12G, Storage "---", Network WiFi + LAN 1000M, nguồn 19 V 3,42 A.
 - **Bo mạch:** ghi `HAHAPPYLIFE-FP7-SE-LP`; hai khe M.2 NVMe (2280 đã có ổ, 2242 còn trống).
@@ -739,7 +741,7 @@ Cả mục này là [Đề xuất], chưa dựng thử.
 19. **Ảnh OS có cho cài lên PC x86 cũ của người dùng không?** Mặc định: chưa ở bản đầu; chỉ hỗ trợ bo đã kiểm. Nếu sau này cho cài thì làm như bản x86-64 UEFI chung của HAOS [Nguồn 182], và tắt chức năng router (câu 17).
 20. **Bản Hub Center 4 GB có kèm `voiced` không?** Mặc định: không. `voiced` dùng 615–860 MiB và chỉ bật trên máy 8–16 GB (mục 5.4).
 21. **AP cho nhà chủ: Aruba đang có hay MR33 chạy OpenWrt?** Mặc định: dùng Aruba đang có trước; mua một MR33 thử, thay dần AP-325 trước 2027-07-31 nếu đạt (mục 4.4).
-22. **Nhà chủ dùng một máy hay hai máy?** Mặc định: một hộp 4 cổng như khuyến nghị. Nếu dùng MQR6 làm hub thì router là MX65 chạy OpenWrt (cách C) hoặc router trên một cổng qua switch (cách A) (mục 5.8).
+22. **Nhà chủ dùng một máy hay hai máy?** Mặc định: một hộp 4 cổng như khuyến nghị. MQR6 đã bị loại vì giá; nếu sau này chọn một mini PC một cổng khác làm hub thì router là MX65 chạy OpenWrt (cách C) hoặc router trên một cổng qua switch (cách A) (mục 5.8).
 
 ## 10. Nguồn
 
