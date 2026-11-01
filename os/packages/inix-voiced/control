@@ -1,0 +1,9 @@
+Package: inix-voiced
+Version: @VERSION@
+Architecture: amd64
+Maintainer: iNIX <dev@inix.vn>
+Depends: inix-hubd (= @VERSION@), python3 (>= 3.13), python3 (<< 3.14), libsndfile1
+Section: misc
+Priority: optional
+Description: iNIX Smart: trợ lý giọng nói chạy trong máy (voiced)
+ Nhận giọng nói tiếng Việt và đọc câu trả lời ngay trên hub; mô hình nằm sẵn, chạy khi mất internet.

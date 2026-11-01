@@ -45,6 +45,32 @@ stage_inix_base() {
 
 stage_inix_smart_os() { :; }   # gói gộp: chỉ có Depends
 
+# venv dựng thẳng ở /opt/inix/<dịch vụ> trên máy dựng (venv không dời chỗ được), Python 3.13 của Debian.
+# ponytail: ghim phiên bản như requirements.txt hiện có, chưa khoá băm từng wheel; khoá băm làm ở kế hoạch 3 (kho cập nhật).
+venv() {
+  v=/opt/inix/$1
+  sudo install -d -o "$(id -u)" -g "$(id -g)" "$v"
+  python3 -m venv --clear "$v"
+  "$v/bin/pip" install -q --disable-pip-version-check -r "$2"
+}
+
+stage_inix_tuya_bridge() {
+  v=/opt/inix/tuya-bridge
+  venv tuya-bridge tuya-bridge/requirements.txt
+  install -d "$v/app" && install -m 0644 tuya-bridge/bridge.py tuya-bridge/gen_config.py tuya-bridge/qrsetup.py "$v/app/"
+  "$v/bin/python" -m compileall -q "$v" >/dev/null   # /opt chỉ đọc lúc chạy (ProtectSystem=strict)
+  install -d "$1/opt/inix" && cp -a "$v" "$1/opt/inix/"
+}
+
+stage_inix_voiced() {
+  v=/opt/inix/voiced models=$cache/voiced-models
+  venv voiced voiced/requirements.txt
+  install -d "$v/app" && install -m 0644 voiced/voiced.py "$v/app/"
+  "$v/bin/python" -m compileall -q "$v" >/dev/null
+  [ -s "$models/speaker/campplus.onnx" ] || VOICED_MODELS=$models "$v/bin/python" voiced/fetch_models.py
+  install -d "$1/opt/inix" "$1/usr/share/inix/voiced" && cp -a "$v" "$1/opt/inix/" && cp -a "$models" "$1/usr/share/inix/voiced/models"
+}
+
 build() {
   pkg=$1 src=$root/os/packages/$1
   [ -f "$src/control" ] || { echo "không có gói $pkg" >&2; exit 1; }
@@ -67,7 +93,7 @@ build() {
     fi
   } > "$st/DEBIAN/postinst"
   chmod 0755 "$st/DEBIAN/postinst"
-  dpkg-deb --root-owner-group --build "$st" "$out/${pkg}_${ver}_amd64.deb" >/dev/null
+  dpkg-deb --root-owner-group -Zzstd --build "$st" "$out/${pkg}_${ver}_amd64.deb" >/dev/null
   rm -rf "$st"
   echo "đã dựng $out/${pkg}_${ver}_amd64.deb"
 }

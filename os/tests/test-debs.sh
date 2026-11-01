@@ -15,9 +15,15 @@ check_unit() {
   [ -f "$tmp/usr/lib/systemd/system/$unit" ] || { bad "$pkg: thiếu $unit"; rm -rf "$tmp"; return; }
   # cây kiểm = unit hệ thống của máy dựng (sysinit.target…) + file của gói; xoá sau khi kiểm, giữ R chỉ có file của gói
   v=$(mktemp -d); cp -a "$tmp/." "$v/"; mkdir -p "$v/usr/lib/systemd/system"; cp -an /usr/lib/systemd/system/. "$v/usr/lib/systemd/system/"
-  # lệnh Exec* thuộc gói phụ thuộc (vd /usr/sbin/nft của nftables): lấy từ máy dựng; không có ở đâu thì verify báo thiếu
+  # lệnh Exec* thuộc gói phụ thuộc (vd /usr/sbin/nft của nftables, /usr/bin/python3 mà venv trỏ tới): lấy từ máy dựng.
+  # Đi theo chuỗi symlink bên trong cây kiểm; chỉ chép vào đường dẫn chưa có trong cây, không ghi ra ngoài cây.
   for x in $(sed -n 's/^Exec[A-Za-z]*=[-@!+:]*\(\/[^ ]*\).*/\1/p' "$tmp/usr/lib/systemd/system/$unit"); do
-    [ -e "$v$x" ] || [ ! -e "$x" ] || install -D "$x" "$v$x"
+    p=$x
+    for _ in 1 2 3 4 5 6; do
+      if [ -L "$v$p" ]; then t=$(readlink "$v$p"); case $t in /*) p=$t ;; *) p=$(dirname "$p")/$t ;; esac; continue; fi
+      [ -e "$v$p" ] || [ ! -e "$p" ] || { mkdir -p "$v$(dirname "$p")"; cp -L "$p" "$v$p"; }
+      break
+    done
   done
   # verify chỉ cảnh báo (mã 0) với khoá sai chính tả: có dòng nào ra stderr cũng tính là hỏng
   if ! systemd-analyze verify --root="$v" "/usr/lib/systemd/system/$unit" >/dev/null 2>"$v.err" || [ -s "$v.err" ]; then
@@ -94,6 +100,30 @@ if [ -n "$r" ]; then
   has "$m" 'allow_anonymous false'
   plugin=$(sed -n 's/^plugin //p' "$m"); [ -f "$plugin" ] || bad "plugin mosquitto không có ở $plugin"
   has "$r/usr/lib/systemd/system/mosquitto.service.d/inix.conf" 'ExecStartPre=/usr/lib/inix/mosquitto-prestart'
+  rm -rf "$r"
+fi
+
+# --- inix-tuya-bridge
+check_unit inix-tuya-bridge inix-tuya-bridge.service; r=$R
+if [ -n "$r" ]; then
+  u=$r/usr/lib/systemd/system/inix-tuya-bridge.service
+  for s in 'AmbientCapabilities=CAP_NET_RAW' 'CapabilityBoundingSet=CAP_NET_RAW' 'MQTT_HOST=127.0.0.1' \
+           'TUYA_GEN=/var/lib/inix/hubd/gen/tuya.yaml' 'EnvironmentFile=/etc/inix/tuya-bridge.env'; do has "$u" "$s"; done
+  getcap -r "$r/opt" 2>/dev/null | grep -q . && bad "inix-tuya-bridge: không được setcap trên python (dùng AmbientCapabilities)"
+  "$r/opt/inix/tuya-bridge/bin/python" -c 'import tinytuya, paho.mqtt.client, tuya_sharing, qrcode, qrcode.image.svg' ||
+    bad "venv tuya-bridge thiếu thư viện"
+  rm -rf "$r"
+fi
+
+# --- inix-voiced
+check_unit inix-voiced inix-voiced.service; r=$R
+if [ -n "$r" ]; then
+  u=$r/usr/lib/systemd/system/inix-voiced.service
+  for s in 'VOICED_LISTEN=127.0.0.1:8090' 'VOICED_MODELS=/usr/share/inix/voiced/models' 'HF_HUB_OFFLINE=1' \
+           'EnvironmentFile=/etc/inix/voiced.env' 'MemoryMax='; do has "$u" "$s"; done
+  grep -q MemoryDenyWriteExecute "$u" && bad "inix-voiced không được MemoryDenyWriteExecute (numba sinh mã lúc chạy)"
+  "$r/opt/inix/voiced/bin/python" -c 'import sherpa_onnx, vieneu, paho.mqtt.client' || bad "venv voiced thiếu thư viện"
+  [ -s "$r/usr/share/inix/voiced/models/speaker/campplus.onnx" ] || bad "inix-voiced: thiếu mô hình"
   rm -rf "$r"
 fi
 
