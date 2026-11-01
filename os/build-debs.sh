@@ -39,8 +39,11 @@ stage_inix_base() {
   install -D -m 0644 $s/inix-acl "$1/etc/mosquitto/inix-acl"
   install -D -m 0644 $s/mosquitto-dropin.conf "$1/usr/lib/systemd/system/mosquitto.service.d/inix.conf"
   install -D -m 0644 $s/spotify-connect.avahi "$1/etc/avahi/services/spotify-connect.service"
+  install -D -m 0644 $s/grub.cfg "$1/etc/default/grub.d/inix.cfg"
+  install -D -m 0644 $s/sshd.conf "$1/etc/ssh/sshd_config.d/inix.conf"
   printf '%s\n' /etc/inix/config.yaml /etc/inix/firewall.nft /etc/mosquitto/conf.d/inix.conf \
-    /etc/mosquitto/inix-acl /etc/avahi/services/spotify-connect.service > "$1/DEBIAN/conffiles"
+    /etc/mosquitto/inix-acl /etc/avahi/services/spotify-connect.service /etc/default/grub.d/inix.cfg \
+    /etc/ssh/sshd_config.d/inix.conf > "$1/DEBIAN/conffiles"
 }
 
 stage_inix_smart_os() { :; }   # gói gộp: chỉ có Depends

@@ -1,0 +1,5 @@
+inix-smart-os
+openssh-server
+chrony
+nftables
+avahi-daemon

@@ -1,0 +1,13 @@
+tasksel
+tasksel-data
+btrfs-progs
+linux-image-amd64
+grub-efi-amd64
+grub-efi-amd64-bin
+grub-efi-amd64-signed
+shim-signed
+intel-microcode
+amd64-microcode
+firmware-iwlwifi
+firmware-realtek
+firmware-misc-nonfree

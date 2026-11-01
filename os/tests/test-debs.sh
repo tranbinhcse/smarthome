@@ -100,6 +100,8 @@ if [ -n "$r" ]; then
   has "$m" 'allow_anonymous false'
   plugin=$(sed -n 's/^plugin //p' "$m"); [ -f "$plugin" ] || bad "plugin mosquitto không có ở $plugin"
   has "$r/usr/lib/systemd/system/mosquitto.service.d/inix.conf" 'ExecStartPre=/usr/lib/inix/mosquitto-prestart'
+  has "$r/etc/default/grub.d/inix.cfg" 'GRUB_DISTRIBUTOR="iNIX Smart OS"'
+  has "$r/etc/ssh/sshd_config.d/inix.conf" 'PasswordAuthentication no'
   rm -rf "$r"
 fi
 
