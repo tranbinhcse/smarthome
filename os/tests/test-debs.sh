@@ -15,6 +15,10 @@ check_unit() {
   [ -f "$tmp/usr/lib/systemd/system/$unit" ] || { bad "$pkg: thiếu $unit"; rm -rf "$tmp"; return; }
   # cây kiểm = unit hệ thống của máy dựng (sysinit.target…) + file của gói; xoá sau khi kiểm, giữ R chỉ có file của gói
   v=$(mktemp -d); cp -a "$tmp/." "$v/"; mkdir -p "$v/usr/lib/systemd/system"; cp -an /usr/lib/systemd/system/. "$v/usr/lib/systemd/system/"
+  # lệnh Exec* thuộc gói phụ thuộc (vd /usr/sbin/nft của nftables): lấy từ máy dựng; không có ở đâu thì verify báo thiếu
+  for x in $(sed -n 's/^Exec[A-Za-z]*=[-@!+:]*\(\/[^ ]*\).*/\1/p' "$tmp/usr/lib/systemd/system/$unit"); do
+    [ -e "$v$x" ] || [ ! -e "$x" ] || install -D "$x" "$v$x"
+  done
   # verify chỉ cảnh báo (mã 0) với khoá sai chính tả: có dòng nào ra stderr cũng tính là hỏng
   if ! systemd-analyze verify --root="$v" "/usr/lib/systemd/system/$unit" >/dev/null 2>"$v.err" || [ -s "$v.err" ]; then
     bad "$pkg: systemd-analyze verify $unit"; sed 's/^/    /' "$v.err"
@@ -61,6 +65,46 @@ if [ -n "$r" ]; then
   has "$y" 'listen: "127.0.0.1:1984"'
   grep -q candidates "$y" && bad "go2rtc.yaml không được ghi candidates"
   rm -rf "$r"
+fi
+
+# --- inix-base
+for u in inix-firstboot.service inix-firewall.service inix-issue.service; do
+  check_unit inix-base $u; [ -n "$R" ] && rm -rf "$R"
+done
+check_unit inix-base inix-firstboot.service; r=$R
+if [ -n "$r" ]; then
+  for p in mosquitto nftables chrony avahi-daemon openssh-server; do
+    depends inix-base | grep -qw "$p" || bad "inix-base: Depends thiếu $p"
+  done
+  for f in usr/lib/inix/firstboot usr/lib/inix/mosquitto-prestart usr/lib/inix/issue usr/lib/inix/os-release \
+           etc/inix/config.yaml etc/inix/firewall.nft etc/mosquitto/conf.d/inix.conf etc/mosquitto/inix-acl \
+           usr/lib/systemd/system/mosquitto.service.d/inix.conf etc/avahi/services/spotify-connect.service; do
+    [ -e "$r/$f" ] || bad "inix-base: thiếu /$f"
+  done
+  has "$r/usr/lib/inix/os-release" 'NAME="iNIX Smart OS"'
+  has "$r/usr/lib/inix/os-release" 'ID_LIKE=debian'
+  has "$r/usr/lib/inix/os-release" "VERSION_ID=\"$(cat os/VERSION)\""
+  sudo nft -c -f "$r/etc/inix/firewall.nft" || bad "firewall.nft sai cú pháp"
+  rules=$(sed 's/#.*//' "$r/etc/inix/firewall.nft")   # bỏ chú thích trước khi dò
+  echo "$rules" | grep -q 'flush ruleset' && bad "firewall.nft không được flush ruleset"
+  for port in 22 8080 8443 1883 1704 8555; do echo "$rules" | grep -qw "$port" || bad "firewall.nft thiếu $port"; done
+  for port in 1984 8090; do echo "$rules" | grep -qw "$port" && bad "firewall.nft không được mở $port"; done
+  m=$r/etc/mosquitto/conf.d/inix.conf
+  has "$m" 'password_file /etc/mosquitto/inix-passwd'
+  has "$m" 'allow_anonymous false'
+  plugin=$(sed -n 's/^plugin //p' "$m"); [ -f "$plugin" ] || bad "plugin mosquitto không có ở $plugin"
+  has "$r/usr/lib/systemd/system/mosquitto.service.d/inix.conf" 'ExecStartPre=/usr/lib/inix/mosquitto-prestart'
+  rm -rf "$r"
+fi
+
+# --- inix-smart-os (gói gộp)
+d=$(deb inix-smart-os)
+if [ -n "$d" ]; then
+  for p in inix-base inix-hubd inix-hikbridge inix-go2rtc inix-tuya-bridge inix-voiced openssh-server; do
+    depends inix-smart-os | grep -qw "$p" || bad "inix-smart-os: Depends thiếu $p"
+  done
+else
+  bad "inix-smart-os: chưa có .deb"
 fi
 
 [ $fail = 0 ] && echo "test-debs: OK" || echo "test-debs: HỎNG"

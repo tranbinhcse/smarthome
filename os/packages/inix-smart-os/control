@@ -1,0 +1,9 @@
+Package: inix-smart-os
+Version: @VERSION@
+Architecture: amd64
+Maintainer: iNIX <dev@inix.vn>
+Depends: inix-base (= @VERSION@), inix-hubd (= @VERSION@), inix-hikbridge (= @VERSION@), inix-go2rtc (= @VERSION@), inix-tuya-bridge (= @VERSION@), inix-voiced (= @VERSION@), openssh-server, chrony
+Section: misc
+Priority: optional
+Description: iNIX Smart OS (gói gộp)
+ Cài gói này là có đủ hub trung tâm iNIX Smart chạy bằng systemd.

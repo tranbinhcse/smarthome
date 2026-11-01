@@ -1,0 +1,56 @@
+#!/bin/sh
+# Sinh bí mật riêng của máy ở lần khởi động đầu (iNIX Smart OS). Không bí mật nào nằm trong ảnh cài.
+# An toàn khi mất điện giữa chừng: giá trị sinh một lần vào /etc/inix/secrets (ghi file tạm rồi đổi tên),
+# các file .env và mật khẩu mosquitto dựng lại từ đó, cờ xong ghi sau cùng. INIX_ROOT: gốc giả cho test.
+set -eu
+R=${INIX_ROOT:-}
+etc=$R/etc/inix done=$R/var/lib/inix/firstboot.done
+[ -f "$done" ] && exit 0
+umask 077
+mkdir -p "$etc" "$R/var/lib/inix" "$R/etc/mosquitto"
+
+rnd() { head -c 48 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32; }
+put() { printf '%s\n' "$2" > "$1.tmp" && mv "$1.tmp" "$1"; }   # ghi trọn hoặc không ghi
+
+state=$etc/secrets
+if [ ! -s "$state" ]; then
+  n=$(od -An -N4 -tu4 /dev/urandom | tr -dc 0-9)
+  put "$state" "PIN=$(printf '%06d' $((n % 1000000)))
+HUBD_PASS=$(rnd)
+ADMIN_PASS=$(rnd)
+TUYA_PASS=$(rnd)
+NODE_PASS=$(rnd)
+HIK_PASS=$(rnd)
+VOICED_PASS=$(rnd)
+CAMERA_TOKEN=$(rnd)$(rnd)
+ASSISTANT_TOKEN=$(rnd)$(rnd)"
+fi
+. "$state"
+
+put "$etc/hubd.env" "HUBD_PIN=$PIN
+HUBD_MQTT_USER=hubd
+HUBD_MQTT_PASS=$HUBD_PASS
+HUBD_MQTT_ADMIN_USER=hubd-admin
+HUBD_MQTT_ADMIN_PASS=$ADMIN_PASS
+HUBD_CAMERA_TOKEN=$CAMERA_TOKEN
+HUBD_ASSISTANT_TOKEN=$ASSISTANT_TOKEN"
+put "$etc/hikbridge.env" "MQTT_USER=hik
+MQTT_PASS=$HIK_PASS
+HUBD_CAMERA_TOKEN=$CAMERA_TOKEN"
+put "$etc/tuya-bridge.env" "MQTT_USER=tuya
+MQTT_PASS=$TUYA_PASS"
+put "$etc/voiced.env" "MQTT_USER=voiced
+MQTT_PASS=$VOICED_PASS
+HUBD_ASSISTANT_TOKEN=$ASSISTANT_TOKEN"
+put "$etc/mosquitto.env" "MQTT_ADMIN_USER=hubd-admin
+MQTT_ADMIN_PASS=$ADMIN_PASS"
+
+pw=$R/etc/mosquitto/inix-passwd
+: > "$pw.tmp"
+for u in hubd:$HUBD_PASS tuya:$TUYA_PASS node:$NODE_PASS hik:$HIK_PASS voiced:$VOICED_PASS; do
+  mosquitto_passwd -b "$pw.tmp" "${u%%:*}" "${u#*:}"
+done
+chgrp mosquitto "$pw.tmp" 2>/dev/null && chmod 0640 "$pw.tmp" || true
+mv "$pw.tmp" "$pw"
+
+: > "$done"

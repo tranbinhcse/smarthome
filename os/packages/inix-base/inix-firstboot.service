@@ -1,0 +1,12 @@
+[Unit]
+Description=iNIX Smart OS: sinh bí mật riêng của máy ở lần khởi động đầu
+ConditionPathExists=!/var/lib/inix/firstboot.done
+Before=mosquitto.service inix-hubd.service inix-hikbridge.service inix-tuya-bridge.service inix-voiced.service inix-issue.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/inix/firstboot
+
+[Install]
+WantedBy=multi-user.target

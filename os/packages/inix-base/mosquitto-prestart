@@ -1,0 +1,14 @@
+#!/bin/sh
+# ExecStartPre của mosquitto trong iNIX Smart OS (thay mosquitto/start.sh của bản Docker).
+# Lần đầu tạo file plugin với đúng một tài khoản quản trị; không để plugin tự sinh (bản tự sinh có "democlient" toàn quyền).
+set -eu
+f=/var/lib/mosquitto/dynamic-security.json
+user=${MQTT_ADMIN_USER:-hubd-admin}
+[ -n "${MQTT_ADMIN_PASS:-}" ] || { echo "thiếu MQTT_ADMIN_PASS trong /etc/inix/mosquitto.env" >&2; exit 1; }
+umask 077
+if [ ! -f "$f" ]; then
+  mosquitto_ctrl dynsec init "$f" "$user" "$MQTT_ADMIN_PASS" >/dev/null
+else
+  mosquitto_ctrl -f "$f" dynsec setClientPassword "$user" "$MQTT_ADMIN_PASS" >/dev/null || true
+fi
+chown mosquitto:mosquitto "$f"

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Dòng giới thiệu trên console (agetty đọc /run/issue.d): địa chỉ dashboard, và PIN tạm của bản thử (kế hoạch 1).
+set -eu
+ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
+pin=$(sed -n 's/^HUBD_PIN=//p' /etc/inix/hubd.env 2>/dev/null || true)
+mkdir -p /run/issue.d
+{
+  echo "iNIX Smart OS"
+  if [ -n "$ip" ]; then echo "Dashboard: http://$ip:8080   https://inix.local:8443"
+  else echo "Dashboard: chưa có địa chỉ IP, kiểm tra cáp mạng"; fi
+  [ -z "$pin" ] || echo "PIN tạm (bản thử): $pin"
+  echo
+} > /run/issue.d/50-inix.issue

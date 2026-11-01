@@ -29,13 +29,30 @@ stage_inix_go2rtc() {
   echo /etc/inix/go2rtc.yaml > "$1/DEBIAN/conffiles"
 }
 
+stage_inix_base() {
+  s=os/packages/inix-base
+  install -m 0755 $s/firstboot $s/mosquitto-prestart $s/issue "$1/usr/lib/inix/"
+  sed "s/@VERSION@/$ver/g" $s/os-release > "$1/usr/lib/inix/os-release"
+  install -D -m 0644 os/files/etc/inix/config.yaml "$1/etc/inix/config.yaml"
+  install -D -m 0644 $s/firewall.nft "$1/etc/inix/firewall.nft"
+  install -D -m 0644 $s/mosquitto.conf "$1/etc/mosquitto/conf.d/inix.conf"
+  install -D -m 0644 $s/inix-acl "$1/etc/mosquitto/inix-acl"
+  install -D -m 0644 $s/mosquitto-dropin.conf "$1/usr/lib/systemd/system/mosquitto.service.d/inix.conf"
+  install -D -m 0644 $s/spotify-connect.avahi "$1/etc/avahi/services/spotify-connect.service"
+  printf '%s\n' /etc/inix/config.yaml /etc/inix/firewall.nft /etc/mosquitto/conf.d/inix.conf \
+    /etc/mosquitto/inix-acl /etc/avahi/services/spotify-connect.service > "$1/DEBIAN/conffiles"
+}
+
+stage_inix_smart_os() { :; }   # gói gộp: chỉ có Depends
+
 build() {
   pkg=$1 src=$root/os/packages/$1
   [ -f "$src/control" ] || { echo "không có gói $pkg" >&2; exit 1; }
   st=$(mktemp -d)
   mkdir -p "$st/DEBIAN" "$st/usr/lib/inix" "$st/usr/lib/systemd/system"
-  sed "s/@VERSION@/$ver/" "$src/control" > "$st/DEBIAN/control"
+  sed "s/@VERSION@/$ver/g" "$src/control" > "$st/DEBIAN/control"
   "stage_$(echo "$pkg" | tr - _)" "$st"
+  [ -f "$src/postrm" ] && install -m 0755 "$src/postrm" "$st/DEBIAN/postrm"
   units=
   for u in "$src"/*.service; do
     [ -f "$u" ] || continue

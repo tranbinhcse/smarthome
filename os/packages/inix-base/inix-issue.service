@@ -1,0 +1,13 @@
+[Unit]
+Description=iNIX Smart OS: địa chỉ dashboard trên console
+Wants=network-online.target
+After=network-online.target inix-firstboot.service
+Before=getty.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/inix/issue
+
+[Install]
+WantedBy=multi-user.target

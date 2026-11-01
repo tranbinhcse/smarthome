@@ -10,7 +10,7 @@ ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes "$BUILD" sh -s <<EOF
 set -eu
 sudo DEBIAN_FRONTEND=noninteractive apt-get update -q
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq simple-cdd dpkg-dev python3-venv python3-pip \
-  python3-pytest git rsync qemu-utils gcc libc6-dev curl jq xorriso nmap mosquitto
+  python3-pytest git rsync qemu-utils gcc libc6-dev curl jq xorriso nmap mosquitto nftables file
 ver=\$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '[.[] | select(.version|startswith("$GO_SERIES"))][0].version')
 sum=\$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r --arg v "\$ver" '.[] | select(.version==\$v) | .files[] | select(.os=="linux" and .arch=="amd64" and .kind=="archive") | .sha256')
 [ -n "\$ver" ] && [ -n "\$sum" ] || { echo "không tìm được $GO_SERIES trên go.dev" >&2; exit 1; }
