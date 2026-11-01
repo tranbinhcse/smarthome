@@ -11,3 +11,7 @@ amd64-microcode
 firmware-iwlwifi
 firmware-realtek
 firmware-misc-nonfree
+zstd
+initramfs-tools
+efibootmgr
+mokutil

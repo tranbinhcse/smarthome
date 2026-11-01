@@ -14,7 +14,13 @@ for iso in "$rel" "$test"; do
   [ "$(stat -c %s "$iso")" -lt 4294967296 ] || bad "$iso lớn hơn 4 GB"
   files=$(ls_iso "$iso")
   for p in inix-base inix-hubd inix-hikbridge inix-go2rtc inix-tuya-bridge inix-voiced inix-smart-os; do
-    echo "$files" | grep -q "/${p}_${ver}_amd64.deb" || bad "$(basename "$iso") thiếu gói $p"
+    f=$(echo "$files" | grep "/${p}_${ver}_amd64.deb" | tr -d "'" | head -1)
+    [ -n "$f" ] || { bad "$(basename "$iso") thiếu gói $p"; continue; }
+    # gói trong ISO phải đúng là gói vừa dựng (reprepro giữ bản cũ cùng phiên bản mà simple-cdd vẫn báo thành công)
+    t=$(mktemp); rm -f "$t"; xorriso -osirrox on -indev "$iso" -extract "$f" "$t" >/dev/null 2>&1
+    [ "$(sha256sum < "$t")" = "$(sha256sum < "os/out/debs/${p}_${ver}_amd64.deb")" ] ||
+      bad "$(basename "$iso"): $p trong ISO khác gói vừa dựng"
+    rm -f "$t"
   done
   cat_iso "$iso" /boot/grub/grub.cfg | grep -q "iNIX Smart OS" || bad "$(basename "$iso"): menu GRUB không có tên iNIX Smart OS"
 done

@@ -15,6 +15,10 @@ for e in $envs; do
   [ "$(stat -c %a "$a/etc/inix/$e.env" 2>/dev/null)" = 600 ] || bad "$e.env không phải 0600"
 done
 [ -f "$a/var/lib/inix/firstboot.done" ] || bad "thiếu cờ xong"
+# thư mục cha phải đi qua được: dịch vụ chạy bằng user riêng (hubd, tuya) có StateDirectory=inix/<dịch vụ>
+for d in var/lib/inix etc/inix; do
+  [ "$(stat -c %a "$a/$d")" = 755 ] || bad "/$d phải 0755 (đang $(stat -c %a "$a/$d"))"
+done
 pin=$(val "$a/etc/inix/hubd.env" HUBD_PIN)
 echo "$pin" | grep -qE '^[0-9]{6}$' || bad "PIN không phải 6 chữ số: '$pin'"
 pw=$(cat "$a"/etc/inix/*.env | sed -n 's/^\(HUBD_MQTT_PASS\|HUBD_MQTT_ADMIN_PASS\|MQTT_PASS\|MQTT_ADMIN_PASS\)=//p' | sort -u)
