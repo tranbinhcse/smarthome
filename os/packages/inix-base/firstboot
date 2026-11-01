@@ -1,0 +1,70 @@
+#!/bin/sh
+# Sinh bí mật riêng của máy (iNIX Smart OS). Không bí mật nào nằm trong ảnh cài.
+# Chạy mỗi lần khởi động và tự chữa: giá trị sinh một lần vào /etc/inix/secrets (ghi file tạm rồi đổi tên),
+# file .env và mật khẩu mosquitto dựng lại từ đó khi thiếu, rỗng hoặc lệch. Mất điện khi file chưa xuống đĩa
+# (file rỗng dù đã có cờ xong) thì lần khởi động sau tự dựng lại, không cần gõ lệnh. INIX_ROOT: gốc giả cho test.
+set -eu
+R=${INIX_ROOT:-}
+etc=$R/etc/inix done=$R/var/lib/inix/firstboot.done
+# thư mục cha 0755: hubd, tuya chạy bằng user riêng phải đi qua được tới StateDirectory của mình; bí mật vẫn là file 0600
+mkdir -p "$etc" "$R/var/lib/inix" "$R/etc/mosquitto"
+chmod 0755 "$etc" "$R/var/lib/inix"
+umask 077
+
+rnd() { head -c 48 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 32; }
+changed=
+# ghi trọn hoặc không ghi, và chỉ ghi khi nội dung khác (khởi động bình thường không ghi gì)
+put() {
+  [ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+  printf '%s\n' "$2" > "$1.tmp" && mv "$1.tmp" "$1"; changed=1
+}
+
+state=$etc/secrets
+# dòng cuối còn giá trị thì file trọn vẹn; thiếu, rỗng hay cụt thì sinh bộ mới (mọi file dưới đây dựng lại theo)
+if ! grep -q '^ASSISTANT_TOKEN=.' "$state" 2>/dev/null; then
+  n=$(od -An -N4 -tu4 /dev/urandom | tr -dc 0-9)
+  put "$state" "PIN=$(printf '%06d' $((n % 1000000)))
+HUBD_PASS=$(rnd)
+ADMIN_PASS=$(rnd)
+TUYA_PASS=$(rnd)
+HIK_PASS=$(rnd)
+VOICED_PASS=$(rnd)
+CAMERA_TOKEN=$(rnd)$(rnd)
+ASSISTANT_TOKEN=$(rnd)$(rnd)"
+fi
+. "$state"
+
+put "$etc/hubd.env" "HUBD_PIN=$PIN
+HUBD_MQTT_USER=hubd
+HUBD_MQTT_PASS=$HUBD_PASS
+HUBD_MQTT_ADMIN_USER=hubd-admin
+HUBD_MQTT_ADMIN_PASS=$ADMIN_PASS
+HUBD_CAMERA_TOKEN=$CAMERA_TOKEN
+HUBD_ASSISTANT_TOKEN=$ASSISTANT_TOKEN"
+put "$etc/hikbridge.env" "MQTT_USER=hik
+MQTT_PASS=$HIK_PASS
+HUBD_CAMERA_TOKEN=$CAMERA_TOKEN"
+put "$etc/tuya-bridge.env" "MQTT_USER=tuya
+MQTT_PASS=$TUYA_PASS"
+put "$etc/voiced.env" "MQTT_USER=voiced
+MQTT_PASS=$VOICED_PASS
+HUBD_ASSISTANT_TOKEN=$ASSISTANT_TOKEN"
+put "$etc/mosquitto.env" "MQTT_ADMIN_USER=hubd-admin
+MQTT_ADMIN_PASS=$ADMIN_PASS"
+
+pw=$R/etc/mosquitto/inix-passwd
+for u in hubd tuya hik voiced; do grep -q "^$u:" "$pw" 2>/dev/null || changed=1; done
+if [ -n "$changed" ]; then
+  : > "$pw.tmp"
+  # không có tài khoản "node" dùng chung: inix-acl cho tài khoản passwd quyền mọi topic, còn mỗi node ESP32
+  # có tài khoản riêng, quyền riêng qua plugin dynamic security (trang Cài đặt → Node).
+  for u in hubd:$HUBD_PASS tuya:$TUYA_PASS hik:$HIK_PASS voiced:$VOICED_PASS; do
+    mosquitto_passwd -b "$pw.tmp" "${u%%:*}" "${u#*:}"
+  done
+  chgrp mosquitto "$pw.tmp" 2>/dev/null && chmod 0640 "$pw.tmp" || true
+  mv "$pw.tmp" "$pw"
+fi
+
+# cờ xong chỉ ghi khi mọi file đã xuống đĩa
+sync
+[ -f "$done" ] || { : > "$done"; sync; }

@@ -31,6 +31,14 @@ CFG = {
 }
 
 
+class TestListen(unittest.TestCase):
+    def test_listen_addr_default_keeps_docker_behaviour(self):
+        self.assertEqual(voiced.listen_addr({}), ("", 8090))
+
+    def test_listen_addr_localhost_for_os(self):
+        self.assertEqual(voiced.listen_addr({"VOICED_LISTEN": "127.0.0.1:8090"}), ("127.0.0.1", 8090))
+
+
 class FakeHub:
     """Giả API trợ lý của hubd, cùng quy tắc chặn: id trong locked → 403."""
     def __init__(self, values=None, settings=None, cfg=CFG):

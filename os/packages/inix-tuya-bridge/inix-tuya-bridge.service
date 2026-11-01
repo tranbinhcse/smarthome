@@ -1,0 +1,28 @@
+[Unit]
+Description=iNIX Smart: cầu nối Tuya sang MQTT (tuya-bridge)
+Wants=inix-hubd.service
+After=inix-hubd.service mosquitto.service
+
+[Service]
+User=tuya
+Group=inix
+UMask=0007
+EnvironmentFile=/etc/inix/tuya-bridge.env
+Environment=MQTT_HOST=127.0.0.1 TUYA_DIR=/var/lib/inix/tuya TUYA_STATE=/var/lib/inix/tuya/energy.json
+Environment=TUYA_GEN=/var/lib/inix/gen/tuya.yaml
+ExecStart=/opt/inix/tuya-bridge/bin/python -u /opt/inix/tuya-bridge/app/bridge.py
+Restart=always
+RestartSec=5
+StateDirectory=inix/tuya
+StateDirectoryMode=0700
+ReadWritePaths=-/var/lib/inix/gen
+# quét QR đọc broadcast của thiết bị bằng socket AF_PACKET (qrsetup.py): cấp riêng cho unit, không setcap trên python3
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

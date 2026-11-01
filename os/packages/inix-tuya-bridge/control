@@ -1,0 +1,8 @@
+Package: inix-tuya-bridge
+Version: @VERSION@
+Architecture: amd64
+Maintainer: iNIX <dev@inix.vn>
+Depends: inix-hubd (= @VERSION@), python3 (>= 3.13), python3 (<< 3.14), adduser
+Section: misc
+Priority: optional
+Description: iNIX Smart: cầu nối Tuya (điều khiển trong mạng nhà) sang MQTT

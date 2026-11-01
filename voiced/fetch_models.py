@@ -1,6 +1,7 @@
 """Chạy lúc build image (trước khi chép voiced.py, để sửa code không phải tải lại mô hình).
 Mô hình nằm sẵn trong image dưới dạng file thật (không symlink cache HF) để voiced chạy khi mất internet."""
 import hashlib
+import os
 import urllib.request
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import sentencepiece as spm
 from huggingface_hub import hf_hub_download
 from vieneu._v3_turbo_engine import onnx_runtime_lite as orl
 
-MODELS = Path("/models")
+MODELS = Path(os.environ.get("VOICED_MODELS", "/models"))  # ảnh OS: /usr/share/inix/voiced/models
 STT_REPO, STT_REV = "g-group-ai-lab/gipformer1.5-68M-rnnt", "dd9227dcd8705c13f33bdbe59728d546ab94480f"  # 68M, MIT; đo: mục 15.2.1
 TTS_REPO, TTS_REV = "pnnbao-ump/VieNeu-TTS-v3-Turbo", "61b85e3d937fbbacb387714180e8182823512523"
 CODEC_REV = "ceff0d0749bfb3fa2d61149794ec6feef0d1e1ae"

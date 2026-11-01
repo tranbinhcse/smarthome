@@ -1,0 +1,9 @@
+# Cấu hình nhà của iNIX Smart OS: cố ý để trống. Khu, thiết bị, luật của từng nhà do wizard và trang Cài đặt
+# sinh ra trên /var/lib/inix/hubd (HUBD_GEN_DIR và cơ sở dữ liệu cài đặt), không sửa file này.
+mqtt:
+  broker: tcp://127.0.0.1:1883   # tài khoản lấy từ /etc/inix/hubd.env (HUBD_MQTT_USER/PASS)
+
+http:
+  listen: ":8080"
+
+db: /var/lib/inix/hubd/hubd.db

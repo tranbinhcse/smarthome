@@ -1,0 +1,26 @@
+[Unit]
+Description=iNIX Smart: trợ lý giọng nói (voiced)
+Wants=inix-hubd.service
+After=inix-hubd.service mosquitto.service
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/inix/voiced.env
+Environment=VOICED_LISTEN=127.0.0.1:8090 VOICED_MODELS=/usr/share/inix/voiced/models
+Environment=VOICED_CACHE=/var/cache/inix/voiced VOICED_DATA=/var/lib/inix/voiced
+Environment=HUBD_URL=http://127.0.0.1:8080 MQTT_HOST=127.0.0.1
+Environment=HF_HUB_OFFLINE=1 HF_HOME=/var/cache/inix/voiced/hf NUMBA_CACHE_DIR=/var/cache/inix/voiced/numba
+ExecStart=/opt/inix/voiced/bin/python -u /opt/inix/voiced/app/voiced.py
+Restart=always
+RestartSec=5
+StateDirectory=inix/voiced
+CacheDirectory=inix/voiced
+MemoryHigh=900M
+MemoryMax=1200M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

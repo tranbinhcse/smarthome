@@ -1,0 +1,8 @@
+# go2rtc của iNIX Smart OS. API chỉ trong máy: hubd gọi sau khi đăng nhập, trình duyệt không gọi thẳng.
+# Chạy thẳng trên máy (không Docker) nên go2rtc tự lấy IP các giao diện làm ứng viên WebRTC; không ghi tay.
+api:
+  listen: "127.0.0.1:1984"
+rtsp:
+  listen: ""
+webrtc:
+  listen: ":8555"

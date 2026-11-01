@@ -1,0 +1,14 @@
+[Unit]
+Description=iNIX Smart OS: tường lửa máy (chỉ mở cổng của hub)
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/inix/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet inix
+
+[Install]
+WantedBy=sysinit.target

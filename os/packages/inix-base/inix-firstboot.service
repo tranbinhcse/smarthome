@@ -1,0 +1,11 @@
+[Unit]
+Description=iNIX Smart OS: sinh bí mật riêng của máy, tự chữa file bí mật hỏng
+Before=mosquitto.service inix-hubd.service inix-hikbridge.service inix-tuya-bridge.service inix-voiced.service inix-issue.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/inix/firstboot
+
+[Install]
+WantedBy=multi-user.target

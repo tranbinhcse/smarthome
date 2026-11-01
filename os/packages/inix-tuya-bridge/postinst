@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  getent group inix >/dev/null || addgroup --system inix
+  # nhóm chính inix: tuya.yaml ghi vào /var/lib/inix/gen (2770 hubd:inix) để hubd đọc
+  getent passwd tuya >/dev/null || adduser --system --ingroup inix --home /var/lib/inix/tuya --no-create-home tuya
+fi

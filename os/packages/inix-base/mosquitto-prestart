@@ -1,0 +1,36 @@
+#!/bin/sh
+# ExecStartPre của mosquitto trong iNIX Smart OS (thay mosquitto/start.sh của bản Docker).
+# Lần đầu tạo file plugin với đúng một tài khoản quản trị; không để plugin tự sinh (bản tự sinh có "democlient" toàn quyền).
+# INIX_ROOT: gốc giả cho test.
+set -eu
+f=${INIX_ROOT:-}/var/lib/mosquitto/dynamic-security.json
+user=${MQTT_ADMIN_USER:-hubd-admin}
+[ -n "${MQTT_ADMIN_PASS:-}" ] || { echo "thiếu MQTT_ADMIN_PASS trong /etc/inix/mosquitto.env" >&2; exit 1; }
+umask 077
+if [ ! -s "$f" ]; then
+  rm -f "$f"   # file rỗng do mất điện ngay sau khi tạo: tạo lại
+  mosquitto_ctrl dynsec init "$f" "$user" "$MQTT_ADMIN_PASS" >/dev/null
+else
+  # bí mật sinh lại (firstboot tự chữa): đặt mật khẩu quản trị ngay trong file. mosquitto_ctrl 2.0 chỉ đổi được
+  # qua broker đang chạy, mà broker chưa chạy thì hubd không vào được. Băm như plugin: PBKDF2-SHA512, muối 12 byte.
+  python3 - "$f" "$user" <<'EOF'
+import base64, hashlib, json, os, sys
+f, user = sys.argv[1:]
+pw = os.environ["MQTT_ADMIN_PASS"].encode()
+d = json.load(open(f))
+c = next((c for c in d.get("clients", []) if c.get("username") == user), None)
+if c is None:
+    sys.exit(f"mosquitto-prestart: {f} không có tài khoản {user}")
+key = lambda salt, it: hashlib.pbkdf2_hmac("sha512", pw, salt, it, 64)
+if key(base64.b64decode(c["salt"]), c["iterations"]) != base64.b64decode(c["password"]):
+    salt = os.urandom(12)
+    c.update(salt=base64.b64encode(salt).decode(), iterations=101, password=base64.b64encode(key(salt, 101)).decode())
+    with open(f + ".tmp", "w") as t:
+        json.dump(d, t, indent=2)
+        t.flush()
+        os.fsync(t.fileno())
+    os.replace(f + ".tmp", f)
+EOF
+fi
+sync
+chown mosquitto:mosquitto "$f" 2>/dev/null || true   # gốc giả của test không chown được

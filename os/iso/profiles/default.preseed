@@ -1,0 +1,39 @@
+# iNIX Smart OS: trả lời sẵn của trình cài, bản phát hành. Trình cài chỉ còn hỏi: ngôn ngữ, bàn phím,
+# mật khẩu root (hai lần), chọn ổ, và xác nhận xoá ổ. KHÔNG trả lời sẵn passwd/root-password,
+# partman-auto/disk, partman/confirm, partman/confirm_nooverwrite (os/tests/test-iso.sh kiểm).
+d-i preseed/early_command string anna-install simple-cdd-profiles
+d-i netcfg/choose_interface select auto
+d-i netcfg/get_hostname string inix
+d-i netcfg/hostname string inix
+d-i netcfg/get_domain string
+d-i netcfg/wireless_wep string
+d-i clock-setup/utc boolean true
+d-i time/zone string Asia/Ho_Chi_Minh
+d-i clock-setup/ntp boolean true
+d-i passwd/root-login boolean true
+d-i passwd/make-user boolean false
+# cài từ ISO, không cần internet; kho cập nhật của iNIX đặt ở kế hoạch 3
+d-i apt-setup/use_mirror boolean false
+d-i apt-setup/services-select multiselect
+d-i apt-setup/cdrom/set-first boolean false
+d-i apt-setup/cdrom/set-next boolean false
+d-i apt-setup/cdrom/set-failed boolean false
+d-i apt-setup/disable-cdrom-entries boolean true
+d-i apt-setup/non-free-firmware boolean true
+tasksel tasksel/first multiselect
+d-i pkgsel/run_tasksel boolean false
+d-i pkgsel/upgrade select none
+popularity-contest popularity-contest/participate boolean false
+# ESP 1 GiB + một phân vùng btrfs cho / (chụp nhanh và quay lui ở kế hoạch 3), không swap
+d-i partman-auto/method string regular
+d-i partman-partitioning/choose_label select gpt
+d-i partman-partitioning/default_label string gpt
+d-i partman-auto/expert_recipe string inix :: \
+  1075 1075 1075 free $iflabel{ gpt } $reusemethod{ } method{ efi } format{ } . \
+  8192 10000 -1 btrfs $primary{ } method{ format } format{ } use_filesystem{ } filesystem{ btrfs } mountpoint{ / } .
+d-i partman-auto/choose_recipe select inix
+d-i partman-basicfilesystems/no_swap boolean false
+d-i partman/choose_partition select finish
+d-i grub-installer/only_debian boolean true
+d-i grub-installer/with_other_os boolean true
+d-i finish-install/reboot_in_progress note

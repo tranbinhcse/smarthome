@@ -1,0 +1,8 @@
+Package: inix-go2rtc
+Version: @VERSION@
+Architecture: amd64
+Maintainer: iNIX <dev@inix.vn>
+Section: misc
+Priority: optional
+Description: iNIX Smart: go2rtc 1.9.14 cho hình camera trực tiếp (WebRTC/MSE)
+ Binary go2rtc của upstream AlexxIT, kiểm SHA256 theo digest của bản phát hành GitHub.

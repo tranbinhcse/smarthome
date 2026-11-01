@@ -1,0 +1,16 @@
+[Unit]
+Description=iNIX Smart: go2rtc (hình camera trực tiếp)
+After=network.target
+
+[Service]
+DynamicUser=yes
+ExecStart=/usr/lib/inix/go2rtc -config /etc/inix/go2rtc.yaml
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

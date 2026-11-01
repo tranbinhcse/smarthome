@@ -1,0 +1,7 @@
+PRETTY_NAME="iNIX Smart OS @VERSION@ (dựa trên Debian 13)"
+NAME="iNIX Smart OS"
+VERSION_ID="@VERSION@"
+VERSION="@VERSION@"
+ID=inix
+ID_LIKE=debian
+HOME_URL="https://inix.vn/"

@@ -52,6 +52,14 @@ VOICES = {"Hải Đăng": "Nam", "Trúc Ly": "Nữ"}  # cùng kiểu: miền B�
 DEFAULT_VOICE = "Hải Đăng"
 MODELS = Path(os.environ.get("VOICED_MODELS", "/models"))
 VN = timezone(timedelta(hours=7))
+
+
+def listen_addr(env):
+    """VOICED_LISTEN dạng host:port. Mặc định mọi địa chỉ, cổng 8090, như trong Docker; ảnh OS đặt 127.0.0.1:8090."""
+    host, _, port = env.get("VOICED_LISTEN", ":8090").rpartition(":")
+    return host, int(port)
+
+
 # Câu cố định có xưng hô: {me}/{Me} = trợ lý tự xưng, {you} = cách gọi chủ nhà (Persona.fmt).
 OFFLINE = "Không gọi được trợ lý trực tuyến nên {me} chỉ làm được lệnh cố định, như bật đèn kho hay pin còn bao nhiêu."
 NOT_HEARD = "{Me} chưa nghe rõ, {you} nói lại nhé."
@@ -764,7 +772,14 @@ class TTS:
 
     def __init__(self, cache, synth):
         self.cache, self.synth, self.lock, self.pending = cache, synth, threading.Lock(), {}
+        self.last = 0
         cache.mkdir(parents=True, exist_ok=True)
+
+    def touch(self, p):
+        """Đánh dấu vừa dùng bằng mtime tăng dần do voiced tự đặt. mtime của kernel chỉ nhảy theo nhịp
+        (4 ms khi CONFIG_HZ=250, như Debian) nên các tệp ghi liền nhau trùng mtime, xoá nhầm tệp mới."""
+        self.last = max(self.last + 1, time.time_ns())
+        os.utime(p, ns=(self.last, self.last))
 
     def key(self, text, voice=DEFAULT_VOICE):
         return hashlib.sha1(f"{voice}\n{text}".encode()).hexdigest()[:16]  # cache tách theo giọng
@@ -782,7 +797,7 @@ class TTS:
         """Tệp WAV của khoá k, tổng hợp nếu chưa có. Khoá chưa từng ghi nhận → None."""
         p = self.cache / f"{k}.wav"
         if p.exists():  # có sẵn: trả ngay, không chờ máy TTS đang đọc câu khác
-            os.utime(p)  # đánh dấu vừa dùng
+            self.touch(p)
             return p
         with self.lock:
             if p.exists():  # vừa được luồng khác tổng hợp xong
@@ -793,6 +808,7 @@ class TTS:
             tmp = self.cache / f"{k}.part.wav"
             self.synth(text, tmp, voice)
             tmp.replace(p)
+            self.touch(p)
             self.pending.pop(k, None)
             for old in sorted(self.cache.glob("*.wav"), key=lambda f: f.stat().st_mtime_ns)[:-self.keep]:
                 old.unlink(missing_ok=True)
@@ -1156,9 +1172,10 @@ def main():
     c.connect_async(os.environ.get("MQTT_HOST", "mosquitto"), 1883)
     c.loop_start()  # tự nối lại khi broker khởi động lại
 
-    srv = ThreadingHTTPServer(("", 8090), handler(app))
+    addr = listen_addr(os.environ)
+    srv = ThreadingHTTPServer(addr, handler(app))
     srv.daemon_threads = True
-    print("voiced nghe tại :8090", flush=True)
+    print(f"voiced nghe tại {addr[0]}:{addr[1]}", flush=True)
     srv.serve_forever()
 
 

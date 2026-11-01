@@ -31,3 +31,6 @@ dynamic-security.json
 
 # nhạc của người dùng (thư mục nhạc trên hub, music.go)
 /music/
+
+# kết quả dựng iNIX Smart OS (gói, ISO)
+os/out/

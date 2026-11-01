@@ -1,0 +1,12 @@
+[Unit]
+Description=iNIX Smart OS: địa chỉ dashboard trên console
+After=inix-firstboot.service
+Before=getty.target
+
+[Service]
+# không RemainAfterExit: inix-issue.timer phải chạy lại được
+Type=oneshot
+ExecStart=/usr/lib/inix/issue
+
+[Install]
+WantedBy=multi-user.target
