@@ -1,0 +1,9 @@
+Package: inix-hubd
+Version: @VERSION@
+Architecture: amd64
+Maintainer: iNIX <dev@inix.vn>
+Depends: adduser, mosquitto, pulseaudio, pulseaudio-module-bluetooth, bluez, libatomic1, ca-certificates, avahi-daemon
+Section: misc
+Priority: optional
+Description: iNIX Smart hub (hubd)
+ Trung tâm điều khiển nhà của iNIX Smart OS: dashboard, luật, lịch sử, MQTT, camera, nhạc.

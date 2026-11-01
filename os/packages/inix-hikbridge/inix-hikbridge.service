@@ -1,0 +1,20 @@
+[Unit]
+Description=iNIX Smart: sự kiện camera Hikvision sang MQTT (hikbridge)
+Wants=inix-hubd.service
+After=inix-hubd.service mosquitto.service
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/inix/hikbridge.env
+Environment=MQTT_HOST=127.0.0.1 HUBD_URL=http://127.0.0.1:8080
+ExecStart=/usr/lib/inix/hikbridge
+# thoát để được chạy lại khi cấu hình đầu ghi đổi
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
