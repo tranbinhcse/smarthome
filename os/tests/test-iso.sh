@@ -8,6 +8,8 @@ fail=0
 bad() { echo "HỎNG: $*"; fail=1; }
 cat_iso() { t=$(mktemp); rm -f "$t"; xorriso -osirrox on -indev "$1" -extract "$2" "$t" >/dev/null 2>&1; cat "$t" 2>/dev/null; rm -f "$t"; }   # in một file trong ISO
 ls_iso() { xorriso -indev "$1" -find / -type f 2>/dev/null; }
+# hai mục cài chính của menu GRUB (mục "Automated install" trong Advanced options là của Debian, người dùng tự chọn)
+main_entries() { cat_iso "$1" /boot/grub/grub.cfg | awk "/^menuentry .*'(Graphical install|Install) iNIX Smart OS'/,/^}/"; }
 
 for iso in "$rel" "$test"; do
   [ -f "$iso" ] || { bad "chưa có $iso"; continue; }
@@ -38,6 +40,10 @@ if [ -f "$rel" ]; then
     grep -a -q -- "$INIX_TEST_ROOT_PASS" "$rel" && bad "bản phát hành chứa mật khẩu root thử"
   fi
   grep -a -q 'root-password-crypted' "$rel" && bad "bản phát hành chứa mật khẩu root đã băm"
+  for q in late_command authorized_keys; do echo "$p" | grep -q "$q" && bad "bản phát hành không được có $q"; done
+  m=$(main_entries "$rel")
+  [ "$(echo "$m" | grep -c '^menuentry')" = 2 ] || bad "bản phát hành: không thấy hai mục cài chính của iNIX"
+  echo "$m" | grep -q -E 'auto=true|priority=critical' && bad "bản phát hành: mục cài chính không được tự cài (auto=true/priority=critical)"
 fi
 
 # bản thử: tự cài hết, có mật khẩu root thử (đã băm) và khoá SSH thử
@@ -47,7 +53,7 @@ if [ -f "$test" ]; then
     echo "$p" | grep -q "$q" || bad "bản thử thiếu $q"
   done
   [ -n "${INIX_TEST_ROOT_PASS:-}" ] && grep -a -q -- "$INIX_TEST_ROOT_PASS" "$test" && bad "bản thử chứa mật khẩu root chưa băm"
-  cat_iso "$test" /boot/grub/grub.cfg | grep -q 'auto=true priority=critical' || bad "bản thử phải khởi động với auto=true priority=critical"
+  [ "$(main_entries "$test" | grep -c 'auto=true priority=critical')" = 2 ] || bad "bản thử: mục cài chính phải có auto=true priority=critical"
 fi
 
 [ $fail = 0 ] && echo "test-iso: OK" || echo "test-iso: HỎNG"

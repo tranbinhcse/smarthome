@@ -1,14 +1,15 @@
 [Unit]
 Description=iNIX Smart hub (hubd)
-Wants=network-online.target mosquitto.service
-After=network-online.target mosquitto.service inix-firstboot.service
+# không chờ mạng có IP: DHCP im lặng thì hub vẫn phải chạy (cảm biến, nhạc, console); hubd tự nối lại MQTT
+Wants=mosquitto.service
+After=network.target mosquitto.service inix-firstboot.service
 
 [Service]
 User=hubd
 Group=inix
 SupplementaryGroups=audio bluetooth
 EnvironmentFile=/etc/inix/hubd.env
-Environment=HUBD_CONFIG=/etc/inix/config.yaml HUBD_DB=/var/lib/inix/hubd/hubd.db HUBD_GEN_DIR=/var/lib/inix/hubd/gen
+Environment=HUBD_CONFIG=/etc/inix/config.yaml HUBD_DB=/var/lib/inix/hubd/hubd.db HUBD_GEN_DIR=/var/lib/inix/gen HUBD_SNAP_LISTEN=:1704
 Environment=GO2RTC_URL=http://127.0.0.1:1984 HUBD_VOICED_URL=http://127.0.0.1:8090
 Environment=HUBD_SOLOIST_DIR=/var/lib/inix/hubd/soloist HUBD_SOLOIST_PRELOAD=/usr/lib/inix/soloist-key.so
 Environment=HUBD_PULSE_DIR=/run/hubd-pulse HUBD_MUSIC_DIRS=/var/lib/inix/hubd/music:/media
@@ -16,14 +17,17 @@ ExecStart=/usr/lib/inix/hubd
 # hubd thoát mã 0 để được chạy lại khi cấu hình đổi (restartHub): phải là always, không phải on-failure.
 Restart=always
 RestartSec=2
-StateDirectory=inix/hubd inix/hubd/gen inix/hubd/music
-StateDirectoryMode=0770
+# dữ liệu riêng (hubd.db giữ token đăng nhập, khoá CA) chỉ hubd đọc; cấu hình sinh dùng chung với tuya-bridge
+# ở /var/lib/inix/gen (2770 hubd:inix, tmpfiles.d/inix-hubd.conf)
+StateDirectory=inix/hubd inix/hubd/music
+StateDirectoryMode=0700
+UMask=0077
 RuntimeDirectory=hubd-pulse
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=-/srv/hubd-video
+ReadWritePaths=-/srv/hubd-video -/var/lib/inix/gen
 
 [Install]
 WantedBy=multi-user.target

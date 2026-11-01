@@ -1,0 +1,10 @@
+[Unit]
+Description=iNIX Smart OS: làm mới địa chỉ dashboard trên console
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

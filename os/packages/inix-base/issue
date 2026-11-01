@@ -1,13 +1,19 @@
 #!/bin/sh
 # Dòng giới thiệu trên console (agetty đọc /run/issue.d): địa chỉ dashboard, và PIN tạm của bản thử (kế hoạch 1).
+# inix-issue.timer chạy lại mỗi 30 giây: IP đến muộn (DHCP chậm), đổi hay mất thì console tự cập nhật.
 set -eu
+umask 077   # có PIN tạm: chỉ root đọc (agetty chạy bằng root)
+f=/run/issue.d/50-inix.issue
 ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
 pin=$(sed -n 's/^HUBD_PIN=//p' /etc/inix/hubd.env 2>/dev/null || true)
-mkdir -p /run/issue.d
-{
+new=$(
   echo "iNIX Smart OS"
-  if [ -n "$ip" ]; then echo "Dashboard: http://$ip:8080   https://inix.local:8443"
+  if [ -n "$ip" ]; then echo "Dashboard: http://$ip:8080   http://inix.local:8080"
   else echo "Dashboard: chưa có địa chỉ IP, kiểm tra cáp mạng"; fi
   [ -z "$pin" ] || echo "PIN tạm (bản thử): $pin"
-  echo
-} > /run/issue.d/50-inix.issue
+)
+[ "$(cat "$f" 2>/dev/null)" = "$new" ] && exit 0   # không đổi: không vẽ lại màn hình đăng nhập
+mkdir -p /run/issue.d
+printf '%s\n\n' "$new" > "$f.tmp" && mv "$f.tmp" "$f"
+echo "$new" | sed -n 2p                # vào nhật ký (journalctl -u inix-issue), không in PIN
+agetty --reload 2>/dev/null || true   # agetty đang chờ đăng nhập vẽ lại lời chào

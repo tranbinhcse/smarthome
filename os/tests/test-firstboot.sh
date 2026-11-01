@@ -29,6 +29,8 @@ for u in hubd tuya hik voiced; do grep -q "^$u:" "$a/etc/mosquitto/inix-passwd" 
 grep -q "^node:" "$a/etc/mosquitto/inix-passwd" && bad "inix-passwd không được có tài khoản node dùng chung"
 grep -q "$(val "$a/etc/inix/voiced.env" MQTT_PASS)" "$a/etc/mosquitto/inix-passwd" && bad "inix-passwd chứa mật khẩu chưa băm"
 
+[ "$(stat -c %a "$a/etc/inix/secrets")" = 600 ] || bad "/etc/inix/secrets không phải 0600"
+
 # lần 2: không đổi gì
 before=$(files "$a" | xargs sha256sum)
 INIX_ROOT=$a "$fb" || bad "chạy lần 2 lỗi"
@@ -41,6 +43,18 @@ INIX_ROOT=$a "$fb" || bad "chạy lại sau mất điện lỗi"
 [ "$(val "$a/etc/inix/hubd.env" HUBD_PIN)" = "$pin" ] || bad "chạy lại đổi PIN"
 [ "$(val "$a/etc/inix/voiced.env" HUBD_ASSISTANT_TOKEN)" = "$(val "$a/etc/inix/hubd.env" HUBD_ASSISTANT_TOKEN)" ] ||
   bad "token trợ lý của voiced và hubd lệch nhau"
+
+# mất điện sau khi đã có cờ xong mà file chưa xuống đĩa: cờ còn, file rỗng → lần sau phải tự chữa, không phải gõ lệnh
+: > "$a/etc/inix/hubd.env"; : > "$a/etc/mosquitto/inix-passwd"
+INIX_ROOT=$a "$fb" || bad "tự chữa lỗi"
+[ "$(val "$a/etc/inix/hubd.env" HUBD_PIN)" = "$pin" ] || bad "tự chữa: hubd.env không dựng lại đúng PIN cũ"
+grep -q '^hubd:' "$a/etc/mosquitto/inix-passwd" || bad "tự chữa: inix-passwd không dựng lại"
+# mất cả file gốc secrets: sinh bộ mới, mọi file khớp nhau
+: > "$a/etc/inix/secrets"
+INIX_ROOT=$a "$fb" || bad "tự chữa khi mất secrets lỗi"
+[ -s "$a/etc/inix/secrets" ] || bad "tự chữa: không sinh lại secrets"
+[ "$(val "$a/etc/inix/voiced.env" HUBD_ASSISTANT_TOKEN)" = "$(val "$a/etc/inix/hubd.env" HUBD_ASSISTANT_TOKEN)" ] ||
+  bad "tự chữa: token trợ lý của voiced và hubd lệch nhau"
 
 # hai máy: bí mật khác nhau
 INIX_ROOT=$b "$fb" || bad "chạy trên gốc thứ hai lỗi"

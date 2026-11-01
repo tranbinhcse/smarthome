@@ -22,7 +22,8 @@ ISO dựa trên Debian 13, cài như một hệ điều hành; `hubd`, mosquitto
 
    ![Menu khởi động ISO](images/iso-menu.png)
    ![Xác nhận xoá ổ](images/iso-xac-nhan-xoa-o.png)
-4. Khởi động lại, màn hình console in địa chỉ dashboard (`http://<IP>:8080`, `https://inix.local:8443`) và PIN tạm.
+4. Khởi động lại, màn hình console in địa chỉ dashboard (`http://<IP>:8080`, `http://inix.local:8080`) và PIN tạm. Router lên chậm hơn máy (sau mất điện) thì hub vẫn chạy, console báo "chưa có địa chỉ IP" rồi tự đổi sang IP khi có, không cần khởi động lại.
+5. Tường lửa chỉ mở cổng của hub cho nguồn trong mạng nhà (dải IPv4 riêng `10/8`, `172.16/12`, `192.168/16`, IPv6 link-local và ULA). Mạng nhà dùng dải khác thì sửa `/etc/inix/firewall.nft`.
 
 ## Máy dựng trên Proxmox
 
@@ -50,7 +51,7 @@ Proxmox của chủ nhà (`180.93.139.244`) đang chạy máy ảo khác. Script
 ## Dựng gói và ISO (trên máy dựng, trong `~/hubd`)
 
 ```bash
-os/build-debs.sh && os/tests/test-firstboot.sh && os/tests/test-debs.sh
+os/build-debs.sh && os/tests/test-firstboot.sh && os/tests/test-mosquitto-prestart.sh && os/tests/test-debs.sh
 os/build-iso.sh                                       # bản phát hành: os/out/inix-smart-os-<ver>-amd64.iso
 INIX_TEST_ROOT_PASS=$(cat ~/.inix-test-root-pass) INIX_TEST_SSH_KEY=~/.ssh/inix-test.pub \
   os/build-iso.sh --test                               # bản thử: tự cài, IP tĩnh 10.99.0.11, tắt máy khi xong
@@ -69,13 +70,21 @@ ssh -i ~/.ssh/inix_proxmox_ed25519 builder@180.93.139.233 'cd hubd && os/tests/s
 ```
 
 `smoke.sh` kiểm:
-- mọi dịch vụ active và không tự khởi động lại;
+- mọi dịch vụ active và không tự khởi động lại trong 25 giây;
 - tên máy, `/etc/os-release` và menu GRUB của iNIX;
 - console in địa chỉ dashboard, dashboard trả lời;
 - MQTT chặn kết nối vô danh;
-- quét cổng: chỉ 22, 8080, 8443, 1883, 1704, 8555/tcp và 5353, 8555/udp được mở;
+- quét cổng: đúng 22, 8080, 8443, 1883, 1704, 8555/tcp và 5353, 8555/udp được mở; một cổng lạ (9999) mở trên máy thử vẫn bị tường lửa chặn;
+- `tuya-bridge` không đọc được dữ liệu riêng của `hubd` (`hubd.db`), chỉ ghi được thư mục cấu hình sinh dùng chung `/var/lib/inix/gen`;
 - khởi động lại không đổi bí mật;
-- mất IP thì dịch vụ vẫn chạy và console báo "chưa có địa chỉ IP".
+- mất IP thì dịch vụ vẫn chạy và console tự báo "chưa có địa chỉ IP" (timer làm mới mỗi 30 giây).
+
+Bài thử DHCP đến muộn (router lên chậm hơn hub): ISO thử biến thể cài với IP tĩnh rồi chuyển máy đã cài sang DHCP; VM 2102 khởi động lần đầu khi chưa có DHCP, 3 phút sau máy dựng mới cấp IP `10.99.0.12` (dnsmasq chỉ trả lời đúng MAC của VM 2102). Script tự xoá VM 2102 và ISO biến thể trên Proxmox khi xong.
+
+```bash
+ssh -i ~/.ssh/inix_proxmox_ed25519 builder@180.93.139.233 'cd hubd && INIX_TEST_NET=dhcp INIX_TEST_ROOT_PASS=$(cat ~/.inix-test-root-pass) INIX_TEST_SSH_KEY=~/.ssh/inix-test.pub os/build-iso.sh --test'
+os/proxmox/test-dhcp-late.sh
+```
 
 Kết quả ngày 2026-11-01 trên VM 2101:
 - `smoke: OK`;

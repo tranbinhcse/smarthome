@@ -49,8 +49,13 @@ if [ -n "$r" ]; then
   [ -f "$r/usr/lib/inix/soloist-key.so" ] || bad "inix-hubd: thiếu soloist-key.so"
   u=$r/usr/lib/systemd/system/inix-hubd.service
   for s in 'User=hubd' 'Restart=always' 'EnvironmentFile=/etc/inix/hubd.env' 'HUBD_CONFIG=/etc/inix/config.yaml' \
-           'HUBD_DB=/var/lib/inix/hubd/hubd.db' 'HUBD_GEN_DIR=/var/lib/inix/hubd/gen' 'GO2RTC_URL=http://127.0.0.1:1984' \
-           'HUBD_VOICED_URL=http://127.0.0.1:8090' 'HUBD_SOLOIST_PRELOAD=/usr/lib/inix/soloist-key.so'; do has "$u" "$s"; done
+           'HUBD_DB=/var/lib/inix/hubd/hubd.db' 'GO2RTC_URL=http://127.0.0.1:1984' \
+           'HUBD_VOICED_URL=http://127.0.0.1:8090' 'HUBD_SOLOIST_PRELOAD=/usr/lib/inix/soloist-key.so' \
+           'HUBD_SNAP_LISTEN=:1704' 'StateDirectoryMode=0700' 'UMask=0077'; do has "$u" "$s"; done
+  # thư mục cấu hình sinh dùng chung với tuya-bridge tách khỏi dữ liệu riêng của hubd (hubd.db giữ token, khoá CA)
+  has "$u" 'HUBD_GEN_DIR=/var/lib/inix/gen '
+  grep -q 'HUBD_GEN_DIR=/var/lib/inix/hubd/gen' "$u" && bad "inix-hubd: gen không được nằm trong /var/lib/inix/hubd"
+  has "$r/usr/lib/tmpfiles.d/inix-hubd.conf" 'd /var/lib/inix/gen 2770 hubd inix'
   rm -rf "$r"
 fi
 
@@ -73,8 +78,13 @@ if [ -n "$r" ]; then
   rm -rf "$r"
 fi
 
+# DHCP im lặng hay mất mạng thì hub vẫn phải chạy và console phải hiện: không unit nào của OS chờ network-online
+for u in os/packages/*/*.service; do
+  grep -v '^#' "$u" | grep -q 'network-online' && bad "$(basename "$u") không được chờ network-online"
+done
+
 # --- inix-base
-for u in inix-firstboot.service inix-firewall.service inix-issue.service; do
+for u in inix-firstboot.service inix-firewall.service inix-issue.service inix-issue.timer; do
   check_unit inix-base $u; [ -n "$R" ] && rm -rf "$R"
 done
 check_unit inix-base inix-firstboot.service; r=$R
@@ -95,6 +105,18 @@ if [ -n "$r" ]; then
   echo "$rules" | grep -q 'flush ruleset' && bad "firewall.nft không được flush ruleset"
   for port in 22 8080 8443 1883 1704 8555; do echo "$rules" | grep -qw "$port" || bad "firewall.nft thiếu $port"; done
   for port in 1984 8090; do echo "$rules" | grep -qw "$port" && bad "firewall.nft không được mở $port"; done
+  echo "$rules" | grep -q 'policy drop' || bad "firewall.nft phải policy drop"
+  # cổng dịch vụ chỉ mở cho nguồn trong mạng nhà: không có thì máy có IPv6 toàn cầu lộ dashboard, MQTT ra internet
+  echo "$rules" | grep 'dport' | grep 'accept' | grep -v 'saddr' | grep -q . && bad "firewall.nft: có cổng mở cho mọi nguồn"
+  echo "$rules" | grep -q 'ip6 saddr' || bad "firewall.nft thiếu giới hạn nguồn IPv6"
+  i=$r/usr/lib/inix/issue
+  for s in 'agetty --reload' 'umask 077' 'http://inix.local:8080'; do has "$i" "$s"; done
+  # timer gọi start: unit còn "active" nhờ RemainAfterExit thì không chạy lại, console không bao giờ cập nhật
+  grep -q '^RemainAfterExit=' "$r/usr/lib/systemd/system/inix-issue.service" && bad "inix-issue.service không được RemainAfterExit"
+  has "$r/usr/lib/systemd/system/inix-issue.timer" 'OnUnitActiveSec='
+  grep -q 'inix.local:8443' "$i" && bad "issue không được in https://inix.local:8443 (chưa có chứng chỉ cho tên này)"
+  grep -q 'ConditionPathExists' "$r/usr/lib/systemd/system/inix-firstboot.service" &&
+    bad "inix-firstboot phải chạy mỗi lần khởi động (tự chữa file bí mật hỏng)"
   m=$r/etc/mosquitto/conf.d/inix.conf
   has "$m" 'password_file /etc/mosquitto/inix-passwd'
   has "$m" 'allow_anonymous false'
@@ -110,7 +132,9 @@ check_unit inix-tuya-bridge inix-tuya-bridge.service; r=$R
 if [ -n "$r" ]; then
   u=$r/usr/lib/systemd/system/inix-tuya-bridge.service
   for s in 'AmbientCapabilities=CAP_NET_RAW' 'CapabilityBoundingSet=CAP_NET_RAW' 'MQTT_HOST=127.0.0.1' \
-           'TUYA_GEN=/var/lib/inix/hubd/gen/tuya.yaml' 'EnvironmentFile=/etc/inix/tuya-bridge.env'; do has "$u" "$s"; done
+           'TUYA_GEN=/var/lib/inix/gen/tuya.yaml' 'ReadWritePaths=-/var/lib/inix/gen' \
+           'EnvironmentFile=/etc/inix/tuya-bridge.env'; do has "$u" "$s"; done
+  grep -q '/var/lib/inix/hubd' "$u" && bad "inix-tuya-bridge không được đụng /var/lib/inix/hubd"
   getcap -r "$r/opt" 2>/dev/null | grep -q . && bad "inix-tuya-bridge: không được setcap trên python (dùng AmbientCapabilities)"
   "$r/opt/inix/tuya-bridge/bin/python" -c 'import tinytuya, paho.mqtt.client, tuya_sharing, qrcode, qrcode.image.svg' ||
     bad "venv tuya-bridge thiếu thư viện"

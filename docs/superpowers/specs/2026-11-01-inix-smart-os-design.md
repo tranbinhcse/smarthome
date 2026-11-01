@@ -63,7 +63,7 @@ Ký hiệu nguồn quyết định:
 - **Cài được khi không có internet:** ISO mang theo mọi gói cần cho lần cài đầu, kể cả `voiced` và mô hình (~250 MB). [Claude]
 - **Hệ thống tệp:** root dùng btrfs để chụp nhanh trước mỗi lần cập nhật và tự quay lui (mục 5.4). Bố cục ổ cố định từ trình cài. [chủ nhà chọn quay lui tự động; btrfs là cách của Claude]
 - **Nhận diện:** `/etc/os-release` ghi `NAME="iNIX Smart OS"`, `ID=inix`, `ID_LIKE=debian`, có phiên bản iNIX riêng; mục GRUB và màn hình đăng nhập console mang tên iNIX. Tên máy mặc định `inix`. [Claude]
-- **Màn hình console sau khi khởi động** in địa chỉ dashboard (`https://<IP>:8443` và `https://inix.local:8443`) để người cài biết mở gì trên iPad. [Claude]
+- **Màn hình console sau khi khởi động** in địa chỉ dashboard (`http://<IP>:8080` và `http://inix.local:8080`; chứng chỉ 8443 chưa có tên `inix.local`) để người cài biết mở gì trên iPad. Làm mới mỗi 30 giây: router lên chậm hơn hub sau mất điện thì console tự đổi từ "chưa có địa chỉ IP" sang IP, không cần khởi động lại; không dịch vụ nào chờ mạng có IP mới chạy. [Claude]
 - **Bí mật sinh trên từng máy** ở lần khởi động đầu, không nằm trong ảnh: mật khẩu MQTT của từng dịch vụ, token trợ lý, token camera, khoá phiên, CA và chứng chỉ HTTPS (thay cho `scripts/init-secrets.sh` và `scripts/tls-selfsigned.sh`). [Claude]
 
 ### 5.2 Dịch vụ trong OS
@@ -81,7 +81,7 @@ Mỗi dịch vụ đang có trong `docker-compose.yml` thành một gói `.deb` 
 | avahi | Quảng bá `inix.local` và Spotify Connect như hiện nay |
 
 - **Tên máy trong mạng Docker** (`mosquitto`, `go2rtc`, `voiced`, `hubd`) đổi thành `127.0.0.1`; đường dẫn volume Docker thành thư mục trên `/var/lib/...`. Danh sách đầy đủ ở báo cáo mục 6.12. [báo cáo]
-- **Cổng mở ra mạng nhà:** 22 (SSH, mục 5.3), 8080, 8443 (dashboard), 1883 (MQTT cho node), 1704 (Snapcast), 8555 (WebRTC), 5353 (mDNS). Mọi cổng nội bộ khác chỉ nghe `127.0.0.1`. Có tường lửa máy (nftables) chỉ cho các cổng này vào. [Claude]
+- **Cổng mở ra mạng nhà:** 22 (SSH, mục 5.3), 8080, 8443 (dashboard), 1883 (MQTT cho node), 1704 (Snapcast), 8555 (WebRTC), 5353 (mDNS). Mọi cổng nội bộ khác chỉ nghe `127.0.0.1`. Có tường lửa máy (nftables) chỉ cho các cổng này vào, và chỉ từ nguồn trong mạng nhà (dải IPv4 riêng, IPv6 link-local và ULA), để máy nhận IPv6 toàn cầu từ nhà mạng không lộ dashboard, MQTT ra internet. [Claude]
 - **Cấu hình nhà** (`config.yaml` với khu, thiết bị, luật) trong ảnh là bản trống; mọi thứ của từng nhà do wizard và trang Cài đặt sinh ra, nằm trên `/var` (mục 5.5). File `config.yaml` của nhà chủ trong repo không đưa vào ảnh. [Claude]
 
 ### 5.3 Đăng nhập bằng tài khoản Linux

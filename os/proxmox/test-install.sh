@@ -11,7 +11,7 @@ VMID=${VMID:-2101}
 recreate=${1:-}
 case $VMID in 2101|2102) ;; *) echo "chỉ dùng VMID 2101 hoặc 2102" >&2; exit 1 ;; esac
 ver=$(cat "$(dirname "$0")/../VERSION")
-iso=inix-smart-os-$ver-amd64-test.iso
+iso=${ISO:-inix-smart-os-$ver-amd64-test.iso}   # ISO=…-test-dhcp.iso cho bài thử DHCP đến muộn
 o="-i $KEY -o IdentitiesOnly=yes -o BatchMode=yes"
 
 # máy dựng có IP 10.99.0.1 trên eth0 (tạm, mất khi khởi động lại)

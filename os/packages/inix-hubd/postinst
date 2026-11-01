@@ -3,4 +3,5 @@ set -e
 if [ "$1" = configure ]; then
   getent group inix >/dev/null || addgroup --system inix
   getent passwd hubd >/dev/null || adduser --system --ingroup inix --home /var/lib/inix/hubd --no-create-home hubd
+  systemd-tmpfiles --create inix-hubd.conf >/dev/null 2>&1 || true
 fi

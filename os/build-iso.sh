@@ -3,6 +3,8 @@
 #   os/build-iso.sh            bản phát hành nội bộ: hỏi ngôn ngữ, bàn phím, mật khẩu root, ổ, xác nhận xoá ổ
 #   INIX_TEST_ROOT_PASS=… INIX_TEST_SSH_KEY=<file .pub> [INIX_TEST_IP=10.99.0.11] os/build-iso.sh --test
 #                              bản thử: tự cài hết lên /dev/sda, IP tĩnh trên mạng thử riêng, tắt máy khi xong
+#   INIX_TEST_NET=dhcp … os/build-iso.sh --test
+#                              bản thử …-test-dhcp.iso: cài với IP tĩnh, máy đã cài lấy IP bằng DHCP (os/proxmox/test-dhcp-late.sh)
 set -eu
 root=$(pwd) ver=$(cat os/VERSION) mode=${1:-release}
 case $mode in release) name=inix-smart-os-$ver-amd64 ;; --test) mode=test name=inix-smart-os-$ver-amd64-test ;;
@@ -19,8 +21,12 @@ if [ "$mode" = test ]; then
 $INIX_TEST_ROOT_PASS
 P
 )
-  test_ip=${INIX_TEST_IP:-10.99.0.11}
-  sed -e "s|@ROOT_HASH@|$hash|" -e "s|@SSH_KEY@|$(cat "$INIX_TEST_SSH_KEY")|" -e "s|@TEST_IP@|$test_ip|" \
+  test_ip=${INIX_TEST_IP:-10.99.0.11} late=
+  if [ "${INIX_TEST_NET:-static}" = dhcp ]; then
+    name=$name-dhcp
+    late=" \\&\\& sed -i -e 's/inet static/inet dhcp/' -e '/^[[:space:]]*address/d' -e '/^[[:space:]]*gateway/d' -e '/dns-/d' /target/etc/network/interfaces"
+  fi
+  sed -e "s|@ROOT_HASH@|$hash|" -e "s|@SSH_KEY@|$(cat "$INIX_TEST_SSH_KEY")|" -e "s|@TEST_IP@|$test_ip|" -e "s|@LATE@|$late|" \
     os/iso/test.preseed.in >> "$work/profiles/default.preseed"
   INIX_KERNEL_EXTRA="auto=true priority=critical" INIX_BOOT_TIMEOUT=30
   extra="--locale en_US.UTF-8 --keyboard us"

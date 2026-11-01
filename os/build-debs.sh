@@ -2,7 +2,7 @@
 # Dựng các gói .deb của iNIX Smart OS vào os/out/debs. Chạy trên máy dựng (Debian 13), trong thư mục gốc repo.
 #   os/build-debs.sh                 dựng mọi gói
 #   os/build-debs.sh inix-hubd ...   dựng các gói đã nêu
-# Mỗi gói: os/packages/<gói>/control (@VERSION@ thay bằng os/VERSION), *.service, postinst (tuỳ chọn);
+# Mỗi gói: os/packages/<gói>/control (@VERSION@ thay bằng os/VERSION), *.service, *.timer, postinst (tuỳ chọn);
 # hàm stage_<gói> chép file vào cây gói. Unit được bật sẵn (systemctl enable chạy được cả trong chroot của trình cài).
 set -eu
 export PATH=/usr/local/go/bin:$PATH
@@ -14,6 +14,7 @@ mkdir -p "$out" "$cache"
 stage_inix_hubd() {
   CGO_ENABLED=0 go build -trimpath -o "$1/usr/lib/inix/hubd" .
   gcc -O2 -Wall -shared -fPIC -o "$1/usr/lib/inix/soloist-key.so" soloist/key.c
+  install -D -m 0644 os/packages/inix-hubd/tmpfiles.conf "$1/usr/lib/tmpfiles.d/inix-hubd.conf"
 }
 
 stage_inix_hikbridge() {
@@ -83,7 +84,7 @@ build() {
   "stage_$(echo "$pkg" | tr - _)" "$st"
   [ -f "$src/postrm" ] && install -m 0755 "$src/postrm" "$st/DEBIAN/postrm"
   units=
-  for u in "$src"/*.service; do
+  for u in "$src"/*.service "$src"/*.timer; do
     [ -f "$u" ] || continue
     install -m 0644 "$u" "$st/usr/lib/systemd/system/"
     units="$units $(basename "$u")"

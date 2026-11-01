@@ -2,7 +2,7 @@ Package: inix-base
 Version: @VERSION@
 Architecture: amd64
 Maintainer: iNIX <dev@inix.vn>
-Depends: mosquitto, nftables, chrony, avahi-daemon, openssh-server, iproute2
+Depends: mosquitto, python3, nftables, chrony, avahi-daemon, openssh-server, iproute2
 Section: misc
 Priority: optional
 Description: iNIX Smart OS: nền hệ thống

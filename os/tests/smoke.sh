@@ -16,7 +16,7 @@ restarts() { r "systemctl show -p NRestarts --value $units" | awk '{s += $1} END
 wait_active() {
   for _ in $(seq 36); do
     if [ "$(r systemctl is-active $units | sort -u)" = active ]; then
-      n=$(restarts); sleep 10
+      n=$(restarts); sleep 25   # dài hơn RestartSec lớn nhất (hikbridge 10 giây)
       [ "$(r systemctl is-active $units | sort -u)" = active ] && [ "$(restarts)" = "$n" ] && return 0
     fi
     sleep 5
@@ -42,9 +42,17 @@ mosquitto_pub -h "$ip" -u hubd -P "$pass" -t inix/smoke -m x -q 1 || bad "tài k
 # cổng mở nhìn từ máy khác: chỉ các cổng cho phép; 1984 (go2rtc API) và 8090 (voiced) phải đóng
 open=$(nmap -Pn -p- -sT --open -oG - "$ip" | grep -o '[0-9]*/open/tcp' | cut -d/ -f1 | tr '\n' ' ')
 for p in $open; do [[ $allowed == *" $p "* ]] || bad "cổng tcp $p mở ra mạng"; done
-for p in 22 8080 1883; do [[ " $open" == *" $p "* ]] || bad "cổng tcp $p phải mở"; done
+for p in 22 8080 8443 1883 1704 8555; do [[ " $open" == *" $p "* ]] || bad "cổng tcp $p phải mở"; done
 udp=$(sudo nmap -Pn -sU -p 5353,8555,1984,8090 -oG - "$ip" | grep -o '[0-9]*/open/udp' | cut -d/ -f1 | tr '\n' ' ')
 for p in $udp; do case $p in 5353|8555) ;; *) bad "cổng udp $p mở ra mạng" ;; esac; done
+
+# một cổng lạ mở trên máy thử phải bị tường lửa chặn (policy drop), không chỉ nhờ dịch vụ nghe 127.0.0.1
+r "systemd-run --unit=inix-smoke-9999 python3 -m http.server 9999" >/dev/null 2>&1; sleep 2
+nmap -Pn -p 9999 -sT --open -oG - "$ip" | grep -q '9999/open' && bad "tường lửa không chặn cổng lạ 9999"
+r "systemctl stop inix-smoke-9999" >/dev/null 2>&1
+# tuya-bridge không đọc được dữ liệu riêng của hubd (token đăng nhập, khoá CA trong hubd.db)
+r "runuser -u tuya -- test -r /var/lib/inix/hubd/hubd.db" && bad "tuya đọc được hubd.db"
+r "runuser -u tuya -- test -w /var/lib/inix/gen" || bad "tuya không ghi được /var/lib/inix/gen"
 
 # khởi động lại: dịch vụ lên lại, bí mật không đổi
 before=$(r sha256sum /etc/inix/*.env /etc/mosquitto/inix-passwd)
@@ -55,9 +63,9 @@ wait_active || bad "sau khởi động lại có dịch vụ không active"
 
 # mất mạng: bỏ IP, dịch vụ vẫn chạy, console báo chưa có IP; rồi khởi động lại để lấy lại mạng
 r "nohup sh -c 'sleep 2; dev=\$(ip -o -4 addr show | awk \"\\\$4 ~ /^$ip\\// {print \\\$2}\"); ip -4 addr flush dev \$dev;
-  sleep 20; /usr/lib/inix/issue; systemctl is-active $units > /root/nonet.txt; cat /run/issue.d/50-inix.issue >> /root/nonet.txt;
+  sleep 45; systemctl is-active $units > /root/nonet.txt; cat /run/issue.d/50-inix.issue >> /root/nonet.txt;
   systemctl reboot' >/dev/null 2>&1 &"
-sleep 60
+sleep 80
 wait_up || bad "không lên lại sau bài mất mạng"
 nonet=$(r cat /root/nonet.txt)
 grep -q 'chưa có địa chỉ IP' <<<"$nonet" || bad "mất mạng: console không báo chưa có IP"
