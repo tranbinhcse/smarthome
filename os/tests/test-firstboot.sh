@@ -20,7 +20,9 @@ echo "$pin" | grep -qE '^[0-9]{6}$' || bad "PIN không phải 6 chữ số: '$pi
 pw=$(cat "$a"/etc/inix/*.env | sed -n 's/^\(HUBD_MQTT_PASS\|HUBD_MQTT_ADMIN_PASS\|MQTT_PASS\|MQTT_ADMIN_PASS\)=//p' | sort -u)
 for p in $pw; do [ ${#p} -ge 32 ] || bad "mật khẩu MQTT ngắn hơn 32 ký tự"; done
 [ "$(echo "$pw" | wc -l)" -ge 5 ] || bad "các dịch vụ dùng chung mật khẩu MQTT"
-for u in hubd tuya node hik voiced; do grep -q "^$u:" "$a/etc/mosquitto/inix-passwd" || bad "inix-passwd thiếu $u"; done
+for u in hubd tuya hik voiced; do grep -q "^$u:" "$a/etc/mosquitto/inix-passwd" || bad "inix-passwd thiếu $u"; done
+# không có tài khoản node dùng chung: mỗi node có tài khoản riêng qua dynamic security (trang Node), ACL của passwd rộng (#)
+grep -q "^node:" "$a/etc/mosquitto/inix-passwd" && bad "inix-passwd không được có tài khoản node dùng chung"
 grep -q "$(val "$a/etc/inix/voiced.env" MQTT_PASS)" "$a/etc/mosquitto/inix-passwd" && bad "inix-passwd chứa mật khẩu chưa băm"
 
 # lần 2: không đổi gì

@@ -19,7 +19,6 @@ if [ ! -s "$state" ]; then
 HUBD_PASS=$(rnd)
 ADMIN_PASS=$(rnd)
 TUYA_PASS=$(rnd)
-NODE_PASS=$(rnd)
 HIK_PASS=$(rnd)
 VOICED_PASS=$(rnd)
 CAMERA_TOKEN=$(rnd)$(rnd)
@@ -47,7 +46,9 @@ MQTT_ADMIN_PASS=$ADMIN_PASS"
 
 pw=$R/etc/mosquitto/inix-passwd
 : > "$pw.tmp"
-for u in hubd:$HUBD_PASS tuya:$TUYA_PASS node:$NODE_PASS hik:$HIK_PASS voiced:$VOICED_PASS; do
+# không có tài khoản "node" dùng chung: inix-acl cho tài khoản passwd quyền mọi topic, còn mỗi node ESP32
+# có tài khoản riêng, quyền riêng qua plugin dynamic security (trang Cài đặt → Node).
+for u in hubd:$HUBD_PASS tuya:$TUYA_PASS hik:$HIK_PASS voiced:$VOICED_PASS; do
   mosquitto_passwd -b "$pw.tmp" "${u%%:*}" "${u#*:}"
 done
 chgrp mosquitto "$pw.tmp" 2>/dev/null && chmod 0640 "$pw.tmp" || true
