@@ -10,8 +10,14 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 - **Một PCB, hai cách hàn**: bản cảm biến để trống RF433, PCM5102A, jack âm thanh.
 - **Khói**: buồng quang của vỏ đầu báo CBX cũ, nối qua đầu nối.
 - **Bo tròn, vỏ in 3D** thiết kế theo bo.
-- **Chỉ có mỏ hàn**: chip chân dưới bụng nhờ JLCPCB hàn sẵn (SCD40, SGP41, LTR-303, cổng USB-C); còn lại tự hàn (0805, SOT-23, SOIC-8, TSSOP-20, ESP32-S3).
+- **Chỉ có mỏ hàn**: chip chân dưới bụng nhờ JLCPCB hàn sẵn (SCD40, LTR-303, cổng USB-C); còn lại tự hàn (0805, SOT-23, SOIC-8, TSSOP-20, ESP32-S3).
 - **Có ngõ ra còi** (đặc tả camera–báo động mục 6).
+- **SGP41 cắm đứng** (chủ nhà hỏi, Claude đồng ý): dùng bảng SGP41 có sẵn (bảng tím vuông, đã có trong giỏ), cắm đứng
+  vào rắc cái 4 chân 2,54 mm trên bo chính. Cảm biến nằm trong luồng khí, xa nhiệt ESP32 và mạch nguồn; bỏ chip DFN và
+  chân đế tự vẽ. **Đối chiếu thứ tự chân của bảng thật trước khi đặt in** (mỗi hãng một kiểu).
+- **Mắt thu và LED hồng ngoại nhô lên** ló qua lỗ trên vỏ: VS1838B và 2 LED 940 nm 5 mm hàn xuyên lỗ, kê ống đệm cho
+  đầu linh kiện chạm mặt vỏ (vỏ in 3D chắn hồng ngoại). Hai LED nghiêng hai hướng để tia dội tường phủ phòng; mắt thu
+  đặt xa LED, quay khác hướng để không tự thu. Chiều cao nhô quyết khi vẽ vỏ.
 
 ## Quyết định của người làm (Claude)
 
@@ -37,7 +43,7 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 | Chức năng | GPIO | Ghi chú |
 |---|---|---|
 | USB D− / D+ | 19 / 20 | |
-| I2C SDA / SCL | 8 / 9 | Kéo lên 4,7 kΩ; SCD40 0x62, SGP41 0x59, LTR-303 0x29 |
+| I2C SDA / SCL | 8 / 9 | Kéo lên 4,7 kΩ; SCD40 0x62, SGP41 0x59 (bảng cắm, có thể đã có trở kéo lên riêng), LTR-303 0x29 |
 | PMS7003 RX ← TX cảm biến / TX → RX cảm biến | 17 / 18 | PMS nuôi 5 V, logic 3,3 V; đầu nối 2×5 1,27 mm |
 | Hồng ngoại thu / phát | 4 / 5 | VS1838B 3V3 (100 Ω + 4,7 µF lọc nguồn); phát: SS8050, 1 kΩ, 2 LED 940 nm nối tiếp + 10 Ω từ 5 V; jack PJ-320 phụ + 47 Ω |
 | RF433 thu DATA / phát DATA | 6 / 7 | Chỉ bản đầy đủ. SRX882S CS nối 3V3 |
@@ -51,9 +57,9 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 
 ## Chân đế tự vẽ (theo datasheet; cần chủ nhà xem trước khi đặt in)
 
-- **SGP41** (Sensirion datasheet v1.0, 12/2021, hình 18): DFN-6 2,44×2,44 mm, bước 0,8 mm. Miếng hàn 0,55×0,4 mm,
-  hai cột cách nhau tổng 2,3 mm (tâm ±0,875 mm); đế giữa 1,25×1,7 mm, vát 0,3×45° góc chân 1, nối mass.
-  Chân: 1 VDD, 2 VSS, 3 SDA, 4 nối mass, 5 VDDH, 6 SCL. Mạch kèm: VDD qua 4,7 Ω + tụ 1 µF; VDDH tụ 1 µF.
+- **SGP41**: không còn chân đế chip (đã chuyển sang bảng cắm đứng). Giữ lại số liệu nếu sau này đổi về chip rời:
+  DFN-6 2,44×2,44 mm, bước 0,8 mm (Sensirion datasheet v1.0, 12/2021, hình 18); chân 1 VDD, 2 VSS, 3 SDA, 4 nối mass,
+  5 VDDH, 6 SCL; VDD qua 4,7 Ω + 1 µF, VDDH 1 µF.
 - **SRX882S** (NiceRF V1.0): hàng chân 2,54 mm ở cạnh dài: GND, DATA, CS, VCC; cách 18,86 mm tới GND, ANT.
   Module 35×10,4 mm, hàn đứng. **Đo module mua về trước khi đặt in** (bản SRX882 cũ có thứ tự chân khác).
 - **STX882**: 3 chân 2,54 mm ở cạnh: DATA, VCC, GND (trái → phải, ANT ở góc trên); module 12×15,2 mm, hàn đứng.
@@ -65,7 +71,7 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 | Nhóm | Đầy đủ | Cảm biến |
 |---|---|---|
 | Nguồn, ESP32-S3, USB-C, nút, LED | ✓ | ✓ |
-| SCD40, SGP41, LTR-303, đầu nối PMS7003 | ✓ | ✓ |
+| SCD40, LTR-303, rắc cắm bảng SGP41, đầu nối PMS7003 | ✓ | ✓ |
 | Khói (MCP6002, AO3400A, JST PH 4) | ✓ | ✓ |
 | Hồng ngoại | ✓ | ✓ |
 | Còi | ✓ | ✓ |
