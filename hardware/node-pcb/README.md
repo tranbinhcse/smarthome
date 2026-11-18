@@ -10,11 +10,14 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 - **Một PCB, hai cách hàn**: bản cảm biến để trống RF433, PCM5102A, jack âm thanh.
 - **Khói**: buồng quang của vỏ đầu báo CBX cũ, nối qua đầu nối.
 - **Bo tròn, vỏ in 3D** thiết kế theo bo.
-- **Chỉ có mỏ hàn**: chip chân dưới bụng nhờ JLCPCB hàn sẵn (SCD40, LTR-303, cổng USB-C); còn lại tự hàn (0805, SOT-23, SOIC-8, TSSOP-20, ESP32-S3).
+- **Chỉ có mỏ hàn**: chỉ cổng USB-C (chân 0,5 mm) nhờ JLCPCB hàn sẵn; còn lại tự hàn (0805, SOT-23, SOIC-8, TSSOP-20, ESP32-S3).
 - **Có ngõ ra còi** (đặc tả camera–báo động mục 6).
-- **SGP41 cắm đứng** (chủ nhà hỏi, Claude đồng ý): dùng bảng SGP41 có sẵn (bảng tím vuông, đã có trong giỏ), cắm đứng
-  vào rắc cái 4 chân 2,54 mm trên bo chính. Cảm biến nằm trong luồng khí, xa nhiệt ESP32 và mạch nguồn; bỏ chip DFN và
-  chân đế tự vẽ. **Đối chiếu thứ tự chân của bảng thật trước khi đặt in** (mỗi hãng một kiểu).
+- **Ba cảm biến không khí dùng bảng có sẵn trong giỏ, cắm vào rắc cái 4 chân 2,54 mm** (chủ nhà chốt 2026-11-18):
+  - **SCD40 và SGP41 cắm đứng** vuông góc bo chính: nằm trong luồng khí, xa nhiệt ESP32 và mạch nguồn.
+  - **BH1750 (GY-30) cắm nằm song song bo, mặt chip quay xuống ô cửa sáng trên vỏ** (Claude): cắm đứng thì chip nhìn
+    ngang, số lux sai. Giữ nguyên firmware BH1750 (`firmware/khongkhi.yaml`), không đổi sang LTR-303.
+  - **Đối chiếu thứ tự chân của từng bảng thật trước khi đặt in** (mỗi hãng một kiểu); bảng có thể đã có trở kéo lên
+    I2C và mạch hạ áp riêng.
 - **Mắt thu và LED hồng ngoại nhô lên** ló qua lỗ trên vỏ: VS1838B và 2 LED 940 nm 5 mm hàn xuyên lỗ, kê ống đệm cho
   đầu linh kiện chạm mặt vỏ (vỏ in 3D chắn hồng ngoại). Hai LED nghiêng hai hướng để tia dội tường phủ phòng; mắt thu
   đặt xa LED, quay khác hướng để không tự thu. Chiều cao nhô quyết khi vẽ vỏ.
@@ -25,11 +28,10 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 |---|---|
 | ESP32-S3-WROOM-1-N16R8 cho cả hai bản | Nạp qua USB có sẵn (không cần CH340), đủ RAM cho phát nhạc; một mã linh kiện |
 | Buck TLV62569DBV (2 A) thay LDO | Ít toả nhiệt làm sai nhiệt/ẩm của SCD40; có sẵn ký hiệu và chân đế KiCad |
-| LTR-303ALS-01 thay BH1750 | BH1750 bị ROHM ghi "không dùng cho thiết kế mới", không có chân đế KiCad. ESPHome: `ltr_als_ps`; phải sửa `firmware/khongkhi.yaml` khi nạp |
 | SRX882S / STX882 hàn đứng | Hai module RF là ngoại lệ duy nhất (tự làm mạch 433 MHz không đáng). Ăng-ten lò xo hàn thẳng lên module |
 | PMS7003, buồng khói gắn vào vỏ, nối dây | Không chiếm diện tích bo |
 | Bo Ø ~80 mm, 2 lớp, 3 lỗ M3 cách 120° | Ước theo diện tích linh kiện; chỉnh khi xếp |
-| Mặt trên (mặt có linh kiện) quay xuống phòng | JLC chỉ hàn một mặt; cảm biến, LED hồng ngoại, mắt thu nhìn xuống |
+| Mặt trên (mặt có linh kiện) quay xuống phòng | Bảng cảm biến, LED hồng ngoại, mắt thu nhìn xuống phòng qua vỏ |
 
 ## Nguồn
 
@@ -43,7 +45,7 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 | Chức năng | GPIO | Ghi chú |
 |---|---|---|
 | USB D− / D+ | 19 / 20 | |
-| I2C SDA / SCL | 8 / 9 | Kéo lên 4,7 kΩ; SCD40 0x62, SGP41 0x59 (bảng cắm, có thể đã có trở kéo lên riêng), LTR-303 0x29 |
+| I2C SDA / SCL | 8 / 9 | Ba rắc cắm chung bus: SCD40 0x62, SGP41 0x59, BH1750 0x23. Trở kéo lên 4,7 kΩ trên bo chính, để trống nếu các bảng đã có sẵn |
 | PMS7003 RX ← TX cảm biến / TX → RX cảm biến | 17 / 18 | PMS nuôi 5 V, logic 3,3 V; đầu nối 2×5 1,27 mm |
 | Hồng ngoại thu / phát | 4 / 5 | VS1838B 3V3 (100 Ω + 4,7 µF lọc nguồn); phát: SS8050, 1 kΩ, 2 LED 940 nm nối tiếp + 10 Ω từ 5 V; jack PJ-320 phụ + 47 Ω |
 | RF433 thu DATA / phát DATA | 6 / 7 | Chỉ bản đầy đủ. SRX882S CS nối 3V3 |
@@ -57,7 +59,7 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 
 ## Chân đế tự vẽ (theo datasheet; cần chủ nhà xem trước khi đặt in)
 
-- **SGP41**: không còn chân đế chip (đã chuyển sang bảng cắm đứng). Giữ lại số liệu nếu sau này đổi về chip rời:
+- **SCD40, SGP41, BH1750**: dùng bảng cắm, không còn chân đế chip. Số liệu SGP41 giữ lại nếu sau này đổi về chip rời:
   DFN-6 2,44×2,44 mm, bước 0,8 mm (Sensirion datasheet v1.0, 12/2021, hình 18); chân 1 VDD, 2 VSS, 3 SDA, 4 nối mass,
   5 VDDH, 6 SCL; VDD qua 4,7 Ω + 1 µF, VDDH 1 µF.
 - **SRX882S** (NiceRF V1.0): hàng chân 2,54 mm ở cạnh dài: GND, DATA, CS, VCC; cách 18,86 mm tới GND, ANT.
@@ -71,7 +73,7 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 | Nhóm | Đầy đủ | Cảm biến |
 |---|---|---|
 | Nguồn, ESP32-S3, USB-C, nút, LED | ✓ | ✓ |
-| SCD40, LTR-303, rắc cắm bảng SGP41, đầu nối PMS7003 | ✓ | ✓ |
+| Rắc cắm bảng SCD40, SGP41, BH1750; đầu nối PMS7003 | ✓ | ✓ |
 | Khói (MCP6002, AO3400A, JST PH 4) | ✓ | ✓ |
 | Hồng ngoại | ✓ | ✓ |
 | Còi | ✓ | ✓ |
@@ -82,5 +84,5 @@ Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này 
 
 1. Vẽ sơ đồ nguyên lý KiCad (thư viện chuẩn KiCad chép vào dự án), kiểm ERC.
 2. Xếp linh kiện trên bo tròn, đi dây, kiểm DRC.
-3. Xuất Gerber, BOM hai bản, file vị trí cho JLC hàn bốn linh kiện.
+3. Xuất Gerber, BOM hai bản, file vị trí cho JLC hàn cổng USB-C.
 4. Thiết kế vỏ in 3D theo STEP của bo.
