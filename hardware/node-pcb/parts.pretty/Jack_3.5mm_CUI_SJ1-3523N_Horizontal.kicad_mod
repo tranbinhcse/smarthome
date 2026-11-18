@@ -212,7 +212,7 @@
 			(width 0.12)
 			(type solid)
 		)
-		(layer "Edge.Cuts")
+		(layer "Dwgs.User")
 		(uuid "48f41604-a6e1-4446-881f-772a3ab9e3cf")
 	)
 	(fp_line
@@ -222,7 +222,7 @@
 			(width 0.12)
 			(type solid)
 		)
-		(layer "Edge.Cuts")
+		(layer "Dwgs.User")
 		(uuid "0ea7d724-40a1-4ace-b609-a08c1a7c934f")
 	)
 	(fp_line
@@ -232,7 +232,7 @@
 			(width 0.12)
 			(type solid)
 		)
-		(layer "Edge.Cuts")
+		(layer "Dwgs.User")
 		(uuid "5a978aba-42e4-4034-9a73-91bf03f2f54d")
 	)
 	(fp_line
@@ -242,7 +242,7 @@
 			(width 0.12)
 			(type solid)
 		)
-		(layer "Edge.Cuts")
+		(layer "Dwgs.User")
 		(uuid "cef4abab-1d99-4638-bfd7-bf65ee264ed6")
 	)
 	(fp_line
@@ -252,7 +252,7 @@
 			(width 0.12)
 			(type solid)
 		)
-		(layer "Edge.Cuts")
+		(layer "Dwgs.User")
 		(uuid "e54989a1-a554-480e-a12e-7576cceb7ecb")
 	)
 	(fp_arc
@@ -263,7 +263,7 @@
 			(width 0.12)
 			(type solid)
 		)
-		(layer "Edge.Cuts")
+		(layer "Dwgs.User")
 		(uuid "79a8ddb1-bca0-4377-810d-bba745d0d47a")
 	)
 	(fp_arc
@@ -274,7 +274,7 @@
 			(width 0.12)
 			(type solid)
 		)
-		(layer "Edge.Cuts")
+		(layer "Dwgs.User")
 		(uuid "fe3354f4-538b-4062-a2ed-7998da18de18")
 	)
 	(fp_line

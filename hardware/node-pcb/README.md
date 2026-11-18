@@ -1,88 +1,118 @@
-# Cụm cảm biến iNIX Smart — bo mạch tự hàn (đặc tả, 2026-11-18)
+# Cụm cảm biến iNIX Smart: hai bo mẹ (đặc tả, cập nhật 2026-11-18)
 
-Một bản mạch in tròn, hai cách hàn. Chưa vẽ KiCad; tài liệu này chốt linh kiện và chân trước khi vẽ.
+Hai bo chữ nhật, 2 lớp, đặt in JLCPCB, cắm DevKit và các bảng cảm biến có sẵn. Ampli và DAC của bản đầy đủ hàn chip
+thẳng lên bo. Mọi chữ trên sơ đồ và bo ghi tiếng Anh (trình xem lỗi font tiếng Việt).
 
-## Chủ nhà chốt (2026-11-18)
+| Bo | Kích thước | Số bộ | Nguồn vào | Tệp |
+|---|---|---|---|---|
+| Bản cảm biến | 100 × 70 mm | 7 | 5 V (HLK-10M05) | `node_s.kicad_sch`, `node_s.kicad_pcb` |
+| Bản đầy đủ | 150 × 100 mm | 3 | 36 V (bộ nguồn đóng hộp) | `node.kicad_sch`, `node.kicad_pcb` |
 
-- PCB KiCad đặt in, mua chip rời về tự hàn; không dùng các bo module làm sẵn.
-- Bản **đầy đủ**: không khí, khói, hồng ngoại, RF433, âm thanh ra jack 3,5 mm sang ZK-TB21 (bo không tự khuếch đại).
-- Bản **cảm biến**: không khí, khói, hồng ngoại.
-- **Một PCB, hai cách hàn**: bản cảm biến để trống RF433, PCM5102A, jack âm thanh.
-- **Khói**: buồng quang của vỏ đầu báo CBX cũ, nối qua đầu nối.
-- **Bo tròn, vỏ in 3D** thiết kế theo bo.
-- **Chỉ có mỏ hàn**: chỉ cổng USB-C (chân 0,5 mm) nhờ JLCPCB hàn sẵn; còn lại tự hàn (0805, SOT-23, SOIC-8, TSSOP-20, ESP32-S3).
-- **Có ngõ ra còi** (đặc tả camera–báo động mục 6).
-- **Ba cảm biến không khí dùng bảng có sẵn trong giỏ, cắm vào rắc cái 4 chân 2,54 mm** (chủ nhà chốt 2026-11-18):
-  - **SCD40 và SGP41 cắm đứng** vuông góc bo chính: nằm trong luồng khí, xa nhiệt ESP32 và mạch nguồn.
-  - **BH1750 (GY-30) cắm nằm song song bo, mặt chip quay xuống ô cửa sáng trên vỏ** (Claude): cắm đứng thì chip nhìn
-    ngang, số lux sai. Giữ nguyên firmware BH1750 (`firmware/khongkhi.yaml`), không đổi sang LTR-303.
-  - **Đối chiếu thứ tự chân của từng bảng thật trước khi đặt in** (mỗi hãng một kiểu); bảng có thể đã có trở kéo lên
-    I2C và mạch hạ áp riêng.
-- **Mắt thu và LED hồng ngoại nhô lên** ló qua lỗ trên vỏ: VS1838B và 2 LED 940 nm 5 mm hàn xuyên lỗ, kê ống đệm cho
-  đầu linh kiện chạm mặt vỏ (vỏ in 3D chắn hồng ngoại). Hai LED nghiêng hai hướng để tia dội tường phủ phòng; mắt thu
-  đặt xa LED, quay khác hướng để không tự thu. Chiều cao nhô quyết khi vẽ vỏ.
+Bản chip rời (hàn ESP32-S3, buck, USB-C) ở commit `bb3eb5a`; bo tròn Ø100 các lần trước đã bỏ.
+
+## Chủ nhà chốt
+
+- Bo mẹ cắm module; mọi bộ có không khí, khói (buồng quang CBX), hồng ngoại, còi, **micro nghe lệnh, loa nhỏ trả lời**.
+- Hộp lắp **trên trần** (đầu báo khói chỉ hiệu quả trên trần). Mặt linh kiện quay xuống phòng.
+- Bản đầy đủ: thêm RF433 và **ampli hàn chip TPA3251, nguồn 36 V** (không dùng ZK-TB21, không dùng bảng GY-PCM5102),
+  **âm thanh chất lượng nhất**, **tách nửa âm thanh và nửa cảm biến**, vỏ có vách ngăn nhiệt.
+- **Màn hình 5 inch: thiết bị rời gắn tường** (màn có sẵn ESP32-S3, lấy dữ liệu từ hub qua Wi-Fi), bo không đổi.
+- Đặt in **JLCPCB 2 lớp** cả hai bo (không tự ăn mòn).
+- In logo (icon mặt trời và chữ iNIX Smart), thông số bo, ký hiệu.
 
 ## Quyết định của người làm (Claude)
 
 | Quyết định | Vì sao |
 |---|---|
-| ESP32-S3-WROOM-1-N16R8 cho cả hai bản | Nạp qua USB có sẵn (không cần CH340), đủ RAM cho phát nhạc; một mã linh kiện |
-| Buck TLV62569DBV (2 A) thay LDO | Ít toả nhiệt làm sai nhiệt/ẩm của SCD40; có sẵn ký hiệu và chân đế KiCad |
-| SRX882S / STX882 hàn đứng | Hai module RF là ngoại lệ duy nhất (tự làm mạch 433 MHz không đáng). Ăng-ten lò xo hàn thẳng lên module |
-| PMS7003, buồng khói gắn vào vỏ, nối dây | Không chiếm diện tích bo |
-| Bo Ø ~80 mm, 2 lớp, 3 lỗ M3 cách 120° | Ước theo diện tích linh kiện; chỉnh khi xếp |
-| Mặt trên (mặt có linh kiện) quay xuống phòng | Bảng cảm biến, LED hồng ngoại, mắt thu nhìn xuống phòng qua vỏ |
+| ESP32-S3-DevKitC-1 N16R8 cắm 2 hàng rắc 1×22 | Một chân đế cho cả hai bo; S3 có 2 cổng I2S, đủ RAM nghe từ đánh thức |
+| I2S1: INMP441 + MAX98357A chung xung nhịp; I2S0: PCM5102A (bản đầy đủ) | Giọng nói và media tách hẳn |
+| TPA3251 stereo BTL, 600 kHz, OC 16,3 A (22 kΩ), độ lợi 20 dB | Theo mạch mẫu TI SLASE40D hình 25 |
+| Op-amp OPA1678 tạo tín hiệu vi sai cho TPA3251 (đệm + đảo, VREF 6 V) | TPA3251 thiết kế cho ngõ vào vi sai; chống ù, nhiễu tốt hơn đánh một đầu |
+| LP5907-3.3 riêng cho analog DAC; EN lấy 3V3 DevKit | 3V3 của DevKit nhiễu số; EN chỉ cần > 1,2 V |
+| Tụ film MKP 1 µF ở lọc ra, tụ lưỡng cực âm thanh 10 µF ở tụ ghép | Tụ gốm X7R méo theo điện áp trong đường tín hiệu |
+| 36 V → LM2596-12 → 12 V (TPA3251 cần 10,8–13,2 V, op-amp, còi) → LM2596-5 → 5 V | LM2596 hàn mỏ được, 40 V vào tối đa |
+| Chống ngược 36 V bằng P-MOSFET −60 V (SQD50P06) + zener 15 V; cầu chì NANO2 10 A | Dòng vào tới ~11 A ở công suất tối đa |
+| Không tự vẽ mạch 220 V AC | Biến áp cách ly, khoảng cách an toàn, chống cháy: dùng bộ nguồn đóng hộp có chứng nhận |
+| MAX98357A và INMP441 cắm đứng | Không cần quay mặt nào, đỡ chiếm chỗ |
 
 ## Nguồn
 
-- Vào 5 V từ HLK-10M05 (hộp kín trên trần, như danh-sach-mua.md), cọc vít 2 chân 5,08 mm.
-- Cầu chì tự phục hồi 2 A, P-MOSFET AO3401A chống cắm ngược.
-- USB-C (HRO TYPE-C-31-M-12): CC1/CC2 trở 5,1 kΩ xuống mass, ESD USBLC6-2SC6, VBUS qua Schottky SS14 vào +5V (chỉ để nạp).
-- 3V3: TLV62569DBV + cuộn 2,2 µH (bão hoà ≥ 2,5 A).
+- **Bản cảm biến:** 5 V vào (HLK-10M05), cầu chì tự phục hồi 2 A, AO3401A chống ngược; còi chọn 5 V hoặc 12 V từ cọc J15.
+- **Bản đầy đủ:** 36 V vào từ bộ nguồn Mean Well LRS-xxx-36 (**chủ nhà chọn công suất**: LRS-350-36 9,7 A cho đủ 2×175 W;
+  LRS-200-36 5,9 A mát hơn, nghe trong nhà vẫn dư). Trên bo tự hạ 12 V và 5 V; còi chọn 5 V hoặc 12 V bằng cầu hàn JP1.
+- +3V3 lấy từ DevKit cho cảm biến, micro, op-amp khói, RF; DAC analog có LP5907 riêng.
 
-## Sơ đồ chân ESP32-S3 (tránh GPIO26–37: flash/PSRAM; 45, 46: chân khởi động)
+## Sơ đồ chân ESP32-S3-DevKitC-1 (Espressif v1.1; GPIO35–37 dành cho PSRAM)
 
-| Chức năng | GPIO | Ghi chú |
+| Chức năng | GPIO | Chân DevKit |
 |---|---|---|
-| USB D− / D+ | 19 / 20 | |
-| I2C SDA / SCL | 8 / 9 | Ba rắc cắm chung bus: SCD40 0x62, SGP41 0x59, BH1750 0x23. Trở kéo lên 4,7 kΩ trên bo chính, để trống nếu các bảng đã có sẵn |
-| PMS7003 RX ← TX cảm biến / TX → RX cảm biến | 17 / 18 | PMS nuôi 5 V, logic 3,3 V; đầu nối 2×5 1,27 mm |
-| Hồng ngoại thu / phát | 4 / 5 | VS1838B 3V3 (100 Ω + 4,7 µF lọc nguồn); phát: SS8050, 1 kΩ, 2 LED 940 nm nối tiếp + 10 Ω từ 5 V; jack PJ-320 phụ + 47 Ω |
-| RF433 thu DATA / phát DATA | 6 / 7 | Chỉ bản đầy đủ. SRX882S CS nối 3V3 |
-| Khói: xung LED / ADC | 15 / 1 (ADC1) | AO3400A kéo LED buồng khói; photodiode → MCP6002 (khuếch đại dòng 1 MΩ + tầng 2 có biến trở) |
-| Còi | 16 | AO3400A + SS14 chống gai; nguồn còi chọn bằng cầu hàn: 5 V trên bo hoặc 12 V vào từ cọc riêng |
-| I2S BCK / LRCK / DIN | 10 / 11 / 12 | PCM5102A, chỉ bản đầy đủ |
-| PCM5102A XSMT | 13 | Kéo xuống 10 kΩ: im khi chưa chạy firmware |
-| LED trạng thái | 2 | |
-| Mở rộng (LD2410C) | 14 (TX), 21 (RX) | Đầu nối 6 chân: 5V, GND, IO14, IO21, SDA, SCL |
-| BOOT / EN | 0 / EN | Hai nút nhấn; EN có RC 10 kΩ + 1 µF |
+| I2C SDA / SCL | 8 / 9 | J1-12 / J1-15 |
+| PMS7003: nhận TX cảm biến / phát sang RX cảm biến | 17 / 18 | J1-10 / J1-11 |
+| Hồng ngoại thu / phát | 4 / 5 | J1-4 / J1-5 |
+| RF433 thu / phát (bản đầy đủ) | 6 / 7 | J1-6 / J1-7 |
+| Khói: xung LED / ADC1 | 15 / 1 | J1-8 / J3-4 |
+| Còi | 16 | J1-9 |
+| I2S0 media → PCM5102A: BCK / LRCK / DIN (bản đầy đủ) | 10 / 11 / 12 | J1-16 / 17 / 18 |
+| TPA3251 RESET (100 kΩ kéo xuống: tắt khi khởi động) / FAULT | 2 / 47 | J3-5 / J3-17 |
+| I2S1 giọng nói: BCLK / WS (chung micro và loa) | 13 / 14 | J1-19 / J1-20 |
+| Micro INMP441 SD | 21 | J3-18 |
+| MAX98357A DIN / SD (bật loa) | 40 / 39 | J3-8 / J3-9 |
+| Mở rộng LD2410C TX / RX | 41 / 42 | J3-7 / J3-6 |
 
-## Chân đế tự vẽ (theo datasheet; cần chủ nhà xem trước khi đặt in)
+## Module cắm vào (thứ tự chân mặc định; **đối chiếu với bảng thật trước khi đặt in**)
 
-- **SCD40, SGP41, BH1750**: dùng bảng cắm, không còn chân đế chip. Số liệu SGP41 giữ lại nếu sau này đổi về chip rời:
-  DFN-6 2,44×2,44 mm, bước 0,8 mm (Sensirion datasheet v1.0, 12/2021, hình 18); chân 1 VDD, 2 VSS, 3 SDA, 4 nối mass,
-  5 VDDH, 6 SCL; VDD qua 4,7 Ω + 1 µF, VDDH 1 µF.
-- **SRX882S** (NiceRF V1.0): hàng chân 2,54 mm ở cạnh dài: GND, DATA, CS, VCC; cách 18,86 mm tới GND, ANT.
-  Module 35×10,4 mm, hàn đứng. **Đo module mua về trước khi đặt in** (bản SRX882 cũ có thứ tự chân khác).
-- **STX882**: 3 chân 2,54 mm ở cạnh: DATA, VCC, GND (trái → phải, ANT ở góc trên); module 12×15,2 mm, hàn đứng.
-- **Buồng khói CBX**: chưa biết chân. Đầu nối JST PH 4 chân (LED+, LED−, PD anode, PD cathode).
-  **Phải tháo một buồng ra đo** (LED hay phototransistor, chiều chân) trước khi đặt in.
-
-## Hai cách hàn
-
-| Nhóm | Đầy đủ | Cảm biến |
+| Module | Rắc trên bo | Chân |
 |---|---|---|
-| Nguồn, ESP32-S3, USB-C, nút, LED | ✓ | ✓ |
-| Rắc cắm bảng SCD40, SGP41, BH1750; đầu nối PMS7003 | ✓ | ✓ |
-| Khói (MCP6002, AO3400A, JST PH 4) | ✓ | ✓ |
-| Hồng ngoại | ✓ | ✓ |
-| Còi | ✓ | ✓ |
-| RF433 (SRX882S, STX882) | ✓ | để trống |
-| PCM5102A + jack 3,5 mm | ✓ | để trống |
+| ESP32-S3-DevKitC-1 | 2 hàng 1×22, cách nhau 22,86 mm | Theo bảng trên |
+| SCD40, SGP41 | 1×4 cắm đứng | VCC, GND, SCL, SDA |
+| BH1750 GY-30 | 1×5 cắm nằm | VCC, GND, SCL, SDA, ADDR (mass: 0x23) |
+| INMP441 | 1×6 cắm đứng | SCK, WS, L/R (mass), SD, VDD, GND |
+| MAX98357A | 1×7 cắm đứng | LRC, BCLK, DIN, GAIN (trống: 9 dB), SD (10 kΩ kéo xuống), GND, VIN; loa 4 Ω 3 W nối vào cọc của bảng |
+| PMS7003 | header 2×5 bước 1,27 mm | 1-2 VCC 5 V, 3-4 GND, 7 RX, 9 TX |
+| SRX882S / STX882 (bản đầy đủ) | hàng lỗ hàn đứng | GND, DATA, CS, VCC … ANT / DATA, VCC, GND |
+| Buồng khói CBX | JST PH 4 chân | LED+, LED−, PD anode (mass), PD cathode — **phải tháo đo** |
+
+## Bố trí
+
+**Bản cảm biến 100×70:** DevKit nằm ngang sát mép trên, ăng-ten đầu phải (vùng cấm đồng). Dải giữa: GY-30 nằm, 4 bảng đứng,
+mạch khói. Mép phải: jack và LED hồng ngoại. Mép dưới: 3 cọc vít, header PMS và mở rộng, JST buồng khói. Mắt thu IR mép trái.
+
+**Bản đầy đủ 150×100:** dải x 104..110 để trống cho vách ngăn của vỏ (in vạch đứt, chữ SENSORS / AUDIO).
+- Nửa cảm biến (trái): DevKit dọc sát vách, ăng-ten mép trên; GY-30, SCD40, SGP41, micro, MAX98357A, hồng ngoại, RF433,
+  khói, còi.
+- Nửa âm thanh (phải): DAC → op-amp vi sai → TPA3251 (chân tín hiệu quay trái, chân công suất quay phải) → 4 cuộn
+  SRP1770TA 10 µH → tụ film → cọc loa mép phải; cọc 36 V mép phải; hàng dưới hai mạch LM2596.
+- Tản nhiệt dán lưng TPA3251, đế ≥ 12 × 22 mm (vùng Dwgs.User); vùng dưới thân chip để GND + 4 via tản nhiệt.
+
+**Đường dòng lớn (bản đầy đủ):** 2×175 W vào 4 Ω → ~6,6 A hiệu dụng mỗi kênh, 36 V vào tới ~11 A. IPC-2221 đồng 1 oz,
+tăng 20 °C cần ~2,7 mm. Đoạn ra chân TPA3251 0,4–0,6 mm (bước 0,635 mm), xa chân 1–1,5 mm, cộng mảng đồng riêng bám dọc
++36V, OUT_A–D, loa, nguồn vào, nút chuyển mạch buck (`scripts/power_pours.py`). **Đặt in đồng 2 oz** (TI khuyên cho TPA3251).
+
+GND đổ hai mặt; chân dán nối đặc, chân xuyên lỗ cầu nhiệt (dễ hàn mỏ); via khâu bước 4 mm và via vào mọi đảo đồng.
+
+## In lụa
+
+Mặt trước: logo (icon mặt trời theo landing, chữ iNIX Smart), tên và phiên bản bo, nhãn 36V IN / SPEAKER, vạch vách ngăn.
+Mặt sau (giữa hai hàng chân DevKit): logo, tên, Rev B 2026-11, kích thước, lớp đồng, nguồn, công suất ampli, nhắc tản nhiệt,
+bảng chân cọc vít, inix.vn. Không in dấu chứng nhận (bo chưa chứng nhận).
+
+## Dựng lại
+
+```bash
+python3 scripts/make_parts.py          # ký hiệu, chân đế DevKit và Conn_01x07
+bash scripts/build_all.sh full         # sơ đồ, bo, xếp chỗ, luật, đi dây, đổ đồng, khâu via, in lụa, kiểm
+bash scripts/build_all.sh sensor
+```
+
+Bố trí từng bo: `scripts/layout_full.py`, `scripts/layout_sensor.py`. Kiểm: ERC, DRC, `gnd_islands.py` (GND liền một khối),
+`check_board.py` (mỗi chân đúng mạng, góc 45°, bề rộng theo nhóm).
 
 ## Còn lại
 
-1. Vẽ sơ đồ nguyên lý KiCad (thư viện chuẩn KiCad chép vào dự án), kiểm ERC.
-2. Xếp linh kiện trên bo tròn, đi dây, kiểm DRC.
-3. Xuất Gerber, BOM hai bản, file vị trí cho JLC hàn cổng USB-C.
-4. Thiết kế vỏ in 3D theo STEP của bo.
+1. **Đối chiếu bảng thật trước khi đặt in:** thứ tự chân và kích thước GY-30, SCD40, SGP41, INMP441, MAX98357A, PMS7003,
+   SRX882; đo chân buồng khói CBX.
+2. Chủ nhà chọn bộ nguồn 36 V; chọn tản nhiệt TPA3251 theo vỏ.
+3. Dọn tên linh kiện in lụa chồng nhau (DRC chỉ cảnh báo).
+4. Xuất Gerber, BOM hai bo (bản đầy đủ: đồng 2 oz).
+5. Thiết kế vỏ in 3D theo STEP (vách ngăn nhiệt ở bản đầy đủ).
+6. Phần mềm: micro → `voiced`, phát trả lời ra loa; điều khiển TPA3251 (RESET, đọc FAULT), âm lượng số.
