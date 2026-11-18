@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "parts")(type "KiCad")(uri "${KIPRJMOD}/parts.kicad_symdir")(options "")(descr "Ký hiệu chép từ thư viện chuẩn KiCad (gitlab.com/kicad/libraries, 9fa4428)"))
+)
