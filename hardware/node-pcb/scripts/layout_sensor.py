@@ -48,8 +48,4 @@ LABELS = [
     ((141.0, 74.6), "SENSOR NODE  REV B", 0, 0, 1.0),
 ]
 SILK_LINES = []
-BACK = dict(                                   # mặt sau, dải giữa hai hàng chân DevKit (y 56..76)
-    logo=(78.0, 64.0, 9.0), title=(78.0, 72.0, 1.6), info=(104.5, 58.5, 1.1, 2.0),
-    lines=["SENSOR NODE", "REV B 2026-11", "100x70 2L 1OZ CU", "5V DC 2A MAX", "J1: 1 +5V 2 GND",
-           "J15: 1 +12V 2 GND", "J14 SIREN: 1+ 2-", "INIX.VN"],
-)
+BACK = None                                    # in lụa một mặt (chủ nhà chọn)

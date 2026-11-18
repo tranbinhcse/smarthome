@@ -1,5 +1,5 @@
-"""In lụa cấp bo: logo, tên và phiên bản, nhãn cổng, cực tính, cảnh báo nóng (mặt trước); logo lớn và khối thông số
-(mặt sau, chữ lật gương). Chạy: cad run scripts/silk.py [full|sensor]. Xoá mọi hình/chữ cấp bo trên F.SilkS và
+"""In lụa cấp bo, một mặt (mặt trước): logo, tên và phiên bản, thông số chính, nhãn cổng. Chủ nhà chọn in lụa một
+mặt; khối mặt sau chỉ vẽ khi layout có BACK. Chạy: cad run scripts/silk.py [full|sensor]. Xoá mọi hình/chữ cấp bo trên F.SilkS và
 B.SilkS rồi vẽ lại. Nhãn neo vào linh kiện hoặc pad (layout_<bo>.LABELS), đổi bố trí thì nhãn đi theo.
 Không in dấu chứng nhận (CE/FCC...): bo chưa được chứng nhận.
 """
@@ -101,14 +101,15 @@ for (x0, y0), (x1, y1) in getattr(L, "SILK_LINES", []):          # vạch đứt
         a = (x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)
         c = (x0 + (x1 - x0) * (i + 0.5) / n, y0 + (y1 - y0) * (i + 0.5) / n)
         items.append(line(a, c, F))
-# mặt sau: logo + khối thông số (lật gương để đọc đúng khi lật bo)
-lx, ly, lsz = L.BACK["logo"]
-items += sun(lx, ly, lsz, BK, mirror=True)
-tx, ty, tsz = L.BACK["title"]
-items.append(text(TEXT, tx, ty, tsz, BK, mirror=True, bold=True))
-ix, iy, isz, step = L.BACK["info"]
-for i, row in enumerate(L.BACK["lines"]):
-    items.append(text(row, ix, iy + i * step, isz, BK, mirror=True))
+# mặt sau: chỉ in khi layout có BACK (mặc định không: in lụa một mặt cho gọn)
+if getattr(L, "BACK", None):
+    lx, ly, lsz = L.BACK["logo"]
+    items += sun(lx, ly, lsz, BK, mirror=True)
+    tx, ty, tsz = L.BACK["title"]
+    items.append(text(TEXT, tx, ty, tsz, BK, mirror=True, bold=True))
+    ix, iy, isz, step = L.BACK["info"]
+    for i, row in enumerate(L.BACK["lines"]):
+        items.append(text(row, ix, iy + i * step, isz, BK, mirror=True))
 
 with kicad_pcb.edit(B["pcb"]) as b:
     old = [s for s in b.get_shapes() if s.layer in (F, BK)]

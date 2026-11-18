@@ -119,14 +119,6 @@ POUR_AVOID = [(144.0, 77.5, 156.0, 94.5)]      # hàng chân TPA3251 (bước 0,
 LOGO = (133.0, 103.0)
 LABELS = [
     ((139.0, 113.5), "SENSOR NODE  FULL  REV B", 0, 0, 1.2),
-    ((195.0, 106.4), "36V IN", 0, 0, 1.0),
-    ((195.2, 71.0), "SPEAKER", 0, 0, 1.0, 90),
-    ((100.0, 52.4), "SENSORS", 0, 0, 1.0),
-    ((114.5, 52.4), "AUDIO", 0, 0, 1.0),
 ]
-SILK_LINES = [((107.0, 55.0), (107.0, 148.0))]        # vạch đứt giữa dải vách ngăn
-BACK = dict(                                   # mặt sau, giữa hai hàng chân DevKit (x 78,5..98,4)
-    logo=(88.4, 68.0, 8.0), title=(88.4, 75.5, 1.8), info=(88.4, 80.0, 1.1, 2.0),
-    lines=["SENSOR NODE FULL", "REV B 2026-11", "150x100 2L 2OZ CU", "36V DC 10A MAX", "TPA3251 2x175W",
-           "4-8 OHM SPEAKERS", "HEATSINK ON U4", "J1: 1 +36V 2 GND", "J9: R- R+ L- L+", "J14 SIREN: 1+ 2-", "INIX.VN"],
-)
+SILK_LINES = []                                # chủ nhà: chỉ in logo và tên bo
+BACK = None                                    # in lụa một mặt (chủ nhà chọn)

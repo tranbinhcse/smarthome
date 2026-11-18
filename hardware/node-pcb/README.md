@@ -92,9 +92,10 @@ GND đổ hai mặt; chân dán nối đặc, chân xuyên lỗ cầu nhiệt (d
 
 ## In lụa
 
-Mặt trước: logo (icon mặt trời theo landing, chữ iNIX Smart), tên và phiên bản bo, nhãn 36V IN / SPEAKER, vạch vách ngăn.
-Mặt sau (giữa hai hàng chân DevKit): logo, tên, Rev B 2026-11, kích thước, lớp đồng, nguồn, công suất ampli, nhắc tản nhiệt,
-bảng chân cọc vít, inix.vn. Không in dấu chứng nhận (bo chưa chứng nhận).
+**Chỉ in một mặt (mặt trước), chỉ logo và tên bo** (chủ nhà chọn): icon mặt trời theo landing, chữ iNIX Smart và
+"SENSOR NODE FULL REV B" / "SENSOR NODE REV B"; lớp in lụa mặt sau trống hoàn toàn. Tên linh kiện (R1, C2...) của chân đế
+vẫn in để lắp ráp. Thứ tự chân cọc vít: xem bảng ở trên. Thêm nhãn hay khối mặt sau: `LABELS`, `SILK_LINES`, `BACK`
+trong `scripts/layout_<bo>.py` (xem `scripts/silk.py`).
 
 ## Dựng lại
 

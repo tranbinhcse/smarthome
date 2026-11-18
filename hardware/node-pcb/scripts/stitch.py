@@ -22,7 +22,7 @@ STEP = 4.0
 VIA_D, VIA_DRILL, CLEAR = 0.6, 0.3, 0.3
 k0, k1, k2, k3 = L.ANT_KEEPOUT
 KEEPOUT = [(k0 - 1, k1 - 1, k2 + 1, k3 + 1), logo_box(L)]
-if hasattr(L, "BACK"):                         # khối chữ in lụa mặt sau: via không đục vào chữ
+if getattr(L, "BACK", None):                         # khối chữ in lụa mặt sau: via không đục vào chữ
     ix, iy, isz, step = L.BACK["info"]
     KEEPOUT.append((ix - 11, iy - 1.5, ix + 11, iy + step * len(L.BACK["lines"])))
 
