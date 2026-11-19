@@ -1,0 +1,6 @@
+# dựng lại được: STEP bo xuất từ node-pcb, STEP lắp ráp, file cắt lớp, ảnh nháp (xem README)
+ref/
+STEP/
+tmp/
+print/*/
+!print/presets/
