@@ -1,11 +1,11 @@
 # inix-cloud
 
-Máy chủ cloud nhiều tài khoản của iNIX, viết mới bằng Rust: một tài khoản có nhiều nhà, mỗi nhà có một **bo chủ** (ESP32-S3) lo kết nối và nhiều **bo con**; máy chủ xử lý mọi tác vụ. Giao thức với bo: [PROTOCOL.md](PROTOCOL.md). Kế hoạch tổng: `research/2026-11-19-ke-hoach-cloud-nhieu-tai-khoan.md` (ngoài kho git).
+Máy chủ cloud nhiều tài khoản của iNIX, viết mới bằng Rust: một tài khoản có nhiều nhà, mỗi nhà có nhiều bo ESP32-S3 (bo cảm biến, bo đầy đủ); **mỗi bo nối thẳng máy chủ** như thiết bị Smart Life, máy chủ xử lý mọi tác vụ; bo mất internet thì app ở gần điều khiển qua Bluetooth. Giao thức với bo: [PROTOCOL.md](PROTOCOL.md). Kế hoạch tổng: `research/2026-11-19-ke-hoach-cloud-nhieu-tai-khoan.md` (ngoài kho git).
 
 Một tiến trình, hai cổng:
 
 - **HTTP** (`INIX_HTTP`, mặc định `0.0.0.0:8080`): API cho app, `src/api.rs`.
-- **MQTT** (`INIX_MQTT`, mặc định `0.0.0.0:8883`): bo chủ nối vào, `src/devlink.rs`. Máy chủ không phải broker: mỗi kết nối là một bo, nên quyền "bo này được nói thay bo nào" kiểm ngay trong mã. Gói tin MQTT dùng bộ mã hoá của `rumqttc`.
+- **MQTT** (`INIX_MQTT`, mặc định `0.0.0.0:8883`): các bo nối vào, `src/devlink.rs`. Máy chủ không phải broker: mỗi kết nối là một bo và bo chỉ gửi được tin của chính nó. Gói tin MQTT dùng bộ mã hoá của `rumqttc`.
 
 Dữ liệu ở PostgreSQL (`schema.sql`, tự tạo bảng khi khởi động).
 
@@ -27,10 +27,10 @@ curl -X POST http://127.0.0.1:8080/v1/admin/devices -H "authorization: Bearer $I
   -H 'content-type: application/json' -d '{"model":"sensor"}'
 ```
 
-Giả lập một bo chủ và các bo con khi chưa có bo thật:
+Giả lập một bo khi chưa có bo thật (mỗi bo một tiến trình):
 
 ```bash
-SIM_MQTT=127.0.0.1:8883 SIM_ID=ix… SIM_SECRET=… SIM_NODES=ix…,ix… cargo run --bin simhub
+SIM_MQTT=127.0.0.1:8883 SIM_ID=ix… SIM_SECRET=… cargo run --bin simdev
 ```
 
 ## API
@@ -41,15 +41,16 @@ SIM_MQTT=127.0.0.1:8883 SIM_ID=ix… SIM_SECRET=… SIM_NODES=ix…,ix… cargo 
 |---|---|
 | `POST /v1/auth/register`, `POST /v1/auth/login`, `POST /v1/auth/logout`, `GET /v1/me` | |
 | `GET /v1/homes`, `POST /v1/homes` (người tạo là chủ nhà) | đã đăng nhập |
-| `GET /v1/homes/{home}`, `/state`, `/events` (SSE) | mọi thành viên |
+| `GET /v1/homes/{home}`, `/state`, `/events` (SSE; tự đóng khi mất quyền, kiểm lại mỗi 15 giây) | mọi thành viên |
+| `GET /v1/homes/{home}/devices/{device}/local-key` → `{ver, key, ble_name}` (khoá Bluetooth, PROTOCOL.md mục 5) | mọi thành viên |
 | `GET /v1/homes/{home}/history?device=&key=&hours=` | owner, admin, member |
 | `POST /v1/homes/{home}/members` `{email, role, days}`, `DELETE …/members/{user}` | owner, admin |
 | `POST /v1/homes/{home}/rooms`, `POST …/devices/claim` `{device_id, claim_code}`, `PATCH …/devices/{device}` | owner, admin, installer |
-| `DELETE /v1/homes/{home}/devices/{device}` (trả mã nhận mới), `POST …/hub` `{device_id}` (đổi bo chủ) | owner, admin |
-| `POST /v1/homes/{home}/devices/{device}/commands` `{do, args}` → 202 `{id}`, `GET …/commands/{cmd}` | mọi thành viên |
+| `DELETE /v1/homes/{home}/devices/{device}` (trả mã nhận mới, xoá khoá Bluetooth) | owner, admin |
+| `POST /v1/homes/{home}/devices/{device}/commands` `{do, args}` → 202 `{id}`; 409 khi bo mất kết nối (app chuyển sang Bluetooth); `GET …/commands/{cmd}` | mọi thành viên |
 | `POST /v1/admin/devices` `{model}`, `POST /v1/admin/devices/{device}/block` `{blocked}` | token quản trị |
 
-Bảng vai trò nằm ở `HOME_ROUTES` trong `src/api.rs`; router chỉ dựng từ bảng đó. Người ngoài nhà nhận 404 (không lộ nhà có tồn tại), vai trò không đủ nhận 403. Khách (`guest`) và thợ lắp (`installer`) bắt buộc có số ngày hết hạn.
+Bảng vai trò nằm ở `HOME_ROUTES` trong `src/api.rs`; router chỉ dựng từ bảng đó. Người ngoài nhà nhận 404 (không lộ nhà có tồn tại), vai trò không đủ nhận 403. Khách (`guest`) và thợ lắp (`installer`) bắt buộc có số ngày hết hạn. Gỡ thành viên hoặc thành viên hết hạn thì khoá Bluetooth của mọi bo trong nhà được đổi.
 
 ## Kiểm thử
 
@@ -59,8 +60,9 @@ cargo test
 
 Cần `initdb` và `pg_ctl` (Homebrew: `brew install postgresql`); mỗi test dựng một cụm PostgreSQL tạm rồi xoá. `tests/e2e.rs` gồm:
 
-- bo chủ chuyển số đo và lệnh của bo con, ack quay về;
-- bo của nhà này không gửi được tin thay bo nhà khác; bo bị khoá không nối được;
+- bo gửi số đo, nhận lệnh, trả ack, nhận khoá Bluetooth trùng khoá app lấy qua API; bo rớt thì lệnh trả 409;
+- gỡ thành viên: khoá Bluetooth đổi và tới bo ngay, người bị gỡ hết lấy được khoá, luồng SSE của họ đóng;
+- bo này không gửi được tin thay bo khác; bo bị khoá không nối được;
 - bo đổi chủ thì lịch sử cũ ở lại nhà cũ, mã nhận cũ hết hiệu lực;
 - quét mọi route trong `HOME_ROUTES`: chưa đăng nhập 401, người ngoài 404, vai trò thiếu 403.
 

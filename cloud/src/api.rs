@@ -13,9 +13,8 @@ use axum::routing::{MethodRouter, delete, get, patch, post};
 use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
 use tokio_stream::StreamExt;
-use tokio_stream::wrappers::BroadcastStream;
 
-use crate::devlink::{push_children, push_role};
+use crate::devlink::push_key;
 use crate::{App, hex, now, random_code, same, sha256};
 
 pub struct Route {
@@ -40,7 +39,7 @@ pub const HOME_ROUTES: &[Route] = &[
     Route { method: "POST", path: "/v1/homes/{home}/devices/claim", roles: MANAGE },
     Route { method: "PATCH", path: "/v1/homes/{home}/devices/{device}", roles: MANAGE },
     Route { method: "DELETE", path: "/v1/homes/{home}/devices/{device}", roles: PEOPLE },
-    Route { method: "POST", path: "/v1/homes/{home}/hub", roles: PEOPLE },
+    Route { method: "GET", path: "/v1/homes/{home}/devices/{device}/local-key", roles: ALL },
     Route { method: "POST", path: "/v1/homes/{home}/devices/{device}/commands", roles: ALL },
     Route { method: "GET", path: "/v1/homes/{home}/commands/{cmd}", roles: ALL },
 ];
@@ -57,7 +56,7 @@ fn home_handler(r: &Route) -> MethodRouter<App> {
         ("POST", "/v1/homes/{home}/devices/claim") => post(device_claim),
         ("PATCH", "/v1/homes/{home}/devices/{device}") => patch(device_edit),
         ("DELETE", "/v1/homes/{home}/devices/{device}") => delete(device_release),
-        ("POST", "/v1/homes/{home}/hub") => post(hub_change),
+        ("GET", "/v1/homes/{home}/devices/{device}/local-key") => get(device_local_key),
         ("POST", "/v1/homes/{home}/devices/{device}/commands") => post(command_send),
         ("GET", "/v1/homes/{home}/commands/{cmd}") => get(command_get),
         _ => unreachable!("route {} {} chưa có handler", r.method, r.path),
@@ -146,6 +145,7 @@ pub struct Ctx {
     pub user: i64,
     pub home: i64,
     pub role: String,
+    token_hash: Vec<u8>,
 }
 
 /// Chặn mọi route `/v1/homes/{home}/…`: phải đăng nhập, là thành viên còn hạn, và có vai trò trong danh sách.
@@ -159,6 +159,7 @@ async fn home_guard(
         Ok(u) => u,
         Err(e) => return e.into_response(),
     };
+    let token_hash = sha256(token_from(req.headers()).unwrap_or_default().as_bytes());
     let not_found = || E::new(StatusCode::NOT_FOUND, "không có nhà này").into_response();
     let Some(home) = req.uri().path().split('/').nth(3).and_then(|s| s.parse::<i64>().ok()) else {
         return not_found();
@@ -177,7 +178,7 @@ async fn home_guard(
             E::new(StatusCode::FORBIDDEN, "vai trò của bạn không làm được việc này").into_response()
         }
         Ok(Some(role)) => {
-            req.extensions_mut().insert(Ctx { user, home, role });
+            req.extensions_mut().insert(Ctx { user, home, role, token_hash });
             next.run(req).await
         }
     }
@@ -323,8 +324,8 @@ async fn home_detail(State(app): State<App>, Extension(c): Extension<Ctx>) -> R 
 }
 
 async fn home_state(State(app): State<App>, Extension(c): Extension<Ctx>) -> R {
-    let rows: Vec<(String, String, Option<String>, Option<i64>, String, bool, String, Value, Option<i64>)> = sqlx::query_as(
-        "SELECT id, model, role, room_id, name, online, fw, reported, extract(epoch FROM last_seen)::bigint
+    let rows: Vec<(String, String, Option<i64>, String, bool, String, Value, Option<i64>)> = sqlx::query_as(
+        "SELECT id, model, room_id, name, online, fw, reported, extract(epoch FROM last_seen)::bigint
          FROM devices WHERE home_id = $1 ORDER BY id",
     )
     .bind(c.home)
@@ -332,17 +333,47 @@ async fn home_state(State(app): State<App>, Extension(c): Extension<Ctx>) -> R {
     .await?;
     let devices: Vec<Value> = rows
         .into_iter()
-        .map(|(id, model, role, room, name, online, fw, reported, seen)| {
-            json!({"id": id, "model": model, "role": role, "room_id": room, "name": name,
+        .map(|(id, model, room, name, online, fw, reported, seen)| {
+            let ble = ble_name(&id);
+            json!({"id": id, "model": model, "room_id": room, "name": name, "ble_name": ble,
                    "online": online, "fw": fw, "reported": reported, "last_seen": seen})
         })
         .collect();
     ok(json!({"devices": devices}))
 }
 
+/// Luồng sự kiện của nhà. Cứ `App::recheck` lại kiểm phiên đăng nhập và tư cách thành viên;
+/// bị gỡ, hết hạn hay đăng xuất thì luồng đóng.
 async fn home_events(State(app): State<App>, Extension(c): Extension<Ctx>) -> impl IntoResponse {
-    let stream = BroadcastStream::new(app.subscribe(c.home))
-        .filter_map(|m| m.ok().map(|s| Ok::<_, Infallible>(Event::default().data(s))));
+    let mut events = app.subscribe(c.home);
+    let (tx, rx) = tokio::sync::mpsc::channel::<String>(64);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(app.recheck);
+        tick.tick().await;
+        loop {
+            tokio::select! {
+                m = events.recv() => match m {
+                    Ok(m) => if tx.send(m).await.is_err() { break },
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(_) => break,
+                },
+                _ = tick.tick() => {
+                    let still: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM sessions s JOIN memberships m ON m.user_id = s.user_id
+                         WHERE s.token_hash = $1 AND s.expires_at > now() AND m.home_id = $2
+                           AND (m.expires_at IS NULL OR m.expires_at > now()))",
+                    )
+                    .bind(&c.token_hash)
+                    .bind(c.home)
+                    .fetch_one(&app.db)
+                    .await
+                    .unwrap_or(false);
+                    if !still { break }
+                }
+            }
+        }
+    });
+    let stream = tokio_stream::wrappers::ReceiverStream::new(rx).map(|s| Ok::<_, Infallible>(Event::default().data(s)));
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
@@ -414,6 +445,7 @@ async fn member_remove(State(app): State<App>, Extension(c): Extension<Ctx>, Pat
         _ => {}
     }
     sqlx::query("DELETE FROM memberships WHERE home_id = $1 AND user_id = $2").bind(c.home).bind(target).execute(&app.db).await?;
+    rotate_home_keys(&app, c.home).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -458,34 +490,64 @@ async fn device_claim(State(app): State<App>, Extension(c): Extension<Ctx>, Json
     if !hash.is_some_and(|h| same(&h, &sha256(code.as_bytes()))) {
         return Err(wrong());
     }
-    let has_hub: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM devices WHERE home_id = $1 AND role = 'hub')")
-        .bind(c.home)
-        .fetch_one(&mut *tx)
-        .await?;
-    let role = if has_hub { "node" } else { "hub" };
     sqlx::query(
-        "UPDATE devices SET home_id = $2, role = $3, room_id = $4, name = $5, claim_hash = NULL, reported = '{}' WHERE id = $1",
+        "UPDATE devices SET home_id = $2, room_id = $3, name = $4, claim_hash = NULL, reported = '{}',
+         local_key = $5, key_ver = key_ver + 1 WHERE id = $1",
     )
     .bind(&id)
     .bind(c.home)
-    .bind(role)
     .bind(room)
     .bind(name)
+    .bind(rand::random::<[u8; 32]>().to_vec())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    push_role(&app, &id).await; // nếu bo đang nối thẳng máy chủ: báo vai trò ngay
-    push_children(&app, c.home).await;
-    Ok((StatusCode::CREATED, Json(json!({"id": id, "role": role}))).into_response())
+    push_key(&app, &id).await; // bo đang nối máy chủ thì nhận khoá Bluetooth ngay
+    Ok((StatusCode::CREATED, Json(json!({"id": id}))).into_response())
 }
 
-async fn device_in_home(app: &App, home: i64, device: &str) -> Result<String, E> {
-    let role: Option<String> = sqlx::query_scalar("SELECT role FROM devices WHERE id = $1 AND home_id = $2")
+async fn device_in_home(app: &App, home: i64, device: &str) -> Result<(), E> {
+    let found: Option<String> = sqlx::query_scalar("SELECT id FROM devices WHERE id = $1 AND home_id = $2")
         .bind(device)
         .bind(home)
         .fetch_optional(&app.db)
         .await?;
-    role.ok_or_else(|| E::new(StatusCode::NOT_FOUND, "nhà không có thiết bị này"))
+    found.map(|_| ()).ok_or_else(|| E::new(StatusCode::NOT_FOUND, "nhà không có thiết bị này"))
+}
+
+/// Khoá Bluetooth để app điều khiển bo khi bo mất internet (PROTOCOL.md mục 5). App giữ trong Keychain/Keystore.
+async fn device_local_key(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p): Path<HashMap<String, String>>) -> R {
+    let device = &p["device"];
+    let row: Option<(Option<Vec<u8>>, i32)> =
+        sqlx::query_as("SELECT local_key, key_ver FROM devices WHERE id = $1 AND home_id = $2")
+            .bind(device)
+            .bind(c.home)
+            .fetch_optional(&app.db)
+            .await?;
+    let (Some(key), ver) = row.ok_or_else(|| E::new(StatusCode::NOT_FOUND, "nhà không có thiết bị này"))? else {
+        return Err(E::new(StatusCode::NOT_FOUND, "thiết bị chưa có khoá"));
+    };
+    ok(json!({"device": device, "ver": ver, "key": hex(&key), "ble_name": ble_name(device)}))
+}
+
+/// Tên quảng bá Bluetooth của bo: "iNIX-" + 4 ký tự cuối của mã thiết bị.
+pub fn ble_name(device: &str) -> String {
+    format!("iNIX-{}", &device[device.len().saturating_sub(4)..])
+}
+
+/// Đổi khoá Bluetooth của mọi bo trong nhà (gỡ thành viên, thành viên hết hạn): khoá cũ trong app của người
+/// bị gỡ hết dùng được khi bo nhận khoá mới (ngay nếu bo đang nối, hoặc lúc bo nối lại).
+pub async fn rotate_home_keys(app: &App, home: i64) -> Result<(), sqlx::Error> {
+    let devices: Vec<String> = sqlx::query_scalar("SELECT id FROM devices WHERE home_id = $1").bind(home).fetch_all(&app.db).await?;
+    for d in &devices {
+        sqlx::query("UPDATE devices SET local_key = $2, key_ver = key_ver + 1 WHERE id = $1")
+            .bind(d)
+            .bind(rand::random::<[u8; 32]>().to_vec())
+            .execute(&app.db)
+            .await?;
+        push_key(app, d).await;
+    }
+    Ok(())
 }
 
 async fn device_edit(
@@ -509,48 +571,18 @@ async fn device_edit(
 /// Gỡ thiết bị khỏi nhà. Trả mã nhận mới (chỉ hiện một lần) để giao cho người dùng sau.
 async fn device_release(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p): Path<HashMap<String, String>>) -> R {
     let device = &p["device"];
-    let role = device_in_home(&app, c.home, device).await?;
-    if role == "hub" {
-        let others: i64 = sqlx::query_scalar("SELECT count(*) FROM devices WHERE home_id = $1 AND id <> $2")
-            .bind(c.home)
-            .bind(device)
-            .fetch_one(&app.db)
-            .await?;
-        if others > 0 {
-            return Err(E::new(StatusCode::CONFLICT, "đây là bo chủ: chọn bo chủ khác trước khi gỡ"));
-        }
-    }
+    device_in_home(&app, c.home, device).await?;
     let code = random_code(10);
     sqlx::query(
-        "UPDATE devices SET home_id = NULL, role = NULL, room_id = NULL, name = '', reported = '{}', online = false,
-         claim_hash = $2 WHERE id = $1",
+        "UPDATE devices SET home_id = NULL, room_id = NULL, name = '', reported = '{}', online = false,
+         local_key = NULL, key_ver = key_ver + 1, claim_hash = $2 WHERE id = $1",
     )
     .bind(device)
     .bind(sha256(code.as_bytes()))
     .execute(&app.db)
     .await?;
     app.kick(device);
-    push_children(&app, c.home).await;
     ok(json!({"id": device, "claim_code": code}))
-}
-
-/// Đổi bo chủ: bo được chọn thành bo chủ, bo chủ cũ thành bo con.
-async fn hub_change(State(app): State<App>, Extension(c): Extension<Ctx>, Json(b): Json<Value>) -> R {
-    let device = b["device_id"].as_str().unwrap_or_default();
-    if device_in_home(&app, c.home, device).await? == "hub" {
-        return ok(json!({"hub": device}));
-    }
-    let mut tx = app.db.begin().await?;
-    let old: Option<String> = sqlx::query_scalar("UPDATE devices SET role = 'node' WHERE home_id = $1 AND role = 'hub' RETURNING id")
-        .bind(c.home)
-        .fetch_optional(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE devices SET role = 'hub' WHERE id = $1").bind(device).execute(&mut *tx).await?;
-    tx.commit().await?;
-    for d in old.iter().map(String::as_str).chain([device]) {
-        push_role(&app, d).await;
-    }
-    ok(json!({"hub": device, "old_hub": old}))
 }
 
 async fn command_send(
@@ -565,13 +597,10 @@ async fn command_send(
     if action.is_empty() {
         return Err(bad("cần do"));
     }
-    let hub: Option<String> = sqlx::query_scalar("SELECT id FROM devices WHERE home_id = $1 AND role = 'hub'")
-        .bind(c.home)
-        .fetch_optional(&app.db)
-        .await?;
-    let Some(hub) = hub.filter(|h| app.connected(h)) else {
-        return Err(E::new(StatusCode::CONFLICT, "bo chủ của nhà đang mất kết nối"));
-    };
+    let offline = || E::new(StatusCode::CONFLICT, "thiết bị đang mất kết nối; ở gần thì điều khiển qua Bluetooth");
+    if !app.connected(device) {
+        return Err(offline());
+    }
     let body = json!({"do": action, "args": b.get("args").cloned().unwrap_or(json!({}))});
     let id: i64 = sqlx::query_scalar("INSERT INTO commands (home_id, device_id, user_id, body) VALUES ($1, $2, $3, $4) RETURNING id")
         .bind(c.home)
@@ -581,8 +610,8 @@ async fn command_send(
         .fetch_one(&app.db)
         .await?;
     let msg = json!({"id": id, "do": body["do"], "args": body["args"], "exp": now() + 30});
-    if !app.send(&hub, &format!("v1/d/{device}/cmd"), msg.to_string().into_bytes()) {
-        return Err(E::new(StatusCode::CONFLICT, "bo chủ của nhà đang mất kết nối"));
+    if !app.send(device, &format!("v1/d/{device}/cmd"), msg.to_string().into_bytes()) {
+        return Err(offline());
     }
     Ok((StatusCode::ACCEPTED, Json(json!({"id": id}))).into_response())
 }
@@ -639,12 +668,11 @@ async fn admin_device_block(State(app): State<App>, h: HeaderMap, Path(p): Path<
         .bind(blocked)
         .fetch_optional(&app.db)
         .await?;
-    let Some(home) = home else { return Err(E::new(StatusCode::NOT_FOUND, "không có thiết bị này")) };
+    if home.is_none() {
+        return Err(E::new(StatusCode::NOT_FOUND, "không có thiết bị này"));
+    }
     if blocked {
         app.kick(device);
-    }
-    if let Some(home) = home {
-        push_children(&app, home).await;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }

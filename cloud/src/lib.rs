@@ -1,4 +1,4 @@
-//! iNIX Cloud: một máy chủ cho mọi tài khoản. HTTP API cho app (`api`), cổng MQTT cho bo chủ (`devlink`).
+//! iNIX Cloud: một máy chủ cho mọi tài khoản. HTTP API cho app (`api`), cổng MQTT cho các bo (`devlink`).
 //! Giao thức thiết bị: PROTOCOL.md.
 
 pub mod api;
@@ -28,6 +28,8 @@ pub struct App(Arc<Inner>);
 pub struct Inner {
     pub db: PgPool,
     admin_token: String,
+    /// Chu kỳ kiểm lại phiên và tư cách thành viên của luồng SSE đang mở.
+    pub recheck: std::time::Duration,
     links: Mutex<(u64, HashMap<String, Link>)>,
     // ponytail: kênh sự kiện trong RAM, một tiến trình; nhiều tiến trình thì cần LISTEN/NOTIFY của PostgreSQL.
     events: Mutex<HashMap<i64, broadcast::Sender<String>>>,
@@ -43,10 +45,15 @@ impl std::ops::Deref for App {
 impl App {
     /// Tạo bảng nếu chưa có rồi trả về App.
     pub async fn new(db: PgPool, admin_token: String) -> sqlx::Result<App> {
+        App::with_recheck(db, admin_token, std::time::Duration::from_secs(15)).await
+    }
+
+    pub async fn with_recheck(db: PgPool, admin_token: String, recheck: std::time::Duration) -> sqlx::Result<App> {
         sqlx::raw_sql(include_str!("../schema.sql")).execute(&db).await?;
         Ok(App(Arc::new(Inner {
             db,
             admin_token,
+            recheck,
             links: Mutex::new((0, HashMap::new())),
             events: Mutex::new(HashMap::new()),
         })))

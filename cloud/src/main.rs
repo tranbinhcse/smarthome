@@ -1,4 +1,4 @@
-//! inix-cloud: đọc cấu hình từ biến môi trường, chạy HTTP API và cổng MQTT cho bo chủ.
+//! inix-cloud: đọc cấu hình từ biến môi trường, chạy HTTP API và cổng MQTT cho các bo.
 //!
 //!   DATABASE_URL      postgres://…            (bắt buộc)
 //!   INIX_ADMIN_TOKEN  ≥ 32 ký tự              (bắt buộc; dùng cho /v1/admin/*)
@@ -47,6 +47,14 @@ async fn main() {
         loop {
             let _ = sqlx::query("DELETE FROM samples WHERE ts < $1").bind(now() - 30 * 86400).execute(&retention.db).await;
             let _ = sqlx::query("DELETE FROM sessions WHERE expires_at < now()").execute(&retention.db).await;
+            // Khách, thợ lắp hết hạn: gỡ hẳn và đổi khoá Bluetooth của nhà để app của họ hết điều khiển được bo.
+            let homes: Vec<i64> = sqlx::query_scalar("DELETE FROM memberships WHERE expires_at < now() RETURNING home_id")
+                .fetch_all(&retention.db)
+                .await
+                .unwrap_or_default();
+            for home in homes.into_iter().collect::<std::collections::BTreeSet<_>>() {
+                let _ = api::rotate_home_keys(&retention, home).await;
+            }
             tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
         }
     });

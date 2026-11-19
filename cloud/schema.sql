@@ -42,16 +42,16 @@ CREATE TABLE IF NOT EXISTS devices (
   secret_hash bytea NOT NULL,                 -- sha256 của secret (secret 256 bit ngẫu nhiên)
   claim_hash  bytea,                          -- sha256 của mã nhận; NULL khi đã có chủ
   home_id     bigint REFERENCES homes ON DELETE SET NULL,
-  role        text CHECK (role IN ('hub','node')),
   room_id     bigint REFERENCES rooms ON DELETE SET NULL,
   name        text NOT NULL DEFAULT '',
+  local_key   bytea,                          -- khoá điều khiển qua Bluetooth (PROTOCOL.md mục 5); NULL khi chưa có chủ
+  key_ver     int NOT NULL DEFAULT 0,          -- tăng mỗi lần đổi khoá
   blocked     boolean NOT NULL DEFAULT false,
   online      boolean NOT NULL DEFAULT false,
   fw          text NOT NULL DEFAULT '',
   reported    jsonb NOT NULL DEFAULT '{}',
   last_seen   timestamptz
 );
-CREATE UNIQUE INDEX IF NOT EXISTS devices_one_hub ON devices (home_id) WHERE role = 'hub';
 CREATE INDEX IF NOT EXISTS devices_home ON devices (home_id);
 
 -- ponytail: bảng thô một khối, xoá theo tuổi bằng DELETE; chia phân vùng tháng + bảng gộp 5 phút khi số bo lên hàng nghìn.

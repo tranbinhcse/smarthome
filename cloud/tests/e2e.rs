@@ -9,7 +9,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use inix_cloud::api::HOME_ROUTES;
-use inix_cloud::{App, api, devlink, hex, sha256};
+use inix_cloud::{App, api, devlink};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -56,6 +56,10 @@ struct T {
 }
 
 async fn setup() -> T {
+    setup_with(Duration::from_secs(15)).await
+}
+
+async fn setup_with(recheck: Duration) -> T {
     let pg = Pg::start();
     let opts = sqlx::postgres::PgConnectOptions::new()
         .socket(&pg.dir)
@@ -63,7 +67,7 @@ async fn setup() -> T {
         .username("postgres")
         .database("postgres");
     let db = sqlx::postgres::PgPoolOptions::new().max_connections(5).connect_with(opts).await.unwrap();
-    let app = App::new(db, ADMIN.to_string()).await.unwrap();
+    let app = App::with_recheck(db, ADMIN.to_string(), recheck).await.unwrap();
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mqtt_port = l.local_addr().unwrap().port();
     tokio::spawn(devlink::serve(app.clone(), l, None));
@@ -161,52 +165,90 @@ async fn until<F: AsyncFn() -> bool>(f: F) {
 }
 
 #[tokio::test]
-async fn hub_carries_child_state_and_commands() {
+async fn board_reports_state_takes_commands_and_gets_ble_key() {
     let t = setup().await;
     let (_, owner) = t.user("chu@nha.vn").await;
     let home = t.home(&owner).await;
-    let (hub, hub_secret, hub_code) = t.device("full").await;
-    let (node, node_secret, node_code) = t.device("sensor").await;
-
-    // Bo đầu tiên nhận vào nhà thành bo chủ, bo sau thành bo con.
-    let (s, v) = t.claim(&owner, home, &hub, &hub_code).await;
-    assert_eq!((s, v["role"].as_str()), (StatusCode::CREATED, Some("hub")));
-    let (s, v) = t.claim(&owner, home, &node, &node_code).await;
-    assert_eq!((s, v["role"].as_str()), (StatusCode::CREATED, Some("node")));
+    let (dev, secret, code) = t.device("sensor").await;
+    assert_eq!(t.claim(&owner, home, &dev, &code).await.0, StatusCode::CREATED);
     // Mã nhận chỉ dùng một lần.
-    assert_eq!(t.claim(&owner, home, &node, &node_code).await.0, StatusCode::CONFLICT);
+    assert_eq!(t.claim(&owner, home, &dev, &code).await.0, StatusCode::CONFLICT);
 
-    // Bo chủ nối: nhận vai trò và danh sách bo con kèm băm secret.
-    let (client, mut rx) = t.board(&hub, &hub_secret).await.unwrap();
-    assert_eq!(recv(&mut rx, "v1/role").await, json!({"role": "hub"}));
-    assert_eq!(recv(&mut rx, "v1/children").await, json!([{"id": node, "h": hex(&sha256(node_secret.as_bytes()))}]));
+    // Bo nối thẳng máy chủ: nhận khoá Bluetooth, trùng khoá app lấy qua API.
+    let (client, mut rx) = t.board(&dev, &secret).await.unwrap();
+    let key = recv(&mut rx, &format!("v1/d/{dev}/key")).await;
+    let (s, api_key) = t.call("GET", &format!("/v1/homes/{home}/devices/{dev}/local-key"), Some(&owner), Value::Null).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!((&key["ver"], &key["key"]), (&api_key["ver"], &api_key["key"]));
+    assert_eq!(api_key["key"].as_str().unwrap().len(), 64);
 
-    // Bo chủ chuyển số đo của bo con lên.
+    // Số đo lên trạng thái và lịch sử.
     let state = json!({"v": {"co2": 612, "khoi": false, "ghi_chu": "x"}});
-    client.publish(format!("v1/d/{node}/state"), QoS::AtLeastOnce, false, state.to_string()).await.unwrap();
+    client.publish(format!("v1/d/{dev}/state"), QoS::AtLeastOnce, false, state.to_string()).await.unwrap();
     let path = format!("/v1/homes/{home}/state");
-    until(async || {
-        let (_, v) = t.call("GET", &path, Some(&owner), Value::Null).await;
-        v["devices"].as_array().unwrap().iter().any(|d| d["id"] == node && d["reported"]["co2"] == 612)
-    })
-    .await;
-    let (s, v) = t.call("GET", &format!("/v1/homes/{home}/history?device={node}&key=co2"), Some(&owner), Value::Null).await;
+    until(async || t.call("GET", &path, Some(&owner), Value::Null).await.1["devices"][0]["reported"]["co2"] == 612).await;
+    let (s, v) = t.call("GET", &format!("/v1/homes/{home}/history?device={dev}&key=co2"), Some(&owner), Value::Null).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["points"][0][1], 612.0);
-    let (_, v) = t.call("GET", &format!("/v1/homes/{home}/history?device={node}&key=khoi"), Some(&owner), Value::Null).await;
+    let (_, v) = t.call("GET", &format!("/v1/homes/{home}/history?device={dev}&key=khoi"), Some(&owner), Value::Null).await;
     assert_eq!(v["points"][0][1], 0.0, "true/false lưu thành 1/0");
 
-    // Lệnh từ app đi xuống qua bo chủ, bo trả ack.
-    let (s, v) = t
-        .call("POST", &format!("/v1/homes/{home}/devices/{node}/commands"), Some(&owner), json!({"do": "ac", "args": {"code": "temp_24"}}))
-        .await;
+    // Lệnh từ app xuống thẳng bo, bo trả ack.
+    let cmd_path = format!("/v1/homes/{home}/devices/{dev}/commands");
+    let (s, v) = t.call("POST", &cmd_path, Some(&owner), json!({"do": "ac", "args": {"code": "temp_24"}})).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let cmd = v["id"].as_i64().unwrap();
-    let got = recv(&mut rx, &format!("v1/d/{node}/cmd")).await;
+    let got = recv(&mut rx, &format!("v1/d/{dev}/cmd")).await;
     assert_eq!((got["id"].as_i64(), got["do"].as_str(), got["args"]["code"].as_str()), (Some(cmd), Some("ac"), Some("temp_24")));
-    client.publish(format!("v1/d/{node}/ack"), QoS::AtLeastOnce, false, json!({"id": cmd, "ok": true}).to_string()).await.unwrap();
+    client.publish(format!("v1/d/{dev}/ack"), QoS::AtLeastOnce, false, json!({"id": cmd, "ok": true}).to_string()).await.unwrap();
     let path = format!("/v1/homes/{home}/commands/{cmd}");
     until(async || t.call("GET", &path, Some(&owner), Value::Null).await.1["ok"] == true).await;
+
+    // Bo rớt: trạng thái offline, lệnh mới trả 409 để app chuyển sang Bluetooth.
+    client.disconnect().await.unwrap();
+    let path = format!("/v1/homes/{home}/state");
+    until(async || t.call("GET", &path, Some(&owner), Value::Null).await.1["devices"][0]["online"] == false).await;
+    assert_eq!(t.call("POST", &cmd_path, Some(&owner), json!({"do": "buzzer"})).await.0, StatusCode::CONFLICT);
+}
+
+/// Gỡ thành viên: khoá Bluetooth của nhà đổi và tới bo ngay, người bị gỡ không lấy được khoá, luồng SSE của họ đóng.
+#[tokio::test]
+async fn removed_member_loses_ble_key_and_event_stream() {
+    let t = setup_with(Duration::from_millis(200)).await;
+    let (_, owner) = t.user("chu@nha.vn").await;
+    let (guest_id, guest) = t.user("khach@nha.vn").await;
+    let home = t.home(&owner).await;
+    let (dev, secret, code) = t.device("full").await;
+    t.claim(&owner, home, &dev, &code).await;
+    let (s, _) = t.call("POST", &format!("/v1/homes/{home}/members"), Some(&owner), json!({"email": "khach@nha.vn", "role": "guest", "days": 3})).await;
+    assert_eq!(s, StatusCode::CREATED);
+
+    let (_client, mut rx) = t.board(&dev, &secret).await.unwrap();
+    let old = recv(&mut rx, &format!("v1/d/{dev}/key")).await;
+    let key_path = format!("/v1/homes/{home}/devices/{dev}/local-key");
+    assert_eq!(t.call("GET", &key_path, Some(&guest), Value::Null).await.1["key"], old["key"]);
+
+    let req = Request::builder().uri(format!("/v1/homes/{home}/events")).header("authorization", format!("Bearer {guest}"));
+    let sse = api::router(t.app.clone()).oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(sse.status(), StatusCode::OK);
+    let mut body = sse.into_body();
+
+    let (s, _) = t.call("DELETE", &format!("/v1/homes/{home}/members/{guest_id}"), Some(&owner), Value::Null).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let new = recv(&mut rx, &format!("v1/d/{dev}/key")).await;
+    assert_eq!(new["ver"].as_i64(), old["ver"].as_i64().map(|v| v + 1));
+    assert_ne!(new["key"], old["key"]);
+    assert_eq!(t.call("GET", &key_path, Some(&guest), Value::Null).await.0, StatusCode::NOT_FOUND);
+
+    let ended = tokio::time::timeout(Duration::from_secs(3), async {
+        while let Some(f) = body.frame().await {
+            if f.is_err() {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "luồng SSE của người bị gỡ phải đóng");
 }
 
 #[tokio::test]
@@ -254,6 +296,8 @@ async fn released_device_history_stays_with_old_home() {
     // Chủ cũ gỡ bo, nhận mã nhận mới; mã cũ hết hiệu lực.
     let (s, v) = t.call("DELETE", &format!("/v1/homes/{home_a}/devices/{dev}"), Some(&a), Value::Null).await;
     assert_eq!(s, StatusCode::OK, "{v}");
+    let old_key = format!("/v1/homes/{home_a}/devices/{dev}/local-key");
+    assert_eq!(t.call("GET", &old_key, Some(&a), Value::Null).await.0, StatusCode::NOT_FOUND, "chủ cũ hết khoá Bluetooth");
     let new_code = v["claim_code"].as_str().unwrap().to_string();
     assert_eq!(t.claim(&b, home_b, &dev, &code).await.0, StatusCode::FORBIDDEN);
     assert_eq!(t.claim(&b, home_b, &dev, &new_code).await.0, StatusCode::CREATED);

@@ -1,5 +1,5 @@
-//! Cổng MQTT cho bo chủ (PROTOCOL.md mục 3–4). Máy chủ không phải broker: mỗi kết nối là một bo,
-//! nên quyền "bo này được gửi tin của bo nào" kiểm ngay trong mã, không cần ACL của broker.
+//! Cổng MQTT cho bo (PROTOCOL.md mục 3–4). Mỗi bo nối thẳng máy chủ. Máy chủ không phải broker:
+//! mỗi kết nối là một bo, và bo chỉ được gửi tin của chính nó.
 
 use std::io;
 use std::time::Duration;
@@ -97,7 +97,7 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(app: App, stream: S) -> io::R
                     Packet::Subscribe(s) => {
                         let codes = s.filters.iter().map(|_| SubscribeReasonCode::Success(QoS::AtLeastOnce)).collect();
                         write_packet(&mut wr, Packet::SubAck(SubAck::new(s.pkid, codes))).await?;
-                        push_role(&app, &device).await;
+                        push_key(&app, &device).await;
                     }
                     Packet::PingReq => write_packet(&mut wr, Packet::PingResp).await?,
                     Packet::Disconnect => break Ok(()),
@@ -134,16 +134,14 @@ async fn check_login(app: &App, device: &str, secret: &str) -> ConnectReturnCode
     }
 }
 
-/// (nhà, vai trò, bo chủ của nhà) của một bo.
-async fn placement(app: &App, device: &str) -> Option<(Option<i64>, Option<String>, Option<String>)> {
-    sqlx::query_as(
-        "SELECT d.home_id, d.role, h.id FROM devices d
-         LEFT JOIN devices h ON h.home_id = d.home_id AND h.role = 'hub' WHERE d.id = $1",
-    )
-    .bind(device)
-    .fetch_optional(&app.db)
-    .await
-    .unwrap_or(None)
+/// Nhà của bo; None = chưa ai nhận.
+async fn home_of(app: &App, device: &str) -> Option<i64> {
+    sqlx::query_scalar("SELECT home_id FROM devices WHERE id = $1")
+        .bind(device)
+        .fetch_optional(&app.db)
+        .await
+        .unwrap_or(None)
+        .flatten()
 }
 
 async fn set_online(app: &App, device: &str) {
@@ -158,56 +156,38 @@ async fn set_online(app: &App, device: &str) {
     }
 }
 
-/// Bo chủ rớt thì cả nhà coi như rớt; bo khác chỉ rớt chính nó.
 async fn set_offline(app: &App, device: &str) {
-    let Some((Some(home), role, _)) = placement(app, device).await else { return };
-    let hub = role.as_deref() == Some("hub");
-    let _ = sqlx::query("UPDATE devices SET online = false WHERE home_id = $1 AND ($3 OR id = $2)")
-        .bind(home)
+    let home: Option<Option<i64>> = sqlx::query_scalar("UPDATE devices SET online = false WHERE id = $1 RETURNING home_id")
         .bind(device)
-        .bind(hub)
-        .execute(&app.db)
-        .await;
-    app.emit(home, json!({"type": "status", "device": device, "online": false, "hub": role.as_deref() == Some("hub")}));
-}
-
-/// Gửi `v1/role` (và `v1/children` nếu là bo chủ) cho bo đang nối máy chủ.
-pub async fn push_role(app: &App, device: &str) {
-    let Some((home, role, hub)) = placement(app, device).await else { return };
-    let msg = match role.as_deref() {
-        Some("hub") => json!({"role": "hub"}),
-        Some(_) => json!({"role": "node", "hub": hub}),
-        None => json!({"role": null}),
-    };
-    app.send(device, "v1/role", msg.to_string().into_bytes());
-    if let (Some(home), Some("hub")) = (home, role.as_deref()) {
-        push_children(app, home).await;
+        .fetch_optional(&app.db)
+        .await
+        .unwrap_or(None);
+    if let Some(Some(home)) = home {
+        app.emit(home, json!({"type": "status", "device": device, "online": false}));
     }
 }
 
-/// Gửi danh sách bo con cho bo chủ của nhà.
-pub async fn push_children(app: &App, home: i64) {
-    let rows: Vec<(String, String, Vec<u8>)> =
-        sqlx::query_as("SELECT id, role, secret_hash FROM devices WHERE home_id = $1 AND NOT blocked")
-            .bind(home)
-            .fetch_all(&app.db)
-            .await
-            .unwrap_or_default();
-    let Some(hub) = rows.iter().find(|r| r.1 == "hub").map(|r| r.0.clone()) else { return };
-    let children: Vec<Value> =
-        rows.iter().filter(|r| r.1 == "node").map(|r| json!({"id": r.0, "h": hex(&r.2)})).collect();
-    app.send(&hub, "v1/children", Value::Array(children).to_string().into_bytes());
+/// Gửi khoá Bluetooth hiện hành cho bo (PROTOCOL.md mục 5). Bo chưa có chủ nhận `{"ver":0,"key":null}`.
+pub async fn push_key(app: &App, device: &str) {
+    let row: Option<(Option<Vec<u8>>, i32)> = sqlx::query_as("SELECT local_key, key_ver FROM devices WHERE id = $1")
+        .bind(device)
+        .fetch_optional(&app.db)
+        .await
+        .unwrap_or(None);
+    let Some((key, ver)) = row else { return };
+    let msg = json!({"ver": ver, "key": key.map(|k| hex(&k))});
+    app.send(device, &format!("v1/d/{device}/key"), msg.to_string().into_bytes());
 }
 
 async fn ingest(app: &App, conn: &str, topic: &str, payload: &[u8]) {
     let parts: Vec<&str> = topic.split('/').collect();
     let ["v1", "d", id, kind] = parts[..] else { return };
-    let Some((Some(home), _, hub)) = placement(app, id).await else { return };
-    // Kết nối chỉ được nói thay chính nó, hoặc thay bo con nếu nó là bo chủ của nhà đó.
-    if id != conn && hub.as_deref() != Some(conn) {
+    // Bo chỉ được nói thay chính nó.
+    if id != conn {
         eprintln!("devlink: bỏ {topic} từ {conn}");
         return;
     }
+    let Some(home) = home_of(app, id).await else { return };
     let Ok(msg) = serde_json::from_slice::<Value>(payload) else { return };
     match kind {
         "state" => ingest_state(app, home, id, &msg).await,
