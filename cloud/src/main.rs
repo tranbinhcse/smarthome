@@ -11,7 +11,8 @@
 //!   INIX_APPLE_CLIENT_IDS    bundle ID / Services ID của Apple, cách nhau dấu phẩy
 //!   INIX_ZALO_APP_ID, INIX_ZALO_SECRET
 //!   INIX_SMS=log             in mã OTP ra log (CHỈ để phát triển; chưa nối nhà cung cấp SMS)
-//!   INIX_RP_ID, INIX_RP_ORIGINS   passkey: tên miền (vd. inix.vn) và các origin được phép, cách nhau dấu phẩy
+//!   INIX_RP_ID, INIX_RP_ORIGINS   passkey: tên miền (vd. inix.vn) và các origin được phép, cách nhau dấu phẩy;
+//!                            origin đầu là https://<tên miền>; app Android thêm android:apk-key-hash:<base64url sha256 khoá ký>
 
 use std::sync::Arc;
 

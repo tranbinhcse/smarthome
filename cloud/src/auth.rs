@@ -421,6 +421,11 @@ async fn passkey_register_start(State(app): State<App>, h: HeaderMap) -> R {
         .start_passkey_registration(wid, &login, &display, Some(exclude))
         .map_err(|_| E::new(StatusCode::INTERNAL_SERVER_ERROR, "lỗi passkey"))?;
     let ticket = ceremony_put(&app, Ceremony::Register { user, state });
+    // webauthn-rs mặc định residentKey "discouraged"; Credential Manager trên Android chỉ tạo passkey discoverable và
+    // từ chối yêu cầu này. Đây chỉ là gợi ý cho máy người dùng: bước kiểm khi hoàn tất không phụ thuộc trường này.
+    let mut options = serde_json::to_value(&options).unwrap();
+    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
+    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
     ok(json!({"ticket": ticket, "options": options}))
 }
 
