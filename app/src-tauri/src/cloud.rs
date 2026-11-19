@@ -103,16 +103,21 @@ impl Sse {
 
 /// Đường dẫn giao diện được phép gọi qua `api`: chỉ `/v1/…`, không đăng nhập/quản trị (lõi tự lo),
 /// không lấy khoá Bluetooth (khoá không ra khỏi lõi).
+/// Phần đường dẫn (trước `?`) không được có `%` hay `\`: `%2e%2e`, `local%2Dkey` sẽ lách bộ lọc chuỗi, nên chỉ
+/// nhận đường dẫn mà bộ chuẩn hoá URL giữ nguyên.
 pub fn allowed(method: &str, path: &str) -> bool {
+    let route = path.split('?').next().unwrap_or_default();
+    let normalized = reqwest::Url::parse(&format!("http://h{path}")).map(|u| u.path() == route).unwrap_or(false);
     matches!(method, "GET" | "POST" | "PATCH" | "DELETE")
-        && path.starts_with("/v1/")
-        && !path.starts_with("/v1/auth/")
-        && !path.starts_with("/v1/admin/")
-        && !path.contains("local-key")
-        && !path.contains("..")
-        && !path.contains("//")
-        && !path.contains('#')
+        && route.starts_with("/v1/")
+        && !route.starts_with("/v1/auth/")
+        && !route.starts_with("/v1/admin/")
+        && !route.contains("local-key")
+        && !route.contains(['%', '\\', '#'])
+        && !route.contains("..")
+        && !route.contains("//")
         && path.is_ascii()
+        && normalized
 }
 
 #[cfg(test)]
@@ -224,5 +229,11 @@ mod tests {
         assert!(!allowed("GET", "/v1/homes/3/../../admin"));
         assert!(!allowed("GET", "https://evil/v1/x"));
         assert!(!allowed("PUT", "/v1/homes"));
+        // Mã hoá phần trăm và dấu chấm được chuẩn hoá không lách được bộ lọc.
+        assert!(!allowed("GET", "/v1/homes/3/devices/ix1/local%2Dkey"));
+        assert!(!allowed("GET", "/v1/homes/3/%2e%2e/%2e%2e/admin/devices"));
+        assert!(!allowed("GET", "/v1/homes/3/./devices"));
+        assert!(!allowed("GET", "/v1/homes\\3"));
+        assert!(allowed("GET", "/v1/homes/3/history?device=ix1&key=a%20b&hours=24"));
     }
 }
