@@ -7,6 +7,10 @@ edition = "2024"
 name = "inix_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# Bản dịch debug nhẹ (máy dùng chung ổ đĩa): chỉ giữ số dòng cho backtrace.
+[profile.dev]
+debug = "line-tables-only"
+
 [build-dependencies]
 tauri-build = { version = "2.7", features = [] }
 
