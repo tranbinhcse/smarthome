@@ -108,7 +108,8 @@ async fn otp_request(State(app): State<App>, Json(b): Json<Value>) -> R {
     Ok(StatusCode::ACCEPTED.into_response())
 }
 
-/// Kiểm mã: mỗi lần gọi đều tăng số lần thử trước khi so (an toàn khi gọi song song). Đúng thì xoá mã.
+/// Kiểm mã: mỗi lần gọi đều tăng số lần thử trước khi so (an toàn khi gọi song song). Không xoá mã: người gọi xoá
+/// trong cùng giao dịch với việc tạo/cập nhật tài khoản, để lỗi giữa chừng không làm mất mã.
 async fn check_otp(app: &App, phone: &str, code: &str) -> Result<(), E> {
     let hash: Option<Vec<u8>> = sqlx::query_scalar(
         "UPDATE otp SET attempts = attempts + 1 WHERE target = $1 AND attempts < $2 AND expires_at > now() RETURNING code_hash",
@@ -121,19 +122,21 @@ async fn check_otp(app: &App, phone: &str, code: &str) -> Result<(), E> {
     if !same(&hash, &otp_hash(phone, code.trim())) {
         return Err(unauth("mã không đúng"));
     }
-    sqlx::query("DELETE FROM otp WHERE target = $1").bind(phone).execute(&app.db).await?;
     Ok(())
 }
 
 async fn otp_verify(State(app): State<App>, Json(b): Json<Value>) -> R {
     let phone = phone_of(&b)?;
     check_otp(&app, &phone, b["code"].as_str().unwrap_or_default()).await?;
+    let mut tx = app.db.begin().await?;
     let user: i64 = sqlx::query_scalar(
         "INSERT INTO users (phone) VALUES ($1) ON CONFLICT (phone) DO UPDATE SET phone = EXCLUDED.phone RETURNING id",
     )
     .bind(&phone)
-    .fetch_one(&app.db)
+    .fetch_one(&mut *tx)
     .await?;
+    sqlx::query("DELETE FROM otp WHERE target = $1").bind(&phone).execute(&mut *tx).await?;
+    tx.commit().await?;
     start_session(&app, user).await
 }
 
@@ -147,7 +150,10 @@ async fn phone_link(State(app): State<App>, h: HeaderMap, Json(b): Json<Value>) 
     if taken.is_some() {
         return Err(E::new(StatusCode::CONFLICT, "số này đã thuộc tài khoản khác"));
     }
-    sqlx::query("UPDATE users SET phone = $2 WHERE id = $1").bind(user).bind(&phone).execute(&app.db).await?;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("UPDATE users SET phone = $2 WHERE id = $1").bind(user).bind(&phone).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM otp WHERE target = $1").bind(&phone).execute(&mut *tx).await?;
+    tx.commit().await?;
     ok(json!({"phone": phone}))
 }
 
@@ -415,6 +421,11 @@ async fn passkey_register_start(State(app): State<App>, h: HeaderMap) -> R {
         .start_passkey_registration(wid, &login, &display, Some(exclude))
         .map_err(|_| E::new(StatusCode::INTERNAL_SERVER_ERROR, "lỗi passkey"))?;
     let ticket = ceremony_put(&app, Ceremony::Register { user, state });
+    // webauthn-rs mặc định residentKey "discouraged"; Credential Manager trên Android chỉ tạo passkey discoverable và
+    // từ chối yêu cầu này. Đây chỉ là gợi ý cho máy người dùng: bước kiểm khi hoàn tất không phụ thuộc trường này.
+    let mut options = serde_json::to_value(&options).unwrap();
+    options["publicKey"]["authenticatorSelection"]["residentKey"] = json!("required");
+    options["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(true);
     ok(json!({"ticket": ticket, "options": options}))
 }
 

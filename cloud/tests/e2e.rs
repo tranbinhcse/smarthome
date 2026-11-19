@@ -20,6 +20,7 @@ const GOOGLE_AUD: &str = "google-client-id";
 const APPLE_AUD: &str = "vn.inix.app";
 const RP_ID: &str = "inix.test";
 const RP_ORIGIN: &str = "https://inix.test";
+const ANDROID_ORIGIN: &str = "android:apk-key-hash:k0yH9jw5Nrjf3oP2uaCqGyc5pNnBe5ktZQB4fBC0lj8";
 
 /// Máy chủ Zalo giả: đổi mã "ma-tot" (đúng secret) lấy token "tk", token đó trả người dùng id 8888.
 async fn zalo_mock() -> String {
@@ -94,6 +95,11 @@ async fn setup() -> T {
 }
 
 async fn setup_with(recheck: Duration) -> T {
+    setup_full(recheck, None).await
+}
+
+/// `old_schema`: chạy lược đồ của bản cũ trước, để thử máy chủ mới nâng cấp CSDL cũ.
+async fn setup_full(recheck: Duration, old_schema: Option<&'static str>) -> T {
     let pg = Pg::start();
     let opts = sqlx::postgres::PgConnectOptions::new()
         .socket(&pg.dir)
@@ -101,6 +107,9 @@ async fn setup_with(recheck: Duration) -> T {
         .username("postgres")
         .database("postgres");
     let db = sqlx::postgres::PgPoolOptions::new().max_connections(5).connect_with(opts).await.unwrap();
+    if let Some(sql) = old_schema {
+        sqlx::raw_sql(sql).execute(&db).await.unwrap();
+    }
     let mut cfg = Config::new(ADMIN.to_string());
     cfg.recheck = recheck;
     cfg.sms = Sms::Memory(Default::default());
@@ -111,7 +120,8 @@ async fn setup_with(recheck: Duration) -> T {
     cfg.zalo_oauth = zalo.clone();
     cfg.zalo_graph = zalo;
     let origin = url::Url::parse(RP_ORIGIN).unwrap();
-    cfg.webauthn = Some(webauthn_rs::WebauthnBuilder::new(RP_ID, &origin).unwrap().rp_name("iNIX thử").build().unwrap());
+    let android = url::Url::parse(ANDROID_ORIGIN).unwrap();
+    cfg.webauthn = Some(webauthn_rs::WebauthnBuilder::new(RP_ID, &origin).unwrap().rp_name("iNIX thử").append_allowed_origin(&android).build().unwrap());
     let app = App::new(db, cfg).await.unwrap();
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mqtt_port = l.local_addr().unwrap().port();
@@ -561,11 +571,21 @@ async fn link_and_unlink_keep_at_least_one_login_method() {
     assert_eq!(t.me(&tok).await["phone"], "+84901234567");
 }
 
+
+/// SoftPasskey không làm được passkey discoverable (máy thật làm được); hạ gợi ý residentKey trước khi đưa cho nó.
+/// Bước kiểm của máy chủ khi hoàn tất không phụ thuộc gợi ý này.
+fn for_soft(options: &Value) -> webauthn_rs::prelude::CreationChallengeResponse {
+    let mut o = options.clone();
+    o["publicKey"]["authenticatorSelection"]["residentKey"] = json!("discouraged");
+    o["publicKey"]["authenticatorSelection"]["requireResidentKey"] = json!(false);
+    serde_json::from_value(o).unwrap()
+}
+
 #[tokio::test]
 async fn passkey_register_then_login() {
     use webauthn_authenticator_rs::AuthenticatorBackend;
     use webauthn_authenticator_rs::softpasskey::SoftPasskey;
-    use webauthn_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse};
+    use webauthn_rs::prelude::RequestChallengeResponse;
 
     let t = setup().await;
     let origin = url::Url::parse(RP_ORIGIN).unwrap();
@@ -574,7 +594,8 @@ async fn passkey_register_then_login() {
 
     let (s, v) = t.call("POST", "/v1/me/passkeys/start", Some(&tok), Value::Null).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let ccr: CreationChallengeResponse = serde_json::from_value(v["options"].clone()).unwrap();
+    assert_eq!(v["options"]["publicKey"]["authenticatorSelection"]["residentKey"], "required", "Android chỉ tạo passkey discoverable");
+    let ccr = for_soft(&v["options"]);
     let cred = device.perform_register(origin.clone(), ccr.public_key, 60_000).unwrap();
     let body = json!({"ticket": v["ticket"], "credential": cred, "name": "iPhone"});
     assert_eq!(t.call("POST", "/v1/me/passkeys/finish", Some(&tok), body).await.0, StatusCode::CREATED);
@@ -582,7 +603,7 @@ async fn passkey_register_then_login() {
     // Người khác không hoàn tất được lượt đăng ký của mình.
     let (_, other) = t.user("khac@nha.vn").await;
     let (_, v) = t.call("POST", "/v1/me/passkeys/start", Some(&tok), Value::Null).await;
-    let ccr: CreationChallengeResponse = serde_json::from_value(v["options"].clone()).unwrap();
+    let ccr = for_soft(&v["options"]);
     let mut device2 = SoftPasskey::new(true);
     let cred2 = device2.perform_register(origin.clone(), ccr.public_key, 60_000).unwrap();
     let stolen = json!({"ticket": v["ticket"], "credential": cred2});
@@ -602,4 +623,37 @@ async fn passkey_register_then_login() {
 
     let (_, v) = t.call("GET", "/v1/me/passkeys", Some(&tok), Value::Null).await;
     assert_eq!(v["passkeys"][0]["name"], "iPhone");
+
+    // App Android ký với origin android:apk-key-hash:… (khai trong INIX_RP_ORIGINS).
+    let android = url::Url::parse(ANDROID_ORIGIN).unwrap();
+    let mut phone = SoftPasskey::new(true);
+    let (_, v) = t.call("POST", "/v1/me/passkeys/start", Some(&tok), Value::Null).await;
+    let ccr = for_soft(&v["options"]);
+    let cred = phone.perform_register(android.clone(), ccr.public_key, 60_000).unwrap();
+    let body = json!({"ticket": v["ticket"], "credential": cred, "name": "Android"});
+    assert_eq!(t.call("POST", "/v1/me/passkeys/finish", Some(&tok), body).await.0, StatusCode::CREATED);
+    // Origin không khai báo thì bị từ chối.
+    let (_, v) = t.call("POST", "/v1/me/passkeys/start", Some(&tok), Value::Null).await;
+    let ccr = for_soft(&v["options"]);
+    let mut rogue = SoftPasskey::new(true);
+    let evil = url::Url::parse("https://evil.example").unwrap();
+    let cred = rogue.perform_register(evil, ccr.public_key, 60_000).unwrap();
+    let body = json!({"ticket": v["ticket"], "credential": cred});
+    assert_eq!(t.call("POST", "/v1/me/passkeys/finish", Some(&tok), body).await.0, StatusCode::UNAUTHORIZED);
+}
+
+/// CSDL tạo từ bản 9b668e1 (trước khi có đăng nhập bằng số điện thoại) phải nâng cấp được khi chạy bản mới.
+#[tokio::test]
+async fn upgrades_database_created_by_older_version() {
+    let t = setup_full(Duration::from_secs(15), Some(include_str!("fixtures/schema_9b668e1.sql"))).await;
+    t.call("POST", "/v1/auth/otp/request", None, json!({"phone": "0911111111"})).await;
+    let code = t.last_sms();
+    let (s, v) = t.call("POST", "/v1/auth/otp/verify", None, json!({"phone": "0911111111", "code": code})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, owner) = t.user("cu@nha.vn").await;
+    let home = t.home(&owner).await;
+    let (dev, _, code) = t.device("sensor").await;
+    assert_eq!(t.claim(&owner, home, &dev, &code).await.0, StatusCode::CREATED);
+    let (s, v) = t.call("GET", &format!("/v1/homes/{home}/devices/{dev}/local-key"), Some(&owner), Value::Null).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
 }
