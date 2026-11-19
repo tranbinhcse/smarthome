@@ -7,7 +7,9 @@ edition = "2024"
 argon2 = "0.6.0"
 axum = "0.8.9"
 bytes = "1.12.2"
+jsonwebtoken = "9"
 rand = "0.10.4"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "form"] }
 rumqttc = "0.25.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -15,7 +17,10 @@ sha2 = "0.11.1"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "json"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
+url = "2.5.8"
+webauthn-rs = "0.6.2"
 
 [dev-dependencies]
 http-body-util = "0.1.5"
 tower = "0.5.3"
+webauthn-authenticator-rs = { version = "0.6.2", features = ["softpasskey"] }

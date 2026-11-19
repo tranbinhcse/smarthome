@@ -1,10 +1,44 @@
 -- Chạy mỗi lần khởi động; mọi lệnh đều an toàn khi chạy lại.
 CREATE TABLE IF NOT EXISTS users (
-  id         bigserial PRIMARY KEY,
-  email      text NOT NULL UNIQUE,            -- lưu chữ thường
-  name       text NOT NULL DEFAULT '',
-  pass       text NOT NULL,                   -- argon2id PHC
-  created_at timestamptz NOT NULL DEFAULT now()
+  id          bigserial PRIMARY KEY,
+  email       text UNIQUE,                     -- chữ thường; NULL nếu tạo bằng cách khác
+  phone       text UNIQUE,                     -- +84…; NULL nếu chưa có
+  name        text NOT NULL DEFAULT '',
+  pass        text,                            -- argon2id PHC; NULL nếu không đăng nhập bằng mật khẩu
+  webauthn_id text UNIQUE,                     -- id người dùng gửi cho passkey (sinh khi đăng ký passkey đầu tiên)
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Đăng nhập qua Google, Apple, Zalo. Không tự gộp theo email (chống chiếm tài khoản tạo trước bằng email chưa xác minh);
+-- muốn gộp thì liên kết khi đã đăng nhập.
+CREATE TABLE IF NOT EXISTS identities (
+  provider   text NOT NULL CHECK (provider IN ('google','apple','zalo')),
+  subject    text NOT NULL,                    -- sub của id_token, hoặc id Zalo
+  user_id    bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+  email      text,                             -- chỉ để hiện
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (provider, subject),
+  UNIQUE (user_id, provider)
+);
+
+-- Mã OTP qua SMS. Chỉ lưu bản băm; mỗi lần nhập đều tính một lần thử; tối đa 10 lần gửi mỗi ngày.
+CREATE TABLE IF NOT EXISTS otp (
+  target     text PRIMARY KEY,                 -- số điện thoại +84…
+  code_hash  bytea NOT NULL,
+  expires_at timestamptz NOT NULL,
+  attempts   int NOT NULL DEFAULT 0,
+  sent_at    timestamptz NOT NULL,
+  day        date NOT NULL DEFAULT current_date,
+  sends      int NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS passkeys (
+  cred_id      bytea PRIMARY KEY,
+  user_id      bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+  passkey      jsonb NOT NULL,                 -- webauthn_rs::Passkey (khoá công khai, bộ đếm)
+  name         text NOT NULL DEFAULT '',
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  last_used_at timestamptz
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

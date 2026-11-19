@@ -5,10 +5,17 @@
 //!   INIX_HTTP         mặc định 0.0.0.0:8080
 //!   INIX_MQTT         mặc định 0.0.0.0:8883
 //!   INIX_TLS_CERT, INIX_TLS_KEY  PEM cho cổng MQTT; thiếu thì cổng MQTT chạy không TLS (chỉ để phát triển)
+//!
+//! Đăng nhập (thiếu biến nào thì cách đó trả 503 "chưa cấu hình"):
+//!   INIX_GOOGLE_CLIENT_IDS   client ID Google (iOS, Android, web), cách nhau dấu phẩy
+//!   INIX_APPLE_CLIENT_IDS    bundle ID / Services ID của Apple, cách nhau dấu phẩy
+//!   INIX_ZALO_APP_ID, INIX_ZALO_SECRET
+//!   INIX_SMS=log             in mã OTP ra log (CHỈ để phát triển; chưa nối nhà cung cấp SMS)
+//!   INIX_RP_ID, INIX_RP_ORIGINS   passkey: tên miền (vd. inix.vn) và các origin được phép, cách nhau dấu phẩy
 
 use std::sync::Arc;
 
-use inix_cloud::{App, api, devlink, now};
+use inix_cloud::{App, Config, Sms, api, devlink, now};
 use rumqttc::tokio_rustls::{TlsAcceptor, rustls};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -25,6 +32,33 @@ fn tls() -> Option<TlsAcceptor> {
     Some(TlsAcceptor::from(Arc::new(cfg)))
 }
 
+fn list(k: &str) -> Vec<String> {
+    std::env::var(k).unwrap_or_default().split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
+}
+
+fn config() -> Config {
+    let mut c = Config::new(env("INIX_ADMIN_TOKEN", None));
+    c.google_aud = list("INIX_GOOGLE_CLIENT_IDS");
+    c.apple_aud = list("INIX_APPLE_CLIENT_IDS");
+    if let (Ok(id), Ok(secret)) = (std::env::var("INIX_ZALO_APP_ID"), std::env::var("INIX_ZALO_SECRET")) {
+        c.zalo = Some((id, secret));
+    }
+    if std::env::var("INIX_SMS").as_deref() == Ok("log") {
+        eprintln!("CẢNH BÁO: INIX_SMS=log in mã OTP ra log, chỉ dùng khi phát triển");
+        c.sms = Sms::Log;
+    }
+    let origins = list("INIX_RP_ORIGINS");
+    if let (Ok(rp), Some(first)) = (std::env::var("INIX_RP_ID"), origins.first()) {
+        let first = url::Url::parse(first).expect("INIX_RP_ORIGINS");
+        let mut b = webauthn_rs::WebauthnBuilder::new(&rp, &first).expect("INIX_RP_ID").rp_name("iNIX");
+        for o in &origins[1..] {
+            b = b.append_allowed_origin(&url::Url::parse(o).expect("INIX_RP_ORIGINS"));
+        }
+        c.webauthn = Some(b.build().expect("cấu hình passkey"));
+    }
+    c
+}
+
 #[tokio::main]
 async fn main() {
     let db = sqlx::postgres::PgPoolOptions::new()
@@ -32,7 +66,7 @@ async fn main() {
         .connect(&env("DATABASE_URL", None))
         .await
         .expect("nối PostgreSQL");
-    let app = App::new(db, env("INIX_ADMIN_TOKEN", None)).await.expect("tạo bảng");
+    let app = App::new(db, config()).await.expect("tạo bảng");
 
     let tls = tls();
     if tls.is_none() {

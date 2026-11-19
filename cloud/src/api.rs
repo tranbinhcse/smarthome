@@ -71,7 +71,8 @@ pub fn router(app: App) -> Router {
         .route("/v1/me", get(me))
         .route("/v1/homes", get(homes_list).post(home_create))
         .route("/v1/admin/devices", post(admin_device_add))
-        .route("/v1/admin/devices/{device}/block", post(admin_device_block));
+        .route("/v1/admin/devices/{device}/block", post(admin_device_block))
+        .merge(crate::auth::routes());
     for route in HOME_ROUTES {
         let guard = from_fn_with_state((app.clone(), route.roles), home_guard);
         r = r.route(route.path, home_handler(route).route_layer(guard));
@@ -84,7 +85,7 @@ pub fn router(app: App) -> Router {
 pub struct E(StatusCode, String);
 
 impl E {
-    fn new(code: StatusCode, msg: &str) -> E {
+    pub(crate) fn new(code: StatusCode, msg: &str) -> E {
         E(code, msg.to_string())
     }
 }
@@ -102,13 +103,13 @@ impl From<sqlx::Error> for E {
     }
 }
 
-type R = Result<Response, E>;
+pub(crate) type R = Result<Response, E>;
 
-fn ok(v: Value) -> R {
+pub(crate) fn ok(v: Value) -> R {
     Ok(Json(v).into_response())
 }
 
-fn bad(msg: &str) -> E {
+pub(crate) fn bad(msg: &str) -> E {
     E::new(StatusCode::BAD_REQUEST, msg)
 }
 
@@ -129,7 +130,7 @@ fn token_from(h: &HeaderMap) -> Option<String> {
         .map(str::to_string)
 }
 
-async fn user_from(app: &App, h: &HeaderMap) -> Result<i64, E> {
+pub(crate) async fn user_from(app: &App, h: &HeaderMap) -> Result<i64, E> {
     let unauth = || E::new(StatusCode::UNAUTHORIZED, "chưa đăng nhập");
     let token = token_from(h).ok_or_else(unauth)?;
     let user: Option<i64> =
@@ -202,7 +203,7 @@ async fn verify_password(p: String, stored: String) -> bool {
     .unwrap_or(false)
 }
 
-fn email_of(v: &Value) -> Result<String, E> {
+pub(crate) fn email_of(v: &Value) -> Result<String, E> {
     let e = v["email"].as_str().unwrap_or_default().trim().to_lowercase();
     if e.len() < 3 || !e.contains('@') {
         return Err(bad("email không hợp lệ"));
@@ -232,15 +233,21 @@ async fn register(State(app): State<App>, Json(b): Json<Value>) -> R {
 async fn login(State(app): State<App>, Json(b): Json<Value>) -> R {
     let email = email_of(&b)?;
     let pass = b["password"].as_str().unwrap_or_default().to_string();
-    let row: Option<(i64, String)> = sqlx::query_as("SELECT id, pass FROM users WHERE email = $1")
+    let row: Option<(i64, Option<String>)> = sqlx::query_as("SELECT id, pass FROM users WHERE email = $1")
         .bind(&email)
         .fetch_optional(&app.db)
         .await?;
     let wrong = || E::new(StatusCode::UNAUTHORIZED, "sai email hoặc mật khẩu");
     let (user, stored) = row.ok_or_else(wrong)?;
-    if !verify_password(pass, stored).await {
+    // Tài khoản tạo bằng số điện thoại, Google… không có mật khẩu.
+    if !verify_password(pass, stored.ok_or_else(wrong)?).await {
         return Err(wrong());
     }
+    start_session(&app, user).await
+}
+
+/// Mở phiên đăng nhập: token ngẫu nhiên (chỉ lưu bản băm), trả trong JSON và cookie HttpOnly.
+pub(crate) async fn start_session(app: &App, user: i64) -> R {
     let token = hex(&rand::random::<[u8; 32]>());
     sqlx::query("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))")
         .bind(sha256(token.as_bytes()))
@@ -263,9 +270,9 @@ async fn logout(State(app): State<App>, h: HeaderMap) -> R {
 
 async fn me(State(app): State<App>, h: HeaderMap) -> R {
     let user = user_from(&app, &h).await?;
-    let (email, name): (String, String) =
-        sqlx::query_as("SELECT email, name FROM users WHERE id = $1").bind(user).fetch_one(&app.db).await?;
-    ok(json!({"id": user, "email": email, "name": name}))
+    let (email, phone, name): (Option<String>, Option<String>, String) =
+        sqlx::query_as("SELECT email, phone, name FROM users WHERE id = $1").bind(user).fetch_one(&app.db).await?;
+    ok(json!({"id": user, "email": email, "phone": phone, "name": name}))
 }
 
 // ---------- nhà ----------
@@ -308,7 +315,7 @@ async fn home_detail(State(app): State<App>, Extension(c): Extension<Ctx>) -> R 
     let rooms: Vec<Value> = rooms.into_iter().map(|(id, name, floor)| json!({"id": id, "name": name, "floor": floor})).collect();
     let mut out = json!({"id": c.home, "name": name, "tz": tz, "role": c.role, "rooms": rooms});
     if PEOPLE.contains(&c.role.as_str()) {
-        let members: Vec<(i64, String, String, String, Option<i64>)> = sqlx::query_as(
+        let members: Vec<(i64, Option<String>, String, String, Option<i64>)> = sqlx::query_as(
             "SELECT u.id, u.email, u.name, m.role, extract(epoch FROM m.expires_at)::bigint
              FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.home_id = $1 ORDER BY u.id",
         )
@@ -342,13 +349,13 @@ async fn home_state(State(app): State<App>, Extension(c): Extension<Ctx>) -> R {
     ok(json!({"devices": devices}))
 }
 
-/// Luồng sự kiện của nhà. Cứ `App::recheck` lại kiểm phiên đăng nhập và tư cách thành viên;
+/// Luồng sự kiện của nhà. Cứ `Config::recheck` lại kiểm phiên đăng nhập và tư cách thành viên;
 /// bị gỡ, hết hạn hay đăng xuất thì luồng đóng.
 async fn home_events(State(app): State<App>, Extension(c): Extension<Ctx>) -> impl IntoResponse {
     let mut events = app.subscribe(c.home);
     let (tx, rx) = tokio::sync::mpsc::channel::<String>(64);
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(app.recheck);
+        let mut tick = tokio::time::interval(app.cfg.recheck);
         tick.tick().await;
         loop {
             tokio::select! {
@@ -400,7 +407,6 @@ async fn home_history(State(app): State<App>, Extension(c): Extension<Ctx>, Quer
 // ---------- thành viên, phòng ----------
 
 async fn member_add(State(app): State<App>, Extension(c): Extension<Ctx>, Json(b): Json<Value>) -> R {
-    let email = email_of(&b)?;
     let role = b["role"].as_str().unwrap_or_default();
     if !["admin", "member", "guest", "installer"].contains(&role) {
         return Err(bad("vai trò phải là admin, member, guest hoặc installer"));
@@ -412,8 +418,14 @@ async fn member_add(State(app): State<App>, Extension(c): Extension<Ctx>, Json(b
     if matches!(role, "guest" | "installer") && !days.is_some_and(|d| (1..=365).contains(&d)) {
         return Err(bad("khách và thợ lắp cần số ngày (1–365)"));
     }
-    let user: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE email = $1").bind(&email).fetch_optional(&app.db).await?;
-    let user = user.ok_or_else(|| E::new(StatusCode::NOT_FOUND, "email này chưa có tài khoản"))?;
+    // Mời bằng email hoặc số điện thoại của tài khoản đã có.
+    let user: Option<i64> = if b.get("phone").is_some() {
+        let phone = crate::auth::phone_of(&b)?;
+        sqlx::query_scalar("SELECT id FROM users WHERE phone = $1").bind(phone).fetch_optional(&app.db).await?
+    } else {
+        sqlx::query_scalar("SELECT id FROM users WHERE email = $1").bind(email_of(&b)?).fetch_optional(&app.db).await?
+    };
+    let user = user.ok_or_else(|| E::new(StatusCode::NOT_FOUND, "chưa có tài khoản với email hoặc số điện thoại này"))?;
     let added = sqlx::query(
         "INSERT INTO memberships (home_id, user_id, role, expires_at)
          VALUES ($1, $2, $3, CASE WHEN $4::bigint IS NULL THEN NULL ELSE now() + make_interval(days => $4::int) END)
@@ -633,7 +645,7 @@ async fn command_get(State(app): State<App>, Extension(c): Extension<Ctx>, Path(
 
 fn admin_ok(app: &App, h: &HeaderMap) -> Result<(), E> {
     let given = token_from(h).unwrap_or_default();
-    if app.admin_token.len() < 32 || !same(given.as_bytes(), app.admin_token.as_bytes()) {
+    if app.cfg.admin_token.len() < 32 || !same(given.as_bytes(), app.cfg.admin_token.as_bytes()) {
         return Err(E::new(StatusCode::UNAUTHORIZED, "cần token quản trị"));
     }
     Ok(())

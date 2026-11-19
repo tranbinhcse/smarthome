@@ -9,13 +9,47 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use inix_cloud::api::HOME_ROUTES;
-use inix_cloud::{App, api, devlink};
+use inix_cloud::{App, Config, Sms, api, devlink};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tower::ServiceExt;
 
 const ADMIN: &str = "test-admin-token-0123456789abcdef0123";
+const GOOGLE_AUD: &str = "google-client-id";
+const APPLE_AUD: &str = "vn.inix.app";
+const RP_ID: &str = "inix.test";
+const RP_ORIGIN: &str = "https://inix.test";
+
+/// Máy chủ Zalo giả: đổi mã "ma-tot" (đúng secret) lấy token "tk", token đó trả người dùng id 8888.
+async fn zalo_mock() -> String {
+    use axum::extract::Form;
+    use axum::http::HeaderMap;
+    use axum::routing::{get, post};
+    use std::collections::HashMap;
+    let r = axum::Router::new()
+        .route(
+            "/v4/access_token",
+            post(|h: HeaderMap, Form(f): Form<HashMap<String, String>>| async move {
+                let good = h.get("secret_key").is_some_and(|v| v == "zalo-secret")
+                    && f.get("code").is_some_and(|c| c == "ma-tot")
+                    && f.get("app_id").is_some_and(|a| a == "zalo-app")
+                    && f.get("code_verifier").is_some();
+                axum::Json(if good { json!({"access_token": "tk"}) } else { json!({"error": -1}) })
+            }),
+        )
+        .route(
+            "/v2.0/me",
+            get(|h: HeaderMap| async move {
+                let good = h.get("access_token").is_some_and(|v| v == "tk");
+                axum::Json(if good { json!({"id": "8888", "name": "Người Zalo"}) } else { json!({"error": -1}) })
+            }),
+        );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, r).await.unwrap() });
+    url
+}
 
 /// Cụm PostgreSQL tạm, tắt và xoá khi test xong.
 struct Pg {
@@ -67,7 +101,18 @@ async fn setup_with(recheck: Duration) -> T {
         .username("postgres")
         .database("postgres");
     let db = sqlx::postgres::PgPoolOptions::new().max_connections(5).connect_with(opts).await.unwrap();
-    let app = App::with_recheck(db, ADMIN.to_string(), recheck).await.unwrap();
+    let mut cfg = Config::new(ADMIN.to_string());
+    cfg.recheck = recheck;
+    cfg.sms = Sms::Memory(Default::default());
+    cfg.google_aud = vec![GOOGLE_AUD.to_string()];
+    cfg.apple_aud = vec![APPLE_AUD.to_string()];
+    let zalo = zalo_mock().await;
+    cfg.zalo = Some(("zalo-app".to_string(), "zalo-secret".to_string()));
+    cfg.zalo_oauth = zalo.clone();
+    cfg.zalo_graph = zalo;
+    let origin = url::Url::parse(RP_ORIGIN).unwrap();
+    cfg.webauthn = Some(webauthn_rs::WebauthnBuilder::new(RP_ID, &origin).unwrap().rp_name("iNIX thử").build().unwrap());
+    let app = App::new(db, cfg).await.unwrap();
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mqtt_port = l.local_addr().unwrap().port();
     tokio::spawn(devlink::serve(app.clone(), l, None));
@@ -348,4 +393,203 @@ async fn isolation_sweep_over_every_home_route() {
         }
     }
     eprintln!("quét cách ly: {} route, {cases} ca", HOME_ROUTES.len());
+}
+
+// ---------- đăng nhập ----------
+
+fn b64url(b: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for c in b.chunks(3) {
+        let n = (u32::from(c[0]) << 16) | (u32::from(*c.get(1).unwrap_or(&0)) << 8) | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..=c.len() {
+            out.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+        }
+    }
+    out
+}
+
+/// Cặp khoá RSA thử (openssl), trả (PEM khoá riêng, JWK công khai với `kid`).
+fn rsa_key(kid: &str) -> (Vec<u8>, Value) {
+    let pem = Command::new("openssl").args(["genrsa", "2048"]).output().unwrap().stdout;
+    let mut child = Command::new("openssl")
+        .args(["rsa", "-noout", "-modulus"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    child.stdin.take().unwrap().write_all(&pem).unwrap();
+    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    let hexmod = out.trim().strip_prefix("Modulus=").unwrap();
+    let n: Vec<u8> = (0..hexmod.len()).step_by(2).map(|i| u8::from_str_radix(&hexmod[i..i + 2], 16).unwrap()).collect();
+    (pem, json!({"kty": "RSA", "kid": kid, "alg": "RS256", "use": "sig", "n": b64url(&n), "e": "AQAB"}))
+}
+
+fn sign(pem: &[u8], kid: &str, claims: Value) -> String {
+    let mut h = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+    h.kid = Some(kid.to_string());
+    jsonwebtoken::encode(&h, &claims, &jsonwebtoken::EncodingKey::from_rsa_pem(pem).unwrap()).unwrap()
+}
+
+fn claims(iss: &str, aud: &str, sub: &str, exp_in: i64) -> Value {
+    json!({"iss": iss, "aud": aud, "sub": sub, "exp": inix_cloud::now() + exp_in, "iat": inix_cloud::now(),
+           "email": "ban@gmail.com", "email_verified": true, "name": "Bạn Google"})
+}
+
+impl T {
+    fn last_sms(&self) -> String {
+        let Sms::Memory(out) = &self.app.cfg.sms else { unreachable!() };
+        let text = out.lock().unwrap().last().unwrap().1.clone();
+        text.split(|c: char| !c.is_ascii_digit()).find(|w| w.len() == 6).unwrap().to_string()
+    }
+
+    async fn me(&self, token: &str) -> Value {
+        self.call("GET", "/v1/me", Some(token), Value::Null).await.1
+    }
+}
+
+#[tokio::test]
+async fn phone_otp_login_and_brute_force_limits() {
+    let t = setup().await;
+    assert_eq!(t.call("POST", "/v1/auth/otp/request", None, json!({"phone": "0912 345 678"})).await.0, StatusCode::ACCEPTED);
+    let code = t.last_sms();
+    assert_eq!(t.call("POST", "/v1/auth/otp/request", None, json!({"phone": "+84912345678"})).await.0, StatusCode::TOO_MANY_REQUESTS, "gửi lại trong 60 giây");
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    assert_eq!(t.call("POST", "/v1/auth/otp/verify", None, json!({"phone": "0912345678", "code": wrong})).await.0, StatusCode::UNAUTHORIZED);
+    let (s, v) = t.call("POST", "/v1/auth/otp/verify", None, json!({"phone": "84912345678", "code": code})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let token = v["token"].as_str().unwrap();
+    assert_eq!(t.me(token).await["phone"], "+84912345678");
+    // Mã đã dùng thì hết hiệu lực.
+    assert_eq!(t.call("POST", "/v1/auth/otp/verify", None, json!({"phone": "0912345678", "code": code})).await.0, StatusCode::UNAUTHORIZED);
+
+    // Sai 5 lần thì mã bị khoá, nhập đúng cũng không vào được.
+    t.call("POST", "/v1/auth/otp/request", None, json!({"phone": "0987654321"})).await;
+    let code = t.last_sms();
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    for _ in 0..5 {
+        assert_eq!(t.call("POST", "/v1/auth/otp/verify", None, json!({"phone": "0987654321", "code": wrong})).await.0, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(t.call("POST", "/v1/auth/otp/verify", None, json!({"phone": "0987654321", "code": code})).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(t.call("POST", "/v1/auth/otp/request", None, json!({"phone": "12345"})).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn google_apple_zalo_login_checks_signature_audience_and_expiry() {
+    let t = setup().await;
+    let (pem, jwk) = rsa_key("k1");
+    let (other_pem, _) = rsa_key("k1"); // khoá lạ, cùng kid
+    let set: jsonwebtoken::jwk::JwkSet = serde_json::from_value(json!({"keys": [jwk]})).unwrap();
+    t.app.preload_jwks("google", set.clone());
+    t.app.preload_jwks("apple", set);
+    let g = "https://accounts.google.com";
+    let login = async |provider: &str, body: Value| t.call("POST", &format!("/v1/auth/oauth/{provider}"), None, body).await;
+
+    let (s, v) = login("google", json!({"id_token": sign(&pem, "k1", claims(g, GOOGLE_AUD, "g-1", 600))})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let first = t.me(v["token"].as_str().unwrap()).await["id"].clone();
+    let (_, v) = login("google", json!({"id_token": sign(&pem, "k1", claims(g, GOOGLE_AUD, "g-1", 600))})).await;
+    assert_eq!(t.me(v["token"].as_str().unwrap()).await["id"], first, "cùng sub thì cùng tài khoản");
+
+    for (why, tok) in [
+        ("sai aud", sign(&pem, "k1", claims(g, "ung-dung-khac", "g-1", 600))),
+        ("sai iss", sign(&pem, "k1", claims("https://evil.example", GOOGLE_AUD, "g-1", 600))),
+        ("hết hạn", sign(&pem, "k1", claims(g, GOOGLE_AUD, "g-1", -600))),
+        ("khoá lạ", sign(&other_pem, "k1", claims(g, GOOGLE_AUD, "g-1", 600))),
+    ] {
+        assert_eq!(login("google", json!({"id_token": tok})).await.0, StatusCode::UNAUTHORIZED, "{why}");
+    }
+
+    let mut apple = claims("https://appleid.apple.com", APPLE_AUD, "a-1", 600);
+    apple["email_verified"] = json!("true");
+    apple.as_object_mut().unwrap().remove("name"); // token Apple thật không có tên
+    let (s, v) = login("apple", json!({"id_token": sign(&pem, "k1", apple), "name": "Bạn Apple"})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(t.me(v["token"].as_str().unwrap()).await["name"], "Bạn Apple");
+
+    let (s, v) = login("zalo", json!({"code": "ma-tot", "code_verifier": "v"})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let zalo_user = t.me(v["token"].as_str().unwrap()).await["id"].clone();
+    let (_, v) = login("zalo", json!({"code": "ma-tot", "code_verifier": "v"})).await;
+    assert_eq!(t.me(v["token"].as_str().unwrap()).await["id"], zalo_user);
+    assert_eq!(login("zalo", json!({"code": "ma-sai", "code_verifier": "v"})).await.0, StatusCode::UNAUTHORIZED);
+
+    // Không tự gộp theo email: tài khoản email/mật khẩu trùng email Google vẫn là tài khoản khác.
+    let (_, tok) = t.user("ban@gmail.com").await;
+    assert_ne!(t.me(&tok).await["id"], first);
+}
+
+#[tokio::test]
+async fn link_and_unlink_keep_at_least_one_login_method() {
+    let t = setup().await;
+    let (pem, jwk) = rsa_key("k1");
+    t.app.preload_jwks("google", serde_json::from_value(json!({"keys": [jwk]})).unwrap());
+    let g = "https://accounts.google.com";
+
+    // Người dùng chỉ đăng nhập bằng Google: không gỡ được cách duy nhất.
+    let (_, v) = t.call("POST", "/v1/auth/oauth/google", None, json!({"id_token": sign(&pem, "k1", claims(g, GOOGLE_AUD, "g-solo", 600))})).await;
+    let solo = v["token"].as_str().unwrap().to_string();
+    assert_eq!(t.call("DELETE", "/v1/me/identities/google", Some(&solo), Value::Null).await.0, StatusCode::CONFLICT);
+
+    // Người dùng email: gắn Google, xem danh sách, gỡ được vì còn mật khẩu.
+    let (_, tok) = t.user("nguoi@nha.vn").await;
+    let body = json!({"id_token": sign(&pem, "k1", claims(g, GOOGLE_AUD, "g-2", 600))});
+    assert_eq!(t.call("POST", "/v1/me/identities/google", Some(&tok), body).await.0, StatusCode::CREATED);
+    let (_, v) = t.call("GET", "/v1/me/identities", Some(&tok), Value::Null).await;
+    assert_eq!((v["password"].as_bool(), v["providers"][0]["provider"].as_str()), (Some(true), Some("google")));
+    // Google của người khác thì không gắn được.
+    let taken = json!({"id_token": sign(&pem, "k1", claims(g, GOOGLE_AUD, "g-solo", 600))});
+    assert_eq!(t.call("POST", "/v1/me/identities/google", Some(&tok), taken).await.0, StatusCode::CONFLICT);
+    assert_eq!(t.call("DELETE", "/v1/me/identities/google", Some(&tok), Value::Null).await.0, StatusCode::NO_CONTENT);
+
+    // Gắn số điện thoại bằng OTP.
+    t.call("POST", "/v1/auth/otp/request", None, json!({"phone": "0901234567"})).await;
+    let code = t.last_sms();
+    let (s, v) = t.call("POST", "/v1/me/phone", Some(&tok), json!({"phone": "0901234567", "code": code})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(t.me(&tok).await["phone"], "+84901234567");
+}
+
+#[tokio::test]
+async fn passkey_register_then_login() {
+    use webauthn_authenticator_rs::AuthenticatorBackend;
+    use webauthn_authenticator_rs::softpasskey::SoftPasskey;
+    use webauthn_rs::prelude::{CreationChallengeResponse, RequestChallengeResponse};
+
+    let t = setup().await;
+    let origin = url::Url::parse(RP_ORIGIN).unwrap();
+    let mut device = SoftPasskey::new(true); // đóng vai Face ID trên máy
+    let (_, tok) = t.user("passkey@nha.vn").await;
+
+    let (s, v) = t.call("POST", "/v1/me/passkeys/start", Some(&tok), Value::Null).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let ccr: CreationChallengeResponse = serde_json::from_value(v["options"].clone()).unwrap();
+    let cred = device.perform_register(origin.clone(), ccr.public_key, 60_000).unwrap();
+    let body = json!({"ticket": v["ticket"], "credential": cred, "name": "iPhone"});
+    assert_eq!(t.call("POST", "/v1/me/passkeys/finish", Some(&tok), body).await.0, StatusCode::CREATED);
+
+    // Người khác không hoàn tất được lượt đăng ký của mình.
+    let (_, other) = t.user("khac@nha.vn").await;
+    let (_, v) = t.call("POST", "/v1/me/passkeys/start", Some(&tok), Value::Null).await;
+    let ccr: CreationChallengeResponse = serde_json::from_value(v["options"].clone()).unwrap();
+    let mut device2 = SoftPasskey::new(true);
+    let cred2 = device2.perform_register(origin.clone(), ccr.public_key, 60_000).unwrap();
+    let stolen = json!({"ticket": v["ticket"], "credential": cred2});
+    assert_eq!(t.call("POST", "/v1/me/passkeys/finish", Some(&other), stolen).await.0, StatusCode::UNAUTHORIZED);
+
+    // Đăng nhập: nhập email, xác thực trên máy.
+    let (s, v) = t.call("POST", "/v1/auth/passkey/start", None, json!({"email": "passkey@nha.vn"})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let rcr: RequestChallengeResponse = serde_json::from_value(v["options"].clone()).unwrap();
+    let assertion = device.perform_auth(origin.clone(), rcr.public_key, 60_000).unwrap();
+    let body = json!({"ticket": v["ticket"], "credential": assertion});
+    let (s, login) = t.call("POST", "/v1/auth/passkey/finish", None, body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{login}");
+    assert_eq!(t.me(login["token"].as_str().unwrap()).await["id"], t.me(&tok).await["id"]);
+    // Không dùng lại được cùng một lượt.
+    assert_eq!(t.call("POST", "/v1/auth/passkey/finish", None, body).await.0, StatusCode::UNAUTHORIZED);
+
+    let (_, v) = t.call("GET", "/v1/me/passkeys", Some(&tok), Value::Null).await;
+    assert_eq!(v["passkeys"][0]["name"], "iPhone");
 }
