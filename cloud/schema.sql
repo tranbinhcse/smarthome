@@ -120,3 +120,12 @@ CREATE TABLE IF NOT EXISTS ir_codes (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ir_codes_device ON ir_codes (home_id, device_id);
+
+-- Nâng cấp CSDL tạo từ bản cũ: CREATE TABLE IF NOT EXISTS không thêm cột mới vào bảng đã có.
+-- ponytail: các lệnh dưới chạy lại được; trước khi có khách thật thì chuyển sang migration đánh số (sqlx migrate).
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL;                 -- trước 5e895c9
+ALTER TABLE users ALTER COLUMN pass DROP NOT NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone text UNIQUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS webauthn_id text UNIQUE;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS local_key bytea;      -- trước 9b668e1
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS key_ver int NOT NULL DEFAULT 0;

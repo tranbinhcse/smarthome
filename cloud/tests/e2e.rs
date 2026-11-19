@@ -94,6 +94,11 @@ async fn setup() -> T {
 }
 
 async fn setup_with(recheck: Duration) -> T {
+    setup_full(recheck, None).await
+}
+
+/// `old_schema`: chạy lược đồ của bản cũ trước, để thử máy chủ mới nâng cấp CSDL cũ.
+async fn setup_full(recheck: Duration, old_schema: Option<&'static str>) -> T {
     let pg = Pg::start();
     let opts = sqlx::postgres::PgConnectOptions::new()
         .socket(&pg.dir)
@@ -101,6 +106,9 @@ async fn setup_with(recheck: Duration) -> T {
         .username("postgres")
         .database("postgres");
     let db = sqlx::postgres::PgPoolOptions::new().max_connections(5).connect_with(opts).await.unwrap();
+    if let Some(sql) = old_schema {
+        sqlx::raw_sql(sql).execute(&db).await.unwrap();
+    }
     let mut cfg = Config::new(ADMIN.to_string());
     cfg.recheck = recheck;
     cfg.sms = Sms::Memory(Default::default());
@@ -602,4 +610,20 @@ async fn passkey_register_then_login() {
 
     let (_, v) = t.call("GET", "/v1/me/passkeys", Some(&tok), Value::Null).await;
     assert_eq!(v["passkeys"][0]["name"], "iPhone");
+}
+
+/// CSDL tạo từ bản 9b668e1 (trước khi có đăng nhập bằng số điện thoại) phải nâng cấp được khi chạy bản mới.
+#[tokio::test]
+async fn upgrades_database_created_by_older_version() {
+    let t = setup_full(Duration::from_secs(15), Some(include_str!("fixtures/schema_9b668e1.sql"))).await;
+    t.call("POST", "/v1/auth/otp/request", None, json!({"phone": "0911111111"})).await;
+    let code = t.last_sms();
+    let (s, v) = t.call("POST", "/v1/auth/otp/verify", None, json!({"phone": "0911111111", "code": code})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, owner) = t.user("cu@nha.vn").await;
+    let home = t.home(&owner).await;
+    let (dev, _, code) = t.device("sensor").await;
+    assert_eq!(t.claim(&owner, home, &dev, &code).await.0, StatusCode::CREATED);
+    let (s, v) = t.call("GET", &format!("/v1/homes/{home}/devices/{dev}/local-key"), Some(&owner), Value::Null).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
 }
