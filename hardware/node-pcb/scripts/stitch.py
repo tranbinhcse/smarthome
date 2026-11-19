@@ -63,8 +63,9 @@ while y <= B["y1"] - 2:
         x += STEP
     y += STEP
 for p in L.STITCH_EXTRA:
-    assert clear(p) and not any(math.dist(p, at) < 1.8 for at, net in pads if net != "GND"), f"chỗ khâu {p} chạm đồng mạng khác"
-    if not any(math.dist(p, at) < 0.1 for at in gnd_vias):
+    if not clear(p) or any(math.dist(p, at) < 1.8 for at, net in pads if net != "GND"):
+        print(f"BỎ chỗ khâu {p}: chạm đồng mạng khác (gnd_islands.py và DRC báo nếu thành đảo)")
+    elif not any(math.dist(p, at) < 0.1 for at in gnd_vias):
         spots.append(p)
 
 with kicad_pcb.edit(B["pcb"]) as b:
@@ -92,7 +93,14 @@ board = kicad_pcb.read(B["pcb"])
 tracks = [(t.points, t.width) for t in board.tracks if t.net != "GND"]
 vias = [(v.at, v.diameter) for v in board.vias if v.net != "GND"]
 links = [v.at for v in board.vias if v.net == "GND"] + [p.at for part in board.parts for p in part.pads if p.net == "GND" and p.drill]
-pad_at = [p.at for part in board.parts for p in part.pads]
+pad_polys = [p.polygon for part in board.parts for p in part.pads if p.polygon]
+PAD_GAP = VIA_D / 2 + 0.05            # via không chạm pad, lỗ via cách mép pad ≥ 0,2 mm: thiếc không chảy xuống lỗ
+
+
+def pad_clear(p, polys):
+    return all(not in_poly(p, q) and edge_dist(p, q) >= PAD_GAP for q in polys)
+
+
 extra = []
 for z in board.zones:
     if z.net != "GND":
@@ -101,13 +109,15 @@ for z in board.zones:
         if any(in_poly(a, poly) for a in links):
             continue
         xs, ys = [q[0] for q in poly], [q[1] for q in poly]
+        near = [q for q in pad_polys if min(a for a, _ in q) < max(xs) + 1 and max(a for a, _ in q) > min(xs) - 1
+                and min(b for _, b in q) < max(ys) + 1 and max(b for _, b in q) > min(ys) - 1]
         best = None
         y = min(ys)
         while y <= max(ys):
             x = min(xs)
             while x <= max(xs):
-                if (in_poly((x, y), poly) and not any(math.dist((x, y), a) < 0.9 for a in pad_at)
-                        and clear((x, y))):                     # cả hai mặt: via xuyên qua mặt dưới
+                if (in_poly((x, y), poly) and clear((x, y))   # cả hai mặt: via xuyên qua mặt dưới
+                        and pad_clear((x, y), near)):
                     d = edge_dist((x, y), poly)
                     if d >= VIA_D / 2 + 0.05 and (best is None or d > best[0]):
                         best = (d, (x, y))
@@ -129,3 +139,18 @@ if extra:
         b.create_items(new)
         b.refill_zones()
 print(B["key"], "island vias", len(extra), [(round(x, 2), round(y, 2)) for x, y in extra])
+
+
+# Lượt 3: via GND treo (khe hẹp, mảng đồng không phủ tới ở mặt nào, không dây GND nào chạm) -> bỏ
+board = kicad_pcb.read(B["pcb"])
+fills = [poly for z in board.zones if z.net == "GND" for poly in z.fills]
+ends = [p for t in board.tracks if t.net == "GND" for p in (t.points[0], t.points[-1])]
+dangling = [v.at for v in board.vias if v.net == "GND"
+            and not any(in_poly(v.at, poly) for poly in fills) and not any(math.dist(v.at, e) < 0.05 for e in ends)]
+if dangling:
+    with kicad_pcb.edit(B["pcb"]) as b:
+        old = [v for v in b.get_vias()
+               if any(math.dist((v.position.x / 1e6, v.position.y / 1e6), p) < 0.01 for p in dangling)]
+        b.remove_items(old)
+        b.refill_zones()
+print(B["key"], "dangling vias removed", len(dangling), [(round(x, 2), round(y, 2)) for x, y in dangling])

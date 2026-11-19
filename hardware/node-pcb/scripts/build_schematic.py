@@ -4,8 +4,8 @@ Chạy: cad run scripts/build_schematic.py full   -> node.kicad_sch   (150x100: 
       cad run scripts/build_schematic.py sensor -> node_s.kicad_sch (100x70: cảm biến, nguồn 5 V)
 
 Dựng lại từ đầu mỗi lần. Mỗi chân nối bằng một đoạn dây ngắn tới nhãn mạng (hoặc ký hiệu nguồn); chân bỏ trống có
-dấu không nối. Linh kiện có variant="full"/"sensor" chỉ vào bản đó; None vào cả hai. Chân DevKit mà mạng của nó không
-còn linh kiện nào khác trong bản đang dựng thì thành chân bỏ trống.
+dấu không nối. Linh kiện có variant="full"/"sensor" chỉ vào bản đó; None vào cả hai. Chân module ESP32 mà mạng của nó
+không còn linh kiện nào khác trong bản đang dựng thì thành chân bỏ trống.
 """
 import os
 import re
@@ -39,13 +39,15 @@ FP = {
     "L17": "parts:L_Bourns_SRP1770TA_16.9x16.9mm", "L12": "parts:L_Bourns_SRR1260",
     "TB2": "parts:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal",
     "TB4": "parts:TerminalBlock_Phoenix_MKDS-1,5-4-5.08_1x04_P5.08mm_Horizontal",
-    "SOCK4": "parts:PinSocket_1x04_P2.54mm_Vertical", "SOCK5": "parts:PinSocket_1x05_P2.54mm_Vertical",
-    "SOCK6": "parts:PinSocket_1x06_P2.54mm_Vertical", "SOCK7": "parts:PinSocket_1x07_P2.54mm_Vertical",
-    "HDR6": "parts:PinHeader_1x06_P2.54mm_Vertical", "PMS": "parts:PinHeader_2x05_P1.27mm_Vertical",
+    "SOCK4": "parts:PinSocket_1x04_P2.54mm_Vertical", "SOCK6": "parts:PinSocket_1x06_P2.54mm_Vertical",
+    "HDR6": "parts:PinHeader_1x06_P2.54mm_Vertical", "HDR8": "parts:PinHeader_1x08_P2.54mm_Vertical", "PMS": "parts:PinHeader_2x05_P1.27mm_Vertical",
     "JST4": "parts:JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical", "JACK": "parts:Jack_3.5mm_CUI_SJ1-3523N_Horizontal",
     "TRIM": "parts:Potentiometer_Bourns_3296W_Vertical",
     "JP3": "parts:SolderJumper-3_P1.3mm_Bridged12_RoundedPad1.0x1.5mm", "MH": "parts:MountingHole_3.2mm_M3",
-    "IRRX": "parts:Vishay_MOLD-3Pin", "DEVKIT": "parts:ESP32-S3-DevKitC-1_Socket",
+    "IRRX": "parts:Vishay_MOLD-3Pin", "ESP": "parts:ESP32-S3-WROOM-1", "USBC": "parts:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+    "SOT236": "parts:SOT-23-6", "IND": "parts:L_Taiyo-Yuden_NR-40xx_HandSoldering", "BTN": "parts:SW_Push_1P1T_XKB_TS-1187A",
+    "TQFN16": "parts:TQFN-16-1EP_3x3mm_P0.5mm_EP1.23x1.23mm",
+    "WSOF6": "parts:ROHM_WSOF6I", "JST2": "parts:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical",
     "SRX": "parts:RF433_SRX882S_Vertical", "STX": "parts:RF433_STX882_Vertical",
 }
 POWER = {"GND", "+5V", "+3V3", "+12V", "+36V"}
@@ -68,17 +70,19 @@ def CP(ref, x, y, value, a, b, fp, variant=None):
     return P(ref, "C_Polarized", x, y, value, fp, {"1": a, "2": b}, variant=variant)
 
 
-# ESP32-S3-DevKitC-1: chân 1-22 = J1, 23-44 = J3 (scripts/make_parts.py). GPIO theo bảng trong README.
-devkit = {str(n): None for n in range(1, 45)}
-devkit.update({
-    "1": "+3V3", "2": "+3V3", "21": "+5V", "22": "GND", "23": "GND", "43": "GND", "44": "GND",
-    "4": "IR_IN", "5": "IR_OUT", "6": "RF_RX", "7": "RF_TX",             # IO4 IO5 IO6 IO7
-    "8": "SMOKE_LED", "9": "SIREN_ON", "10": "PMS_TX", "11": "PMS_RX",   # IO15 IO16 IO17 (nhận TX cảm biến) IO18
-    "12": "SDA", "15": "SCL",                                            # IO8 IO9
-    "16": "I2S0_BCK", "17": "I2S0_LRCK", "18": "I2S0_DIN",               # IO10 IO11 IO12: media -> PCM5102A
-    "19": "I2S1_BCLK", "20": "I2S1_WS",                                  # IO13 IO14: micro + loa trong
-    "26": "SMOKE_ADC", "27": "AMP_RESET", "28": "EXP_RX", "29": "EXP_TX",  # IO1 IO2 IO42 IO41
-    "30": "SPK_DIN", "31": "SPK_SD", "39": "AMP_FAULT", "40": "MIC_SD",  # IO40 IO39 IO47 IO21
+# ESP32-S3-WROOM-1-N16R8 hàn trên bo: số chân module (ký hiệu parts:ESP32-S3-WROOM-1). GPIO giữ như bản DevKit (README).
+esp = {str(n): None for n in range(1, 42)}
+esp.update({
+    "1": "GND", "40": "GND", "41": "GND", "2": "+3V3", "3": "EN", "27": "BOOT",    # 27 = IO0
+    "13": "USB_DNEG", "14": "USB_DPOS",                                     # IO19 IO20: USB sẵn trong S3
+    "4": "IR_IN", "5": "IR_OUT", "6": "RF_RX", "7": "RF_TX",                # IO4 IO5 IO6 IO7
+    "8": "SMOKE_LED", "9": "SIREN_ON", "10": "PMS_TX", "11": "PMS_RX",      # IO15 IO16 IO17 (nhận TX cảm biến) IO18
+    "12": "SDA", "17": "SCL",                                               # IO8 IO9
+    "18": "I2S0_BCK", "19": "I2S0_LRCK", "20": "I2S0_DIN",                  # IO10 IO11 IO12: media -> PCM5102A
+    "21": "I2S1_BCLK", "22": "I2S1_WS",                                     # IO13 IO14: micro + loa trong
+    "39": "SMOKE_ADC", "38": "AMP_RESET", "35": "EXP_RX", "34": "EXP_TX",   # IO1 IO2 IO42 IO41
+    "33": "SPK_DIN", "32": "SPK_SD", "24": "AMP_FAULT", "23": "MIC_SD",     # IO40 IO39 IO47 IO21
+    "31": "EXP_IO38", "25": "EXP_IO48", "15": "EXP_IO3",                    # ra header dự phòng J17 (IO3: ADC1, chân strapping)
 })
 
 PARTS = [
@@ -103,25 +107,67 @@ PARTS = [
     P("#FLG07", "PWR_FLAG", 230, 35, "PWR_FLAG", "", {"1": "AMP_VDD"}, variant=F),
     P("#FLG08", "PWR_FLAG", 245, 35, "PWR_FLAG", "", {"1": "GVDD_CD"}, variant=F),
     P("#FLG09", "PWR_FLAG", 260, 35, "PWR_FLAG", "", {"1": "OPA_V"}, variant=F),   # nguồn op-amp lọc RC từ +12V
-    # ESP32-S3-DevKitC-1 N16R8 cắm rắc; 3V3 của DevKit nuôi cảm biến, micro, op-amp, RF, DAC
-    P("U1", "ESP32-S3-DevKitC-1", 80, 140, "ESP32-S3-DevKitC-1 N16R8", "DEVKIT", devkit),
-    # Cảm biến không khí: bảng cắm (thứ tự chân mặc định VCC GND SCL SDA, đối chiếu bảng thật)
+    # ESP32-S3-WROOM-1-N16R8 hàn trên bo; nút RESET (EN) và BOOT (IO0); EN trễ RC 10k/1uF theo Espressif
+    P("U1", "ESP32-S3-WROOM-1", 340, 160, "ESP32-S3-WROOM-1-N16R8", "ESP", esp),
+    C("C63", 430, 130, "10uF 10V", "+3V3", "GND"),
+    C("C64", 445, 130, "100nF", "+3V3", "GND"),
+    R("R37", 400, 125, "10k", "+3V3", "EN"),
+    C("C65", 415, 130, "1uF", "EN", "GND"),
+    P("SW1", "SW_Push", 400, 150, "RESET", "BTN", {"1": "EN", "2": "GND"}),
+    P("SW2", "SW_Push", 400, 175, "BOOT", "BTN", {"1": "BOOT", "2": "GND"}),
+    # USB-C: nạp và xem log qua USB sẵn trong S3; CC 5,1k để sạc C-C cấp 5 V; USBLC6 chống tĩnh điện
+    P("J16", "USB_C_Receptacle_USB2.0_16P", 320, 75, "USB-C", "USBC",
+      {"A1": "GND", "A12": "GND", "B1": "GND", "B12": "GND", "SH": "GND",
+       "A4": "VBUS", "A9": "VBUS", "B4": "VBUS", "B9": "VBUS", "A5": "CC1", "B5": "CC2",
+       "A6": "USB_DPOS", "B6": "USB_DPOS", "A7": "USB_DNEG", "B7": "USB_DNEG", "A8": None, "B8": None}),
+    R("R38", 355, 65, "5.1k", "CC1", "GND"),
+    R("R39", 370, 65, "5.1k", "CC2", "GND"),
+    P("U11", "USBLC6-2SC6", 395, 75, "USBLC6-2SC6", "SOT236",
+      {"1": "USB_DPOS", "6": "USB_DPOS", "3": "USB_DNEG", "4": "USB_DNEG", "2": "GND", "5": "VBUS"}),
+    # 3V3: buck TLV62569 (FB 0,6 V: 100k/22k -> 3,33 V). Vào qua hai diode: từ 5 V của bo hoặc từ USB, nên cắm USB
+    # chỉ nuôi phần 3,3 V, không đẩy ngược vào mạch 5 V (LM2596, HLK).
+    P("D7", "SS14", 425, 60, "SS14", "SMA", {"1": "V3IN", "2": "VBUS"}),
+    P("D8", "SS14", 440, 60, "SS14", "SMA", {"1": "V3IN", "2": "+5V"}),
+    C("C66", 455, 60, "10uF 10V", "V3IN", "GND"),
+    P("U12", "TLV62569DBV", 480, 75, "TLV62569DBV", "SOT235",
+      {"1": "V3IN", "2": "GND", "3": "SW_3V3", "4": "V3IN", "5": "FB_3V3"}),
+    P("L1", "L", 510, 60, "2.2uH 2.6A 4x4", "IND", {"1": "SW_3V3", "2": "+3V3"}),
+    R("R40", 525, 60, "100k", "+3V3", "FB_3V3"),
+    R("R41", 540, 60, "22k", "FB_3V3", "GND"),
+    C("C67", 555, 60, "22uF 10V", "+3V3", "GND", "C1206"),
+    C("C68", 570, 60, "22uF 10V", "+3V3", "GND", "C1206"),
+    P("#FLG10", "PWR_FLAG", 275, 35, "PWR_FLAG", "", {"1": "+3V3"}),
+    P("#FLG11", "PWR_FLAG", 290, 35, "PWR_FLAG", "", {"1": "V3IN"}),
+    P("#FLG12", "PWR_FLAG", 305, 35, "PWR_FLAG", "", {"1": "VBUS"}),
+    # BH1750 (ánh sáng) hàn trên bo; SCD41 (CO2, nhiệt, ẩm) và SGP41 là bảng cắm đứng (chủ nhà chọn SCD41 cắm rời)
+    P("U14", "BH1750FVI", 480, 205, "BH1750FVI", "WSOF6",
+      {"1": "+3V3", "2": "GND", "3": "GND", "4": "SDA", "5": "BH_DVI", "6": "SCL"}),     # ADDR thấp: 0x23
+    R("R42", 510, 200, "1k", "+3V3", "BH_DVI"),                 # DVI trễ RC: thấp lúc cấp nguồn rồi lên (đặt lại chip)
+    C("C71", 525, 200, "1uF", "BH_DVI", "GND"),
+    C("C72", 540, 200, "100nF", "+3V3", "GND"),
     R("R1", 150, 100, "4.7k", "+3V3", "SDA"),
     R("R2", 165, 100, "4.7k", "+3V3", "SCL"),
     C("C4", 180, 100, "100nF", "+3V3", "GND"),
     C("C5", 195, 100, "10uF 10V", "+3V3", "GND"),
-    P("J2", "Conn_01x04", 155, 140, "SCD40 board (upright)", "SOCK4", {"1": "+3V3", "2": "GND", "3": "SCL", "4": "SDA"}),
+    P("J2", "Conn_01x04", 155, 140, "SCD41 board (upright)", "SOCK4", {"1": "+3V3", "2": "GND", "3": "SCL", "4": "SDA"}),
     P("J3", "Conn_01x04", 180, 140, "SGP41 board (upright)", "SOCK4", {"1": "+3V3", "2": "GND", "3": "SCL", "4": "SDA"}),
-    P("J4", "Conn_01x05", 205, 140, "BH1750 GY-30 (flat)", "SOCK5", {"1": "+3V3", "2": "GND", "3": "SCL", "4": "SDA", "5": "GND"}),
     P("J5", "Conn_02x05_Odd_Even", 240, 140, "PMS7003", "PMS",
       {"1": "+5V", "2": "+5V", "3": "GND", "4": "GND", "5": None, "6": None, "7": "PMS_RX", "8": None, "9": "PMS_TX", "10": None}),
     P("J6", "Conn_01x06", 280, 140, "Expansion (LD2410C)", "HDR6",
       {"1": "+5V", "2": "GND", "3": "EXP_TX", "4": "EXP_RX", "5": "SDA", "6": "SCL"}),
-    # Giọng nói (mọi bộ): micro INMP441 và MAX98357A chung I2S1
+    # Header dự phòng cho cảm biến rời sau này (HCHO, khí...): nguồn, I2C chung, 3 GPIO tự do (IO3 đọc analog được)
+    P("J17", "Conn_01x08", 560, 150, "Spare sensors 5V 3V3 GND SDA SCL IO38 IO48 IO3", "HDR8",
+      {"1": "+5V", "2": "+3V3", "3": "GND", "4": "SDA", "5": "SCL", "6": "EXP_IO38", "7": "EXP_IO48", "8": "EXP_IO3"}),
+    # Giọng nói (mọi bộ): micro INMP441 (bảng cắm) và MAX98357A hàn trên bo, chung I2S1. SD_MODE do GPIO kéo lên 3,3 V
+    # (> 1,4 V: kênh trái), R3 giữ tắt lúc khởi động; GAIN_SLOT để trống: 9 dB.
     P("J7", "Conn_01x06", 155, 200, "Mic INMP441 (upright)", "SOCK6",
       {"1": "I2S1_BCLK", "2": "I2S1_WS", "3": "GND", "4": "MIC_SD", "5": "+3V3", "6": "GND"}),
-    P("J8", "Conn_01x07", 185, 200, "Speaker amp MAX98357A (upright)", "SOCK7",
-      {"1": "I2S1_WS", "2": "I2S1_BCLK", "3": "SPK_DIN", "4": None, "5": "SPK_SD", "6": "GND", "7": "+5V"}),
+    P("U15", "MAX98357A", 140, 372, "MAX98357A", "TQFN16",
+      {"1": "SPK_DIN", "2": None, "3": "GND", "4": "SPK_SD", "5": None, "6": None, "7": "+5V", "8": "+5V", "9": "SPK_HI",
+       "10": "SPK_LO", "11": "GND", "12": None, "13": None, "14": "I2S1_WS", "15": "GND", "16": "I2S1_BCLK", "17": "GND"}),
+    C("C73", 100, 372, "10uF 10V", "+5V", "GND"),
+    C("C74", 115, 372, "100nF", "+5V", "GND"),
+    P("J8", "Conn_01x02", 185, 372, "Speaker 4-8ohm 3W", "JST2", {"1": "SPK_HI", "2": "SPK_LO"}),
     R("R3", 205, 195, "10k", "SPK_SD", "GND"),                          # tắt loa lúc ESP khởi động
     C("C3", 220, 195, "22uF 10V", "+5V", "GND", "C1206"),               # bù dòng xung của loa
     # Hồng ngoại
@@ -256,24 +302,24 @@ PARTS = [
     C("C51", 660, 465, "2.2nF C0G", "AUD_L", "GND", variant=F),
     C("C52", 660, 495, "2.2nF C0G", "AUD_R", "GND", variant=F),
     P("U10", "LP5907MFX-3.3", 560, 545, "LP5907MFX-3.3 low noise", "SOT235",
-      {"1": "+5V", "2": "GND", "3": "+3V3", "4": None, "5": "DAC_3V3"}, variant=F),   # EN > 1,2 V: lấy 3V3 của DevKit
+      {"1": "+5V", "2": "GND", "3": "+3V3", "4": None, "5": "DAC_3V3"}, variant=F),   # EN > 1,2 V: lấy +3V3
     C("C61", 585, 545, "1uF", "+5V", "GND", variant=F),
     C("C62", 600, 545, "1uF", "DAC_3V3", "GND", variant=F),
 
-    # --- Bản đầy đủ: tạo tín hiệu vi sai cho TPA3251 (ngõ vào vi sai chống ù tốt hơn): mỗi kênh một OPA1678,
+    # --- Bản đầy đủ: tạo tín hiệu vi sai cho TPA3251 (ngõ vào vi sai chống ù tốt hơn): mỗi kênh một op-amp kép (OPA1656: cùng chân OPA1678, OPA1678 hết hàng JLC 2026-11-19),
     # nửa A đệm (+), nửa B đảo dấu (-), nguồn đơn 12 V, phân cực giữa nguồn VREF = 6 V
     C("C53", 690, 400, "10uF 25V bipolar audio", "AUD_L", "OPA_L_IN", "CP5", variant=F),
     R("R28", 705, 400, "100k", "OPA_L_IN", "VREF", variant=F),
-    P("U8", "OPA1678", 700, 440, "OPA1678", "SOIC8", {"3": "OPA_L_IN", "2": "AMP_L_HI", "1": "AMP_L_HI"}, unit=1, variant=F),
-    P("U8", "OPA1678", 745, 440, "OPA1678", "SOIC8", {"5": "VREF", "6": "OPA_L_FB", "7": "AMP_L_LO"}, unit=2, variant=F),
-    P("U8", "OPA1678", 790, 440, "OPA1678", "SOIC8", {"8": "OPA_V", "4": "GND"}, unit=3, variant=F),
+    P("U8", "OPA1678", 700, 440, "OPA1656", "SOIC8", {"3": "OPA_L_IN", "2": "AMP_L_HI", "1": "AMP_L_HI"}, unit=1, variant=F),
+    P("U8", "OPA1678", 745, 440, "OPA1656", "SOIC8", {"5": "VREF", "6": "OPA_L_FB", "7": "AMP_L_LO"}, unit=2, variant=F),
+    P("U8", "OPA1678", 790, 440, "OPA1656", "SOIC8", {"8": "OPA_V", "4": "GND"}, unit=3, variant=F),
     R("R30", 725, 470, "10k 0.1%", "AMP_L_HI", "OPA_L_FB", variant=F),
     R("R31", 740, 470, "10k 0.1%", "OPA_L_FB", "AMP_L_LO", variant=F),
     C("C54", 690, 500, "10uF 25V bipolar audio", "AUD_R", "OPA_R_IN", "CP5", variant=F),
     R("R29", 705, 500, "100k", "OPA_R_IN", "VREF", variant=F),
-    P("U9", "OPA1678", 700, 535, "OPA1678", "SOIC8", {"3": "OPA_R_IN", "2": "AMP_R_HI", "1": "AMP_R_HI"}, unit=1, variant=F),
-    P("U9", "OPA1678", 745, 535, "OPA1678", "SOIC8", {"5": "VREF", "6": "OPA_R_FB", "7": "AMP_R_LO"}, unit=2, variant=F),
-    P("U9", "OPA1678", 790, 535, "OPA1678", "SOIC8", {"8": "OPA_V", "4": "GND"}, unit=3, variant=F),
+    P("U9", "OPA1678", 700, 535, "OPA1656", "SOIC8", {"3": "OPA_R_IN", "2": "AMP_R_HI", "1": "AMP_R_HI"}, unit=1, variant=F),
+    P("U9", "OPA1678", 745, 535, "OPA1656", "SOIC8", {"5": "VREF", "6": "OPA_R_FB", "7": "AMP_R_LO"}, unit=2, variant=F),
+    P("U9", "OPA1678", 790, 535, "OPA1656", "SOIC8", {"8": "OPA_V", "4": "GND"}, unit=3, variant=F),
     R("R32", 725, 565, "10k 0.1%", "AMP_R_HI", "OPA_R_FB", variant=F),
     R("R33", 740, 565, "10k 0.1%", "OPA_R_FB", "AMP_R_LO", variant=F),
     R("R34", 770, 400, "10k", "OPA_V", "VREF", variant=F),

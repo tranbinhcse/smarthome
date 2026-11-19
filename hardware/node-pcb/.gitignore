@@ -3,3 +3,5 @@ tmp/
 fp-info-cache
 *.kicad_prl
 ~*.lck
+# bản giải nén của Gerber: đã có trong <bo>-gerber.zip
+fab/*/gerber/

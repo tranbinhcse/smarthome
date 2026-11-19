@@ -36,6 +36,7 @@
 		)
 	)
 	(attr through_hole)
+	(zone_connect 2)
 	(duplicate_pad_numbers_are_jumpers no)
 	(fp_line
 		(start -1.18 -0.81)

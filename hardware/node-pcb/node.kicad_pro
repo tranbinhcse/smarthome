@@ -805,6 +805,26 @@
       {
         "netclass": "Mid",
         "pattern": "/IR_VCC"
+      },
+      {
+        "netclass": "Mid",
+        "pattern": "/V3IN"
+      },
+      {
+        "netclass": "Mid",
+        "pattern": "/SW_3V3"
+      },
+      {
+        "netclass": "Mid",
+        "pattern": "/VBUS"
+      },
+      {
+        "netclass": "Mid",
+        "pattern": "/SPK_HI"
+      },
+      {
+        "netclass": "Mid",
+        "pattern": "/SPK_LO"
       }
     ]
   },
@@ -968,7 +988,7 @@
       {
         "filename": "node.kicad_sch",
         "name": "",
-        "uuid": "a71a5cb0-47b2-417c-8b43-115bd8b58440"
+        "uuid": "0970b173-1c50-42d6-b8a5-4058f72278c2"
       }
     ],
     "used_designators": "",
@@ -976,7 +996,7 @@
   },
   "sheets": [
     [
-      "a71a5cb0-47b2-417c-8b43-115bd8b58440",
+      "0970b173-1c50-42d6-b8a5-4058f72278c2",
       ""
     ]
   ],

@@ -1,7 +1,6 @@
 """Xếp linh kiện theo scripts/layout_<bo>.py. Chạy: cad run scripts/place.py [full|sensor]
 
-Mỗi linh kiện đặt ở vị trí tuyệt đối (chạy lại không đổi gì). Khung module cắm (bảng nằm cao 8,5 mm, bảng đứng,
-thân DevKit, tản nhiệt ampli) vẽ lên Dwgs.User để soát va chạm và làm vỏ; kích thước khung là ước lượng, đối chiếu
+Mỗi linh kiện đặt ở vị trí tuyệt đối (chạy lại không đổi gì). Khung module cắm (bảng cắm đứng, tản nhiệt ampli) vẽ lên Dwgs.User để soát va chạm và làm vỏ; kích thước khung là ước lượng, đối chiếu
 bảng thật. Cuối script soát: khung chồng khung, khung đè linh kiện xuyên lỗ, khung ra ngoài bo.
 """
 import math
@@ -19,7 +18,6 @@ from boards import inside, layout, pick  # noqa: E402
 B = pick()
 L = layout(B)
 POS = L.POS
-DEVKIT = (-1.27, -8.0, 24.13, 54.87)   # thân DevKit so với chân 1, cao 8,5 mm
 TALL = ("J", "D1", "D2", "U2", "RV1", "H", "C12", "C13", "C14", "C16", "C17", "C18", "L")
 
 
@@ -36,7 +34,7 @@ def box(ref, x0, y0, x1, y1):
 
 
 def envelopes(span):
-    out = {"U1": ("DevKit", box("U1", *DEVKIT), True)}
+    out = {}
     for ref, (name, length, d0, d1, lying) in L.ENVELOPE.items():
         mid = span[ref] / 2
         out[ref] = (name, box(ref, d0, mid - length / 2, d1, mid + length / 2), lying)

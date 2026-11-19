@@ -1,8 +1,9 @@
-"""Đối chiếu bo với sơ đồ (mỗi chân đúng mạng) và kiểm đường: góc 45°, bề rộng theo nhóm mạng.
+"""Đối chiếu bo với sơ đồ (mỗi chân đúng mạng) và kiểm đường: góc 45°, bề rộng theo nhóm mạng; rãnh khoan đủ rộng.
 Chạy: cad run scripts/check_board.py [full|sensor] [đường_dẫn_bo_khác]"""
 import json
 import math
 import os
+import re
 import sys
 from cad import kicad_pcb, kicad_sch
 
@@ -39,4 +40,12 @@ for t in brd.tracks:
     need = min(width[cls.get(t.net, "Default")], NARROW_OK.get(t.net, 99))
     if t.net != "GND" and t.width + 1e-6 < need and cls.get(t.net) != "HiPower":
         narrow += 1; print("HẸP", t.net, t.width, "<", need)
-print(f"đoạn lệch 45°: {off45}, đường hẹp hơn nhóm: {narrow}")
+
+# rãnh khoan (lỗ oval): JLCDFM báo đỏ dưới 0,61 mm; USB-C HRO của JLC dùng 0,6. Jack SJ1-3523N thư viện KiCad 0,4 -> nới 0,65
+MIN_SLOT = 0.6
+text = open(sys.argv[2] if len(sys.argv) > 2 else B["pcb"], encoding="utf-8").read()
+slots = [(float(a), float(b)) for a, b in re.findall(r"\(drill oval ([\d.]+) ([\d.]+)\)", text)]
+thin = [s for s in slots if min(s) + 1e-6 < MIN_SLOT]
+for s in thin:
+    print("RÃNH HẸP", s)
+print(f"đoạn lệch 45°: {off45}, đường hẹp hơn nhóm: {narrow}, rãnh khoan {len(slots)}, hẹp hơn {MIN_SLOT} mm: {len(thin)}")

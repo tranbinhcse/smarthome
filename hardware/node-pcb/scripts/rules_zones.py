@@ -1,4 +1,4 @@
-"""Luật đi dây (JLCPCB 2 lớp, 1 oz) và vùng đồng: GND đổ hai mặt, cấm đồng dưới ăng-ten DevKit.
+"""Luật đi dây (JLCPCB 2 lớp, 1 oz) và vùng đồng: GND đổ hai mặt, cấm đồng dưới ăng-ten module ESP32.
 
 Chạy: cad run scripts/rules_zones.py [full|sensor]. Chạy lại không đổi gì.
 Bề rộng theo IPC-2221 lớp ngoài, tăng nhiệt 10 °C: 2 A cần 0,78 mm -> nhóm Power 0,8 mm (+5V vào, còi);
@@ -31,9 +31,10 @@ CLASSES = {
                   nets=["+5V", "+12V", "/SW12", "/SW5", "/VSIREN", "/SIREN_K", "/VEXT"]
                   + (["/VIN_RAW", "/VIN_F"] if B["key"] == "sensor" else [])),
     "Mid": dict(track_width=0.4, clearance=0.2, via_diameter=0.6, via_drill=0.3,
-                nets=["+3V3", "/IR_MID", "/IR_R", "/IR_C", "/IRX_A", "/SMK_LED_A", "/SMK_LED_K", "/IR_VCC"]),
+                nets=["+3V3", "/IR_MID", "/IR_R", "/IR_C", "/IRX_A", "/SMK_LED_A", "/SMK_LED_K", "/IR_VCC",
+                      "/V3IN", "/SW_3V3", "/VBUS", "/SPK_HI", "/SPK_LO"]),
 }
-ANT_KEEPOUT = layout(B).ANT_KEEPOUT            # dưới ăng-ten WROOM-1 của DevKit
+ANT_KEEPOUT = layout(B).ANT_KEEPOUT            # dưới ăng-ten ESP32-S3-WROOM-1
 
 
 def project_rules():

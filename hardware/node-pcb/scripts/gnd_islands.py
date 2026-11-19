@@ -46,24 +46,35 @@ points = {}                                  # nút điểm: via, pad -> (toạ 
 for v in b.vias:
     if v.net == "GND":
         points[("via", v.at)] = (v.at, "FB", v.diameter / 2 + 0.15)
+same = {}                                    # pad cùng số chồng lên nhau là một (pad giữa có via); pad cùng số ở chỗ khác
+                                             # (hai chân nút bấm) KiCad không coi là nối: không gộp
 for part in b.parts:
-    for pad in part.pads:
+    for i, pad in enumerate(part.pads):
         if pad.net == "GND":
             poly = getattr(pad, "polygon", None) or [pad.at]
             r = max(math.dist(pad.at, q) for q in poly) + 0.15 if len(poly) > 1 else 0.6
-            points[("pad", f"{pad.part}.{pad.number}")] = (pad.at, "FB" if pad.drill else ("F" if pad.side == "top" else "B"), r)
+            key = ("pad", f"{pad.part}.{pad.number}", i)
+            points[key] = (pad.at, "FB" if pad.drill else ("F" if pad.side == "top" else "B"), r)
+            same.setdefault(key[1], []).append(key)
 for key, (at, layers, r) in points.items():
     find(key)
     ring = [at] + [(at[0] + r * math.cos(a * math.pi / 8), at[1] + r * math.sin(a * math.pi / 8)) for a in range(16)]
     for pt in ring:
         for k in polys_at(pt, layers):
             union(key, k)
+for keys in same.values():
+    for i, a in enumerate(keys):
+        for c in keys[i + 1:]:
+            if math.dist(points[a][0], points[c][0]) < 0.5:
+                union(a, c)
 for t in b.tracks:
     if t.net != "GND":
         continue
     lay = "F" if "F" in str(t.layer) else "B"
     key = ("trk", id(t))
     find(key)
+    for x, y in (t.points[0], t.points[-1]):             # đoạn dây nối tiếp nhau qua đầu mút chung
+        union(key, ("end", lay, round(x, 2), round(y, 2)))
     for (x0, y0), (x1, y1) in zip(t.points, t.points[1:]):
         n = max(1, int(math.dist((x0, y0), (x1, y1)) / 0.3))
         for i in range(n + 1):
@@ -81,11 +92,11 @@ big = max(groups.values(), key=len)
 for g in groups.values():
     if g is big:
         continue
-    pads = [k[1] for k in g if k[0] == "pad"]
+    pads = sorted({k[1] for k in g if k[0] == "pad"})
     pts = [polys[k] for k in g if k in polys]
     xs = [p[0] for poly in pts for p in poly] + [points[k][0][0] for k in g if k in points]
     ys = [p[1] for poly in pts for p in poly] + [points[k][0][1] for k in g if k in points]
-    if not pads and not any(k[0] == "via" for k in g):
+    if not pads and not any(k[0] in ("via", "trk") for k in g):
         continue                             # mảnh đồng trống không chạm gì: KiCad tự bỏ, không phải lỗi nối
     print(f"NHÓM TÁCH: x {min(xs):.1f}..{max(xs):.1f} y {min(ys):.1f}..{max(ys):.1f} pads {pads[:10]} "
           f"vias {sum(1 for k in g if k[0] == 'via')}")
