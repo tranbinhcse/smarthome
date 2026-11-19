@@ -109,3 +109,14 @@ CREATE TABLE IF NOT EXISTS commands (
   ok         boolean,
   err        text
 );
+
+-- Mã hồng ngoại học được từ remote gốc (TV, quạt, loa…), dùng chung cho mọi thành viên của nhà.
+CREATE TABLE IF NOT EXISTS ir_codes (
+  id         bigserial PRIMARY KEY,
+  home_id    bigint NOT NULL REFERENCES homes ON DELETE CASCADE,
+  device_id  text NOT NULL,                    -- bo phát mã
+  name       text NOT NULL,                    -- vd. "TV phòng khách: nguồn"
+  pronto     text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ir_codes_device ON ir_codes (home_id, device_id);

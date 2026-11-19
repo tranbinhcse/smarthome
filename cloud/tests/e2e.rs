@@ -147,12 +147,12 @@ impl T {
         v["id"].as_i64().unwrap()
     }
 
-    /// Đăng ký bo mới qua API quản trị: (id, secret, claim_code).
+    /// Đăng ký bo mới qua API quản trị: (id, secret, setup_code in trên nhãn).
     async fn device(&self, model: &str) -> (String, String, String) {
         let (s, v) = self.call("POST", "/v1/admin/devices", Some(ADMIN), json!({"model": model})).await;
         assert_eq!(s, StatusCode::CREATED, "{v}");
         let f = |k: &str| v[k].as_str().unwrap().to_string();
-        (f("id"), f("secret"), f("claim_code"))
+        (f("id"), f("secret"), f("setup_code"))
     }
 
     async fn claim(&self, token: &str, home: i64, id: &str, code: &str) -> (StatusCode, Value) {
@@ -339,6 +339,14 @@ async fn released_device_history_stays_with_old_home() {
     until(async || !t.call("GET", &ha, Some(&a), Value::Null).await.1["points"].as_array().unwrap().is_empty()).await;
 
     // Chủ cũ gỡ bo, nhận mã nhận mới; mã cũ hết hiệu lực.
+    let ir = format!("/v1/homes/{home_a}/devices/{dev}/ir-codes");
+    let pronto = "0000 006D 0022 0002 0157 00AC 0015 0016 0015 0041";
+    let (s, v) = t.call("POST", &ir, Some(&a), json!({"name": "TV: nguồn", "pronto": pronto.to_lowercase()})).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (_, v) = t.call("GET", &ir, Some(&a), Value::Null).await;
+    assert_eq!((v["codes"][0]["name"].as_str(), v["codes"][0]["pronto"].as_str()), (Some("TV: nguồn"), Some(pronto)));
+    assert_eq!(t.call("POST", &ir, Some(&a), json!({"name": "x", "pronto": "khong phai pronto"})).await.0, StatusCode::BAD_REQUEST);
+
     let (s, v) = t.call("DELETE", &format!("/v1/homes/{home_a}/devices/{dev}"), Some(&a), Value::Null).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let old_key = format!("/v1/homes/{home_a}/devices/{dev}/local-key");
@@ -346,6 +354,8 @@ async fn released_device_history_stays_with_old_home() {
     let new_code = v["claim_code"].as_str().unwrap().to_string();
     assert_eq!(t.claim(&b, home_b, &dev, &code).await.0, StatusCode::FORBIDDEN);
     assert_eq!(t.claim(&b, home_b, &dev, &new_code).await.0, StatusCode::CREATED);
+    let ir_b = format!("/v1/homes/{home_b}/devices/{dev}/ir-codes");
+    assert_eq!(t.call("GET", &ir_b, Some(&b), Value::Null).await.1["codes"], json!([]), "mã hồng ngoại của nhà cũ không theo bo sang nhà mới");
 
     // Chủ mới không thấy lịch sử của chủ cũ.
     let (_, v) = t.call("GET", &format!("/v1/homes/{home_b}/history?device={dev}&key=pm25"), Some(&b), Value::Null).await;
@@ -377,7 +387,7 @@ async fn isolation_sweep_over_every_home_route() {
     for r in HOME_ROUTES {
         assert!(r.path.starts_with("/v1/homes/{home}"), "{}", r.path);
         assert!(!r.roles.is_empty(), "route {} không khai báo vai trò", r.path);
-        let path = r.path.replace("{home}", &home.to_string()).replace("{device}", &dev).replace("{user}", "1").replace("{cmd}", "1");
+        let path = r.path.replace("{home}", &home.to_string()).replace("{device}", &dev).replace("{user}", "1").replace("{cmd}", "1").replace("{code}", "1");
 
         let (s, _) = t.call(r.method, &path, None, json!({})).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "{} {path} không đăng nhập", r.method);

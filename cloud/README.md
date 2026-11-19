@@ -24,7 +24,7 @@ Thiếu `INIX_TLS_CERT`/`INIX_TLS_KEY` thì cổng MQTT chạy không TLS (chỉ
 
 Dựng trên macOS cần OpenSSL của Homebrew cho thư viện passkey: `export OPENSSL_DIR=$(brew --prefix openssl@3)`.
 
-Đăng ký bo mới (nhân viên iNIX; `secret` và `claim_code` chỉ trả một lần, `secret` nạp vào bo, `device_id` + `claim_code` in lên nhãn):
+Đăng ký bo mới (nhân viên iNIX; `secret` và `setup_code` chỉ trả một lần, `secret` nạp vào bo, `device_id` + `setup_code` in lên nhãn):
 
 ```bash
 curl -X POST http://127.0.0.1:8080/v1/admin/devices -H "authorization: Bearer $INIX_ADMIN_TOKEN" \
@@ -51,10 +51,10 @@ SIM_MQTT=127.0.0.1:8883 SIM_ID=ix… SIM_SECRET=… cargo run --bin simdev
 | `GET /v1/me/passkeys`; `POST /v1/me/passkeys/start` → `{ticket, options}`; `POST /v1/me/passkeys/finish` `{ticket, credential, name}`; `DELETE /v1/me/passkeys/{id}` | đã đăng nhập |
 | `GET /v1/homes`, `POST /v1/homes` (người tạo là chủ nhà) | đã đăng nhập |
 | `GET /v1/homes/{home}`, `/state`, `/events` (SSE; tự đóng khi mất quyền, kiểm lại mỗi 15 giây) | mọi thành viên |
-| `GET /v1/homes/{home}/devices/{device}/local-key` → `{ver, key, ble_name}` (khoá Bluetooth, PROTOCOL.md mục 5) | mọi thành viên |
+| `GET /v1/homes/{home}/devices/{device}/local-key` → `{ver, key, ble_name}` (khoá Bluetooth, PROTOCOL.md mục 5); `GET …/devices/{device}/ir-codes` → `{codes: [{id, name, pronto}]}` | mọi thành viên |
 | `GET /v1/homes/{home}/history?device=&key=&hours=` | owner, admin, member |
 | `POST /v1/homes/{home}/members` `{email hoặc phone, role, days}`, `DELETE …/members/{user}` | owner, admin |
-| `POST /v1/homes/{home}/rooms`, `POST …/devices/claim` `{device_id, claim_code}`, `PATCH …/devices/{device}` | owner, admin, installer |
+| `POST /v1/homes/{home}/rooms`, `POST …/devices/claim` `{device_id, claim_code}` (lần đầu là mã cài đặt trên nhãn), `PATCH …/devices/{device}`, `POST/DELETE …/devices/{device}/ir-codes[/{code}]` `{name, pronto}` | owner, admin, installer |
 | `DELETE /v1/homes/{home}/devices/{device}` (trả mã nhận mới, xoá khoá Bluetooth) | owner, admin |
 | `POST /v1/homes/{home}/devices/{device}/commands` `{do, args}` → 202 `{id}`; 409 khi bo mất kết nối (app chuyển sang Bluetooth); `GET …/commands/{cmd}` | mọi thành viên |
 | `POST /v1/admin/devices` `{model}`, `POST /v1/admin/devices/{device}/block` `{blocked}` | token quản trị |
@@ -74,7 +74,7 @@ Cần `initdb` và `pg_ctl` (Homebrew: `brew install postgresql`); mỗi test d�
 - bo này không gửi được tin thay bo khác; bo bị khoá không nối được;
 - OTP: đăng nhập bằng số điện thoại, chặn gửi lại sớm, khoá mã sau 5 lần sai; Google/Apple: từ chối token sai `aud`, sai `iss`, hết hạn, ký bằng khoá lạ; Zalo qua máy chủ Zalo giả; không tự gộp tài khoản theo email;
 - gắn/gỡ cách đăng nhập, không gỡ được cách cuối cùng; passkey đăng ký rồi đăng nhập bằng passkey phần mềm, không dùng lại được lượt cũ, người khác không hoàn tất được lượt của mình;
-- bo đổi chủ thì lịch sử cũ ở lại nhà cũ, mã nhận cũ hết hiệu lực;
+- bo đổi chủ thì lịch sử và mã hồng ngoại cũ ở lại nhà cũ, mã nhận cũ hết hiệu lực;
 - quét mọi route trong `HOME_ROUTES`: chưa đăng nhập 401, người ngoài 404, vai trò thiếu 403.
 
 ## Chưa làm

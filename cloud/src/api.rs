@@ -40,6 +40,9 @@ pub const HOME_ROUTES: &[Route] = &[
     Route { method: "PATCH", path: "/v1/homes/{home}/devices/{device}", roles: MANAGE },
     Route { method: "DELETE", path: "/v1/homes/{home}/devices/{device}", roles: PEOPLE },
     Route { method: "GET", path: "/v1/homes/{home}/devices/{device}/local-key", roles: ALL },
+    Route { method: "GET", path: "/v1/homes/{home}/devices/{device}/ir-codes", roles: ALL },
+    Route { method: "POST", path: "/v1/homes/{home}/devices/{device}/ir-codes", roles: MANAGE },
+    Route { method: "DELETE", path: "/v1/homes/{home}/devices/{device}/ir-codes/{code}", roles: MANAGE },
     Route { method: "POST", path: "/v1/homes/{home}/devices/{device}/commands", roles: ALL },
     Route { method: "GET", path: "/v1/homes/{home}/commands/{cmd}", roles: ALL },
 ];
@@ -57,6 +60,9 @@ fn home_handler(r: &Route) -> MethodRouter<App> {
         ("PATCH", "/v1/homes/{home}/devices/{device}") => patch(device_edit),
         ("DELETE", "/v1/homes/{home}/devices/{device}") => delete(device_release),
         ("GET", "/v1/homes/{home}/devices/{device}/local-key") => get(device_local_key),
+        ("GET", "/v1/homes/{home}/devices/{device}/ir-codes") => get(ir_list),
+        ("POST", "/v1/homes/{home}/devices/{device}/ir-codes") => post(ir_add),
+        ("DELETE", "/v1/homes/{home}/devices/{device}/ir-codes/{code}") => delete(ir_remove),
         ("POST", "/v1/homes/{home}/devices/{device}/commands") => post(command_send),
         ("GET", "/v1/homes/{home}/commands/{cmd}") => get(command_get),
         _ => unreachable!("route {} {} chưa có handler", r.method, r.path),
@@ -593,6 +599,7 @@ async fn device_release(State(app): State<App>, Extension(c): Extension<Ctx>, Pa
     .bind(sha256(code.as_bytes()))
     .execute(&app.db)
     .await?;
+    sqlx::query("DELETE FROM ir_codes WHERE home_id = $1 AND device_id = $2").bind(c.home).bind(device).execute(&app.db).await?;
     app.kick(device);
     ok(json!({"id": device, "claim_code": code}))
 }
@@ -651,7 +658,8 @@ fn admin_ok(app: &App, h: &HeaderMap) -> Result<(), E> {
     Ok(())
 }
 
-/// Đăng ký một bo mới. `secret` và `claim_code` chỉ trả về một lần.
+/// Đăng ký một bo mới. `secret` và `setup_code` chỉ trả về một lần. `setup_code` in trên nhãn: cố định, dùng làm
+/// Proof of Possession khi nạp Wi-Fi và làm mã nhận ở lần nhận đầu (PROTOCOL.md mục 2).
 async fn admin_device_add(State(app): State<App>, h: HeaderMap, Json(b): Json<Value>) -> R {
     admin_ok(&app, &h)?;
     let model = b["model"].as_str().unwrap_or_default();
@@ -668,7 +676,7 @@ async fn admin_device_add(State(app): State<App>, h: HeaderMap, Json(b): Json<Va
         .bind(sha256(code.as_bytes()))
         .execute(&app.db)
         .await?;
-    Ok((StatusCode::CREATED, Json(json!({"id": id, "model": model, "secret": secret, "claim_code": code}))).into_response())
+    Ok((StatusCode::CREATED, Json(json!({"id": id, "model": model, "secret": secret, "setup_code": code}))).into_response())
 }
 
 async fn admin_device_block(State(app): State<App>, h: HeaderMap, Path(p): Path<HashMap<String, String>>, Json(b): Json<Value>) -> R {
@@ -685,6 +693,70 @@ async fn admin_device_block(State(app): State<App>, h: HeaderMap, Path(p): Path<
     }
     if blocked {
         app.kick(device);
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+// ---------- mã hồng ngoại đã học ----------
+
+async fn ir_list(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p): Path<HashMap<String, String>>) -> R {
+    let device = &p["device"];
+    device_in_home(&app, c.home, device).await?;
+    let rows: Vec<(i64, String, String)> =
+        sqlx::query_as("SELECT id, name, pronto FROM ir_codes WHERE home_id = $1 AND device_id = $2 ORDER BY name, id")
+            .bind(c.home)
+            .bind(device)
+            .fetch_all(&app.db)
+            .await?;
+    let codes: Vec<Value> = rows.into_iter().map(|(id, name, pronto)| json!({"id": id, "name": name, "pronto": pronto})).collect();
+    ok(json!({"codes": codes}))
+}
+
+/// Pronto hex: các nhóm 4 chữ số hex cách nhau dấu cách, bắt đầu bằng 0000 (mã học được, như node cũ).
+fn pronto_ok(p: &str) -> bool {
+    let groups: Vec<&str> = p.split_whitespace().collect();
+    groups.len() >= 6
+        && groups.len() <= 1024
+        && groups[0] == "0000"
+        && groups.iter().all(|g| g.len() == 4 && g.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+async fn ir_add(
+    State(app): State<App>,
+    Extension(c): Extension<Ctx>,
+    Path(p): Path<HashMap<String, String>>,
+    Json(b): Json<Value>,
+) -> R {
+    let device = &p["device"];
+    device_in_home(&app, c.home, device).await?;
+    let name = b["name"].as_str().unwrap_or_default().trim();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err(bad("cần tên nút (tối đa 64 ký tự)"));
+    }
+    let pronto = b["pronto"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").to_uppercase();
+    if !pronto_ok(&pronto) {
+        return Err(bad("mã Pronto không hợp lệ"));
+    }
+    let id: i64 = sqlx::query_scalar("INSERT INTO ir_codes (home_id, device_id, name, pronto) VALUES ($1, $2, $3, $4) RETURNING id")
+        .bind(c.home)
+        .bind(device)
+        .bind(name)
+        .bind(&pronto)
+        .fetch_one(&app.db)
+        .await?;
+    Ok((StatusCode::CREATED, Json(json!({"id": id}))).into_response())
+}
+
+async fn ir_remove(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p): Path<HashMap<String, String>>) -> R {
+    let id: i64 = p["code"].parse().map_err(|_| bad("id mã sai"))?;
+    let gone = sqlx::query("DELETE FROM ir_codes WHERE id = $1 AND home_id = $2 AND device_id = $3")
+        .bind(id)
+        .bind(c.home)
+        .bind(&p["device"])
+        .execute(&app.db)
+        .await?;
+    if gone.rows_affected() == 0 {
+        return Err(E::new(StatusCode::NOT_FOUND, "không có mã này"));
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }

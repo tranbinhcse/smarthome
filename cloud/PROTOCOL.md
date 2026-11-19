@@ -17,7 +17,9 @@ mỗi bo ────┤                            (xử lý mọi tác vụ)  
 
 ## 2. Danh tính
 
-- `device_id`: `ix` + 12 ký tự base32 thường (vd. `ix7k2m9q4w1zte`), in trên nhãn cùng **mã nhận** (10 ký tự). Máy chủ chỉ lưu bản băm của mã nhận và của `secret`.
+- `device_id`: `ix` + 12 ký tự base32 thường (vd. `ix7k2m9q4w1zte`), in trên nhãn cùng **mã cài đặt** (`setup_code`, 10 ký tự). QR trên nhãn: `ix…:<mã cài đặt>`.
+- **Mã cài đặt** cố định suốt đời bo: là Proof of Possession khi nạp Wi-Fi (mục 5.2) và là **mã nhận** ở lần nhận bo đầu tiên. Bo giữ salt/verifier SRP của mã này từ xưởng.
+- **Mã nhận** chỉ để chuyển quyền sở hữu trên máy chủ: lần đầu bằng mã cài đặt; khi chủ cũ gỡ bo, máy chủ sinh mã nhận mới (chỉ hiện cho chủ cũ một lần) để giao cho người mua. Bo không cần biết mã nhận. Máy chủ chỉ lưu bản băm của mã nhận và của `secret`.
 - `secret`: 64 ký tự hex, ghi vào bo khi đăng ký. Giai đoạn thử dùng `secret` làm mật khẩu MQTT; bản bán chuyển sang chứng chỉ thiết bị (khoá trong khối Digital Signature).
 - `model`: `sensor` (bo cảm biến) hoặc `full` (bo đầy đủ).
 - `local_key`: 32 byte (64 hex) do máy chủ sinh khi bo được nhận vào nhà, dùng cho Bluetooth (mục 5). Có `ver`, tăng mỗi lần đổi.
@@ -78,7 +80,9 @@ Dùng chung cho MQTT và Bluetooth.
 
 Bo trả `ack` cho mọi lệnh, kể cả lệnh không hiểu (`ok:false`, `err:"unknown"`).
 
-## 5. Bluetooth khi bo mất internet
+## 5. Bluetooth
+
+### 5.1 Điều khiển khi bo mất internet
 
 Tham chiếu: với thiết bị Wi-Fi + Bluetooth của Tuya, khi thiết bị bị coi là offline, khung panel tự chạy "local connection recovery" để nối thẳng qua Bluetooth của điện thoại và điều khiển ở gần; module combo tự chuyển sang chế độ điều khiển Bluetooth sau khoảng 3–5 phút mất WAN (tài liệu developer và support của Tuya).
 
@@ -94,7 +98,14 @@ Tham chiếu: với thiết bị Wi-Fi + Bluetooth của Tuya, khi thiết bị 
 - **App:** khi còn mạng, lấy `GET /v1/homes/{home}/devices/{device}/local-key` → `{ver, key, ble_name}` cho mọi bo của các nhà mình là thành viên, lưu trong Keychain (iOS) / Keystore (Android). Khi máy chủ báo bo `offline` (hoặc chính điện thoại mất mạng), app quét Bluetooth tìm `ble_name`, mở phiên Security 2 bằng `local_key`, đọc `state` và ghi `cmd`.
 - **Đổi khoá:** máy chủ đổi `local_key` mọi bo trong nhà khi gỡ một thành viên, khi khách/thợ lắp hết hạn, và xoá khoá khi bo bị gỡ khỏi nhà. Bo đang nối nhận khoá mới ngay; bo đang mất mạng nhận khi nối lại, nên **trong lúc bo mất mạng, khoá cũ vẫn mở được** (giới hạn đã biết).
 - **Ghi nhận:** bo ghi lại lệnh nhận qua Bluetooth và gửi sự kiện `local_cmd` khi có mạng lại.
-- **Nạp Wi-Fi lần đầu** dùng dịch vụ provisioning riêng của ESP-IDF (Security 2, mã nhận trên nhãn làm Proof of Possession), chỉ chạy khi bo chưa có Wi-Fi hoặc sau khi reset.
+- **GATT:** dịch vụ `76750145-8de7-4421-a193-d499dcc3b6ad`; endpoint theo ESP-IDF: `esp_local_ctrl/version` 0xFF50, `esp_local_ctrl/session` 0xFF51, `esp_local_ctrl/control` 0xFF52 (UUID đặc tính = UUID dịch vụ với nhóm `0145` thay bằng mã 16 bit). Tên quảng bá `iNIX-` + 4 ký tự cuối `device_id`.
+- **Phiên bản:** ESP-IDF ≥ 5.4 (Security 2 `sec_patch_ver` = 1, bộ đếm nonce); app (`app/src-tauri/src/ble/`) viết theo bản này.
+
+### 5.2 Nạp Wi-Fi
+
+- Thành phần `wifi_provisioning` của ESP-IDF, scheme BLE, dịch vụ mặc định `1775244d-6b43-439b-877c-060f2d9bed07`, cùng tên quảng bá `iNIX-xxxx`.
+- Security 2: `username` = `device_id`, `password` = **mã cài đặt** in trên nhãn (cố định, mục 2), nên bán lại bo vẫn nạp Wi-Fi được bằng nhãn.
+- Chỉ chạy khi bo chưa có Wi-Fi hoặc sau khi giữ nút reset.
 
 ## 6. Giọng nói
 
