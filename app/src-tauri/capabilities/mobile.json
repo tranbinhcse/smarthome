@@ -1,0 +1,7 @@
+{
+  "identifier": "mobile",
+  "description": "Quét mã QR trên nhãn thiết bị.",
+  "platforms": ["iOS", "android"],
+  "windows": ["main"],
+  "permissions": ["barcode-scanner:default"]
+}

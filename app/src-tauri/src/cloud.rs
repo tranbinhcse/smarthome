@@ -1,0 +1,228 @@
+//! Gọi API `inix-cloud` (cloud/README.md) và đọc luồng sự kiện SSE. Token chỉ nằm ở lõi Rust; giao diện
+//! gọi qua lệnh `api` với đường dẫn đã lọc.
+
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use serde_json::{Value, json};
+
+pub const OFFLINE: &str = "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.";
+
+#[derive(Clone)]
+pub struct Cloud {
+    http: reqwest::Client,
+    pub base: String,
+    pub token: Option<String>,
+}
+
+/// Kết quả một lần gọi: mã HTTP và thân JSON (Null khi rỗng).
+pub type Reply = (u16, Value);
+
+impl Cloud {
+    pub fn new(base: &str, token: Option<String>) -> Cloud {
+        Cloud { http: reqwest::Client::new(), base: base.trim_end_matches('/').to_string(), token }
+    }
+
+    pub async fn request(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Reply, String> {
+        let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| "phương thức lạ")?;
+        let mut rq = self.http.request(m, format!("{}{path}", self.base)).timeout(Duration::from_secs(20));
+        if let Some(t) = &self.token {
+            rq = rq.bearer_auth(t);
+        }
+        if let Some(b) = body {
+            rq = rq.header("content-type", "application/json").body(b.to_string());
+        }
+        let res = rq.send().await.map_err(|_| OFFLINE.to_string())?;
+        let status = res.status().as_u16();
+        let text = res.text().await.map_err(|_| OFFLINE.to_string())?;
+        Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+    }
+
+    /// Đăng nhập; trả token và mã người dùng.
+    pub async fn login(&self, email: &str, password: &str) -> Result<Result<(String, Value), Reply>, String> {
+        let (status, body) = self.request("POST", "/v1/auth/login", Some(&json!({"email": email, "password": password}))).await?;
+        match body["token"].as_str() {
+            Some(t) if status == 200 => Ok(Ok((t.to_string(), json!({"user": body["user"]})))),
+            _ => Ok(Err((status, body))),
+        }
+    }
+
+    /// Đọc SSE `/v1/homes/{home}/events` tới khi luồng đóng. Trả mã HTTP nếu máy chủ từ chối (401/403/404),
+    /// `Ok(None)` nếu luồng đứt giữa chừng (nên nối lại).
+    pub async fn stream(&self, home: i64, mut on_event: impl FnMut(Value)) -> Result<Option<u16>, String> {
+        let mut rq = self.http.get(format!("{}/v1/homes/{home}/events", self.base)).header("accept", "text/event-stream");
+        if let Some(t) = &self.token {
+            rq = rq.bearer_auth(t);
+        }
+        let res = rq.send().await.map_err(|_| OFFLINE.to_string())?;
+        if !res.status().is_success() {
+            return Ok(Some(res.status().as_u16()));
+        }
+        on_event(json!({"type": "stream", "state": "open"}));
+        let mut body = res.bytes_stream();
+        let mut sse = Sse::default();
+        // Máy chủ gửi keep-alive khoảng 15 giây một lần; im quá 45 giây coi như đứt.
+        while let Ok(Some(chunk)) = tokio::time::timeout(Duration::from_secs(45), body.next()).await {
+            let Ok(chunk) = chunk else { break };
+            for data in sse.push(&chunk) {
+                if let Ok(v) = serde_json::from_str(&data) {
+                    on_event(v);
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Bộ tách SSE tối giản: gom các dòng `data:` của một sự kiện, bỏ qua chú thích và trường khác.
+#[derive(Default)]
+pub struct Sse {
+    buf: String,
+    data: Vec<String>,
+}
+
+impl Sse {
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
+        self.buf.push_str(&String::from_utf8_lossy(chunk));
+        let mut out = vec![];
+        while let Some(i) = self.buf.find('\n') {
+            let line: String = self.buf.drain(..=i).collect();
+            let line = line.trim_end_matches(['\n', '\r']);
+            if line.is_empty() {
+                if !self.data.is_empty() {
+                    out.push(self.data.join("\n"));
+                    self.data.clear();
+                }
+            } else if let Some(d) = line.strip_prefix("data:") {
+                self.data.push(d.strip_prefix(' ').unwrap_or(d).to_string());
+            }
+        }
+        out
+    }
+}
+
+/// Đường dẫn giao diện được phép gọi qua `api`: chỉ `/v1/…`, không đăng nhập/quản trị (lõi tự lo),
+/// không lấy khoá Bluetooth (khoá không ra khỏi lõi).
+pub fn allowed(method: &str, path: &str) -> bool {
+    matches!(method, "GET" | "POST" | "PATCH" | "DELETE")
+        && path.starts_with("/v1/")
+        && !path.starts_with("/v1/auth/")
+        && !path.starts_with("/v1/admin/")
+        && !path.contains("local-key")
+        && !path.contains("..")
+        && !path.contains("//")
+        && !path.contains('#')
+        && path.is_ascii()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sse_split_across_chunks() {
+        let mut s = Sse::default();
+        assert!(s.push(b": keep-alive\n\ndata: {\"type\":\"st").is_empty());
+        assert_eq!(s.push(b"ate\"}\r\n\r\ndata:a\ndata: b\n\n"), vec!["{\"type\":\"state\"}".to_string(), "a\nb".to_string()]);
+    }
+
+    /// Chạy với máy chủ thật và một bo `simdev` đang nối (cloud/README.md):
+    /// `INIX_LIVE=http://127.0.0.1:8080 INIX_LIVE_SENSOR=ix…:<mã nhận> INIX_LIVE_OFFLINE=ix…:<mã nhận> cargo test live -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn live_against_inix_cloud_and_simdev() {
+        let base = std::env::var("INIX_LIVE").expect("INIX_LIVE");
+        let pair = |k: &str| {
+            let v = std::env::var(k).unwrap_or_else(|_| panic!("{k}"));
+            let (a, b) = v.split_once(':').unwrap();
+            (a.to_string(), b.to_string())
+        };
+        let (sensor, sensor_code) = pair("INIX_LIVE_SENSOR");
+        let (dead, dead_code) = pair("INIX_LIVE_OFFLINE");
+        let tag = rand::random::<u32>();
+        let (owner_mail, guest_mail) = (format!("chu{tag}@vd.vn"), format!("khach{tag}@vd.vn"));
+
+        let anon = Cloud::new(&base, None);
+        for m in [&owner_mail, &guest_mail] {
+            let (s, _) = anon.request("POST", "/v1/auth/register", Some(&json!({"email": m, "password": "matkhau123", "name": "Thử"}))).await.unwrap();
+            assert_eq!(s, 201);
+        }
+        let (token, _) = anon.login(&owner_mail, "matkhau123").await.unwrap().unwrap();
+        assert!(anon.login(&owner_mail, "sai").await.unwrap().is_err());
+        let c = Cloud::new(&base, Some(token));
+
+        let (s, home) = c.request("POST", "/v1/homes", Some(&json!({"name": "Nhà thử"}))).await.unwrap();
+        assert_eq!(s, 201);
+        let h = home["id"].as_i64().unwrap();
+        let (s, room) = c.request("POST", &format!("/v1/homes/{h}/rooms"), Some(&json!({"name": "Phòng khách", "floor": 1}))).await.unwrap();
+        assert_eq!(s, 201);
+        let claim = |id: &str, code: &str| json!({"device_id": id, "claim_code": code, "name": "Cảm biến", "room_id": room["id"]});
+        assert_eq!(c.request("POST", &format!("/v1/homes/{h}/devices/claim"), Some(&claim(&sensor, &sensor_code))).await.unwrap().0, 201);
+        assert_eq!(c.request("POST", &format!("/v1/homes/{h}/devices/claim"), Some(&claim(&dead, &dead_code))).await.unwrap().0, 201);
+
+        // Luồng sự kiện: chờ số đo từ simdev, gửi lệnh, chờ ack.
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let sc = c.clone();
+        tokio::spawn(async move { sc.stream(h, move |v| drop(tx.send(v))).await });
+        let next = async |rx: &mut tokio::sync::mpsc::UnboundedReceiver<Value>, want: &dyn Fn(&Value) -> bool| {
+            tokio::time::timeout(Duration::from_secs(25), async {
+                loop {
+                    let v = rx.recv().await.unwrap();
+                    if want(&v) {
+                        return v;
+                    }
+                }
+            })
+            .await
+            .expect("chờ sự kiện quá lâu")
+        };
+        next(&mut rx, &|v| v["type"] == "stream" && v["state"] == "open").await;
+        let st = next(&mut rx, &|v| v["type"] == "state" && v["device"] == sensor.as_str()).await;
+        println!("số đo: {}", st["v"]);
+        assert!(st["v"]["co2"].is_number());
+
+        let (s, cmd) = c.request("POST", &format!("/v1/homes/{h}/devices/{sensor}/commands"), Some(&json!({"do": "buzzer", "args": {"on": true, "seconds": 5}}))).await.unwrap();
+        assert_eq!(s, 202);
+        let id = cmd["id"].clone();
+        let ack = next(&mut rx, &|v| v["type"] == "ack" && v["command"] == id).await;
+        assert_eq!(ack["ok"], true);
+        let (s, got) = c.request("GET", &format!("/v1/homes/{h}/commands/{id}"), None).await.unwrap();
+        assert_eq!((s, got["ok"].clone()), (200, json!(true)));
+
+        let (s, body) = c.request("POST", &format!("/v1/homes/{h}/devices/{dead}/commands"), Some(&json!({"do": "ac", "args": {"code": "on"}}))).await.unwrap();
+        assert_eq!(s, 409, "bo không nối phải trả 409: {body}");
+
+        let (s, hist) = c.request("GET", &format!("/v1/homes/{h}/history?device={sensor}&key=co2&hours=24"), None).await.unwrap();
+        assert_eq!(s, 200);
+        assert!(!hist["points"].as_array().unwrap().is_empty());
+
+        let (s, key) = c.request("GET", &format!("/v1/homes/{h}/devices/{sensor}/local-key"), None).await.unwrap();
+        assert_eq!(s, 200);
+        assert_eq!(key["key"].as_str().unwrap().len(), 64);
+        assert_eq!(key["ble_name"], format!("iNIX-{}", &sensor[sensor.len() - 4..]));
+
+        // Thành viên: khách cần số ngày; gỡ khách thì khoá Bluetooth đổi.
+        let add = |days: Option<i64>| json!({"email": guest_mail, "role": "guest", "days": days});
+        assert_eq!(c.request("POST", &format!("/v1/homes/{h}/members"), Some(&add(None))).await.unwrap().0, 400);
+        let (s, m) = c.request("POST", &format!("/v1/homes/{h}/members"), Some(&add(Some(3)))).await.unwrap();
+        assert_eq!(s, 201);
+        let (_, detail) = c.request("GET", &format!("/v1/homes/{h}"), None).await.unwrap();
+        assert!(detail["members"].as_array().unwrap().iter().any(|x| x["role"] == "guest" && x["expires"].is_number()));
+        assert_eq!(c.request("DELETE", &format!("/v1/homes/{h}/members/{}", m["user"]), None).await.unwrap().0, 204);
+        let (_, key2) = c.request("GET", &format!("/v1/homes/{h}/devices/{sensor}/local-key"), None).await.unwrap();
+        assert_ne!(key2["key"], key["key"], "gỡ thành viên phải đổi khoá");
+        println!("tài khoản thử: {owner_mail} / matkhau123, nhà {h}");
+    }
+
+    #[test]
+    fn api_paths() {
+        assert!(allowed("GET", "/v1/homes/3/history?device=ix1&key=co2&hours=24"));
+        assert!(allowed("POST", "/v1/homes/3/devices/ix1/commands"));
+        assert!(!allowed("GET", "/v1/homes/3/devices/ix1/local-key"));
+        assert!(!allowed("POST", "/v1/auth/login"));
+        assert!(!allowed("POST", "/v1/admin/devices"));
+        assert!(!allowed("GET", "/v1/homes/3/../../admin"));
+        assert!(!allowed("GET", "https://evil/v1/x"));
+        assert!(!allowed("PUT", "/v1/homes"));
+    }
+}

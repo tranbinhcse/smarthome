@@ -1,0 +1,327 @@
+//! Nói chuyện với bo qua Bluetooth LE bằng protocomm của ESP-IDF, Security 2:
+//! - điều khiển khi bo mất internet: `esp_local_ctrl` (PROTOCOL.md mục 5), tài khoản SRP = `device_id` + `local_key` hex;
+//! - nạp Wi-Fi lần đầu: `wifi_provisioning`, tài khoản SRP = `device_id` + mã nhận trên nhãn.
+//!
+//! Lớp mã hoá (SRP6a, AES-GCM, protobuf) không phụ thuộc Bluetooth: chạy trên `Transport`, test bằng bo giả `fake`.
+
+pub mod proto;
+pub mod srp;
+#[cfg(test)]
+mod fake;
+
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use prost::Message;
+use serde_json::Value;
+use sha2::Sha512;
+
+use proto::*;
+
+/// Một endpoint protocomm: ghi yêu cầu rồi đọc trả lời.
+#[allow(async_fn_in_trait)]
+pub trait Transport {
+    async fn call(&mut self, endpoint: &str, data: &[u8]) -> Result<Vec<u8>, String>;
+}
+
+/// Phiên Security 2 đã xác thực. Nonce AES-GCM = 8 byte phiên + bộ đếm 4 byte big-endian, tăng sau mỗi lần
+/// mã hoá hoặc giải mã ở cả hai phía (ESP-IDF ≥ 5.4, `sec_patch_ver` = 1); bản cũ dùng nonce cố định.
+pub struct Session {
+    cipher: Aes256Gcm,
+    nonce: [u8; 12],
+    counter: bool,
+}
+
+impl Session {
+    fn step(&mut self) -> Result<(), String> {
+        if self.counter {
+            let c = u32::from_be_bytes(self.nonce[8..].try_into().unwrap());
+            let c = c.checked_add(1).ok_or("phiên Bluetooth đã dùng hết, hãy nối lại")?;
+            self.nonce[8..].copy_from_slice(&c.to_be_bytes());
+        }
+        Ok(())
+    }
+
+    pub fn encrypt(&mut self, plain: &[u8]) -> Result<Vec<u8>, String> {
+        let out = self.cipher.encrypt(Nonce::from_slice(&self.nonce), plain).map_err(|_| "lỗi mã hoá")?;
+        self.step()?;
+        Ok(out)
+    }
+
+    pub fn decrypt(&mut self, sealed: &[u8]) -> Result<Vec<u8>, String> {
+        let out = self.cipher.decrypt(Nonce::from_slice(&self.nonce), sealed).map_err(|_| "bo trả dữ liệu không giải mã được")?;
+        self.step()?;
+        Ok(out)
+    }
+
+    /// Gửi một bản tin đã mã hoá tới `endpoint` và giải mã trả lời.
+    pub async fn call<T: Transport, M: Message + Default>(&mut self, t: &mut T, endpoint: &str, req: &impl Message) -> Result<M, String> {
+        let sealed = self.encrypt(&req.encode_to_vec())?;
+        let reply = t.call(endpoint, &sealed).await?;
+        decode(&self.decrypt(&reply)?)
+    }
+}
+
+/// Đọc endpoint phiên bản (không mã hoá), trả về có dùng bộ đếm nonce hay không.
+/// Dạng: `{"local_ctrl":{"ver":"v1.0","sec_ver":2,"sec_patch_ver":1}}` hoặc `{"prov":{…}}`.
+pub fn counter_from_version(raw: &[u8]) -> Result<bool, String> {
+    let v: Value = serde_json::from_slice(raw).map_err(|_| "bo trả phiên bản lạ")?;
+    let info = v.as_object().and_then(|o| o.values().next()).ok_or("bo trả phiên bản lạ")?;
+    if info["sec_ver"].as_i64() != Some(2) {
+        return Err("bo không dùng Security 2".into());
+    }
+    Ok(info["sec_patch_ver"].as_i64().unwrap_or(0) >= 1)
+}
+
+pub const WRONG_KEY: &str = "bo không nhận khoá này (khoá đã đổi hoặc bạn không còn quyền)";
+
+/// Bắt tay Security 2 trên endpoint phiên (`esp_local_ctrl/session` hoặc `prov-session`).
+pub async fn handshake<T: Transport>(t: &mut T, endpoint: &str, user: &str, pass: &str, counter: bool) -> Result<Session, String> {
+    let g = srp::Group::esp();
+    let client = srp::Client::random(&g);
+    let cmd0 = SessionData::sec2(
+        S2_CMD0,
+        Sec2Body::Sc0(S2SessionCmd0 { client_username: user.as_bytes().to_vec(), client_pubkey: client.a_pub.clone() }),
+    );
+    let resp: SessionData = decode(&t.call(endpoint, &cmd0.encode_to_vec()).await?)?;
+    let Some(Sec2Body::Sr0(sr0)) = resp.into_sec2() else { return Err("bo trả lời bắt tay sai dạng".into()) };
+    if sr0.status != STATUS_SUCCESS {
+        return Err(format!("bo từ chối phiên (mã {})", sr0.status));
+    }
+    let p = client.proofs::<Sha512>(&g, user, pass, &sr0.device_salt, &sr0.device_pubkey)?;
+
+    // Bo từ chối bằng chứng sai bằng cách báo lỗi ghi (security2.c trả ESP_FAIL), không có bản tin trả lời.
+    let cmd1 = SessionData::sec2(S2_CMD1, Sec2Body::Sc1(S2SessionCmd1 { client_proof: p.m }));
+    let raw = t.call(endpoint, &cmd1.encode_to_vec()).await.map_err(|e| format!("{WRONG_KEY} ({e})"))?;
+    let resp: SessionData = decode(&raw)?;
+    let Some(Sec2Body::Sr1(sr1)) = resp.into_sec2() else { return Err("bo trả lời bắt tay sai dạng".into()) };
+    if sr1.status != STATUS_SUCCESS {
+        return Err(WRONG_KEY.into());
+    }
+    if sr1.device_proof != p.expect {
+        return Err("bo không chứng minh được nó giữ đúng khoá".into());
+    }
+    let nonce: [u8; 12] = sr1.device_nonce.as_slice().try_into().map_err(|_| "bo gửi nonce sai độ dài")?;
+    Ok(Session { cipher: Aes256Gcm::new_from_slice(&p.key[..32]).unwrap(), nonce, counter })
+}
+
+// ---------- esp_local_ctrl ----------
+
+pub const LC_VERSION: &str = "esp_local_ctrl/version";
+pub const LC_SESSION: &str = "esp_local_ctrl/session";
+pub const LC_CONTROL: &str = "esp_local_ctrl/control";
+
+/// Mở phiên điều khiển tại chỗ với bo. `local_key` (64 hex) dùng nguyên chuỗi làm mật khẩu SRP.
+pub async fn local_open<T: Transport>(t: &mut T, device_id: &str, local_key: &str) -> Result<Session, String> {
+    let counter = counter_from_version(&t.call(LC_VERSION, b"").await?)?;
+    handshake(t, LC_SESSION, device_id, local_key, counter).await
+}
+
+/// Đọc mọi thuộc tính, trả về (tên, giá trị) theo thứ tự chỉ số.
+pub async fn local_props<T: Transport>(s: &mut Session, t: &mut T) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let req = LocalCtrlMessage { msg: LC_CMD_GET_COUNT, payload: Some(LocalCtrlBody::CmdGetPropCount(Empty {})) };
+    let resp: LocalCtrlMessage = s.call(t, LC_CONTROL, &req).await?;
+    let Some(LocalCtrlBody::RespGetPropCount(c)) = resp.payload else { return Err("bo trả số thuộc tính sai dạng".into()) };
+    let req = LocalCtrlMessage {
+        msg: LC_CMD_GET_VALUES,
+        payload: Some(LocalCtrlBody::CmdGetPropVals(CmdGetPropertyValues { indices: (0..c.count).collect() })),
+    };
+    let resp: LocalCtrlMessage = s.call(t, LC_CONTROL, &req).await?;
+    let Some(LocalCtrlBody::RespGetPropVals(v)) = resp.payload else { return Err("bo trả thuộc tính sai dạng".into()) };
+    if v.status != STATUS_SUCCESS {
+        return Err(format!("bo không đọc được thuộc tính (mã {})", v.status));
+    }
+    Ok(v.props.into_iter().map(|p| (p.name, p.value)).collect())
+}
+
+fn prop_json(props: &[(String, Vec<u8>)], name: &str) -> Result<Value, String> {
+    let (_, raw) = props.iter().find(|(n, _)| n == name).ok_or_else(|| format!("bo thiếu thuộc tính {name}"))?;
+    serde_json::from_slice(raw).map_err(|_| format!("thuộc tính {name} không phải JSON"))
+}
+
+/// Đọc `info` và `state` của bo: `{"info":{…},"state":{…}}`.
+pub async fn local_read<T: Transport>(s: &mut Session, t: &mut T) -> Result<Value, String> {
+    let props = local_props(s, t).await?;
+    Ok(serde_json::json!({"info": prop_json(&props, "info")?, "state": prop_json(&props, "state")?}))
+}
+
+/// Ghi `cmd` (`{"id","do","args"}`, như mục 4.2 nhưng không có `exp`) rồi đọc lại kết quả `{"id","ok","err"}`.
+pub async fn local_command<T: Transport>(s: &mut Session, t: &mut T, action: &str, args: &Value) -> Result<Value, String> {
+    let props = local_props(s, t).await?;
+    let index = props.iter().position(|(n, _)| n == "cmd").ok_or("bo thiếu thuộc tính cmd")? as u32;
+    let id = rand::random::<u32>() >> 1;
+    let body = serde_json::json!({"id": id, "do": action, "args": args});
+    let req = LocalCtrlMessage {
+        msg: LC_CMD_SET_VALUES,
+        payload: Some(LocalCtrlBody::CmdSetPropVals(CmdSetPropertyValues {
+            props: vec![PropertyValue { index, value: body.to_string().into_bytes() }],
+        })),
+    };
+    let resp: LocalCtrlMessage = s.call(t, LC_CONTROL, &req).await?;
+    match resp.payload {
+        Some(LocalCtrlBody::RespSetPropVals(r)) if r.status == STATUS_SUCCESS => {}
+        _ => return Err("bo không nhận lệnh".into()),
+    }
+    let req = LocalCtrlMessage {
+        msg: LC_CMD_GET_VALUES,
+        payload: Some(LocalCtrlBody::CmdGetPropVals(CmdGetPropertyValues { indices: vec![index] })),
+    };
+    let resp: LocalCtrlMessage = s.call(t, LC_CONTROL, &req).await?;
+    let Some(LocalCtrlBody::RespGetPropVals(v)) = resp.payload else { return Err("bo trả kết quả sai dạng".into()) };
+    let raw = v.props.first().map(|p| p.value.as_slice()).unwrap_or_default();
+    let ack: Value = serde_json::from_slice(raw).map_err(|_| "bo trả kết quả lạ")?;
+    if ack["id"].as_u64() != Some(u64::from(id)) {
+        return Err("bo trả kết quả của lệnh khác".into());
+    }
+    Ok(ack)
+}
+
+// ---------- nạp Wi-Fi (wifi_provisioning) ----------
+
+pub const PROV_VERSION: &str = "proto-ver";
+pub const PROV_SESSION: &str = "prov-session";
+pub const PROV_CONFIG: &str = "prov-config";
+
+/// Nạp Wi-Fi rồi chờ bo báo nối được (tối đa ~30 giây). `pop` = mã nhận trên nhãn.
+pub async fn provision<T: Transport>(t: &mut T, device_id: &str, pop: &str, ssid: &str, pass: &str) -> Result<(), String> {
+    let counter = counter_from_version(&t.call(PROV_VERSION, b"").await?)?;
+    let mut s = handshake(t, PROV_SESSION, device_id, pop, counter).await?;
+    let set = WiFiConfigPayload {
+        msg: WIFI_CMD_SET_CONFIG,
+        payload: Some(WiFiConfigBody::CmdSetConfig(CmdSetConfig {
+            ssid: ssid.as_bytes().to_vec(),
+            passphrase: pass.as_bytes().to_vec(),
+            ..Default::default()
+        })),
+    };
+    let r: WiFiConfigPayload = s.call(t, PROV_CONFIG, &set).await?;
+    if !matches!(r.payload, Some(WiFiConfigBody::RespSetConfig(RespStatus { status: STATUS_SUCCESS }))) {
+        return Err("bo không nhận cấu hình Wi-Fi".into());
+    }
+    let apply = WiFiConfigPayload { msg: WIFI_CMD_APPLY_CONFIG, payload: Some(WiFiConfigBody::CmdApplyConfig(Empty {})) };
+    let r: WiFiConfigPayload = s.call(t, PROV_CONFIG, &apply).await?;
+    if !matches!(r.payload, Some(WiFiConfigBody::RespApplyConfig(RespStatus { status: STATUS_SUCCESS }))) {
+        return Err("bo không áp dụng được cấu hình Wi-Fi".into());
+    }
+    for _ in 0..30 {
+        let get = WiFiConfigPayload { msg: WIFI_CMD_GET_STATUS, payload: Some(WiFiConfigBody::CmdGetStatus(Empty {})) };
+        let r: WiFiConfigPayload = s.call(t, PROV_CONFIG, &get).await?;
+        let Some(WiFiConfigBody::RespGetStatus(st)) = r.payload else { return Err("bo trả trạng thái Wi-Fi sai dạng".into()) };
+        match st.sta_state {
+            STA_CONNECTED => return Ok(()),
+            STA_FAILED => {
+                return Err(match st.state {
+                    Some(proto::WifiState::FailReason(FAIL_AUTH)) => "sai mật khẩu Wi-Fi".into(),
+                    Some(proto::WifiState::FailReason(_)) => "bo không thấy mạng Wi-Fi này".into(),
+                    _ => "bo không nối được Wi-Fi".into(),
+                });
+            }
+            _ => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
+        }
+    }
+    Err("hết thời gian chờ bo nối Wi-Fi".into())
+}
+
+// ---------- Bluetooth thật (tauri-plugin-blec) ----------
+
+/// Dịch vụ GATT `esp_local_ctrl` của bo iNIX (đề xuất cho firmware, xem app/README.md).
+pub const LOCAL_SERVICE: uuid::Uuid = uuid::uuid!("76750145-8de7-4421-a193-d499dcc3b6ad");
+/// Dịch vụ GATT mặc định của `wifi_provisioning` (scheme_ble.c).
+pub const PROV_SERVICE: uuid::Uuid = uuid::uuid!("1775244d-6b43-439b-877c-060f2d9bed07");
+
+/// UUID đặc tính của endpoint: UUID dịch vụ với byte 12–13 (dạng LSB trước) thay bằng mã 16 bit
+/// (protocomm_nimble.c), tức nhóm 4 hex đầu sau 4 hex đầu tiên trong dạng chuỗi.
+pub fn endpoint_uuid(service: uuid::Uuid, short: u16) -> uuid::Uuid {
+    let mut b = *service.as_bytes();
+    b[2..4].copy_from_slice(&short.to_be_bytes());
+    uuid::Uuid::from_bytes(b)
+}
+
+fn short_of(endpoint: &str) -> Option<u16> {
+    Some(match endpoint {
+        LC_VERSION => 0xFF50,
+        LC_SESSION => 0xFF51,
+        LC_CONTROL => 0xFF52,
+        "prov-scan" => 0xFF50,
+        PROV_SESSION => 0xFF51,
+        PROV_CONFIG => 0xFF52,
+        PROV_VERSION => 0xFF53,
+        _ => return None,
+    })
+}
+
+pub struct Ble {
+    address: String,
+    service: uuid::Uuid,
+}
+
+impl Transport for Ble {
+    async fn call(&mut self, endpoint: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+        use tauri_plugin_blec::models::WriteType;
+        let h = tauri_plugin_blec::get_handler().map_err(ble_err)?;
+        let c = endpoint_uuid(self.service, short_of(endpoint).ok_or("endpoint lạ")?);
+        h.send_data_to(&self.address, c, Some(self.service), data, WriteType::WithResponse).await.map_err(ble_err)?;
+        h.recv_data_from(&self.address, c, Some(self.service)).await.map_err(ble_err)
+    }
+}
+
+fn ble_err(e: tauri_plugin_blec::Error) -> String {
+    match e {
+        tauri_plugin_blec::Error::HandlerNotInitialized | tauri_plugin_blec::Error::NoAdapters => {
+            "máy này không có Bluetooth hoặc Bluetooth chưa sẵn sàng".into()
+        }
+        e => format!("lỗi Bluetooth: {e}"),
+    }
+}
+
+impl Ble {
+    /// Quét tìm bo theo tên quảng bá (`iNIX-xxxx`) rồi nối. Bo phải ở trong tầm Bluetooth.
+    pub async fn connect(ble_name: &str, service: uuid::Uuid) -> Result<Ble, String> {
+        use tauri_plugin_blec::models::ScanFilter;
+        if !tauri_plugin_blec::check_permissions(true).await.map_err(ble_err)? {
+            return Err("chưa được cấp quyền Bluetooth".into());
+        }
+        let h = tauri_plugin_blec::get_handler().map_err(ble_err)?;
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        h.discover(Some(tx), 10_000, ScanFilter::None, false).await.map_err(ble_err)?;
+        let found = tokio::time::timeout(std::time::Duration::from_secs(11), async {
+            while let Some(list) = rx.recv().await {
+                if let Some(d) = list.into_iter().find(|d| d.name == ble_name) {
+                    return Some(d.address);
+                }
+            }
+            None
+        })
+        .await
+        .ok()
+        .flatten();
+        let _ = h.stop_scan().await;
+        let address = found.ok_or_else(|| format!("không thấy {ble_name} quanh đây; hãy lại gần thiết bị"))?;
+        h.connect(&address, tauri_plugin_blec::OnDisconnectHandler::None, false).await.map_err(ble_err)?;
+        Ok(Ble { address, service })
+    }
+
+    pub async fn close(self) {
+        if let Ok(h) = tauri_plugin_blec::get_handler() {
+            let _ = h.disconnect_device(&self.address).await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_uuids_follow_espressif_layout() {
+        // Ví dụ của ESP-IDF: dịch vụ 021a9004-… → prov-session 021aff51-….
+        let svc = uuid::uuid!("021a9004-0382-4aea-bff4-6b3f1c5adfb4");
+        assert_eq!(endpoint_uuid(svc, 0xFF51), uuid::uuid!("021aff51-0382-4aea-bff4-6b3f1c5adfb4"));
+    }
+
+    #[test]
+    fn version_parsing() {
+        assert!(counter_from_version(br#"{"local_ctrl":{"ver":"v1.0","sec_ver":2,"sec_patch_ver":1}}"#).unwrap());
+        assert!(!counter_from_version(br#"{"prov":{"ver":"v1.1","sec_ver":2,"cap":["wifi_scan"]}}"#).unwrap());
+        assert!(counter_from_version(br#"{"local_ctrl":{"ver":"v1.0","sec_ver":1,"sec_patch_ver":0}}"#).is_err());
+    }
+}

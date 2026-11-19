@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Giao diện iNIX chỉ gọi lệnh của lõi Rust (token và khoá Bluetooth không ra khỏi lõi).",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

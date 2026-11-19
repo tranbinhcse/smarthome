@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>iNIX dùng Bluetooth để nạp Wi-Fi cho thiết bị mới và điều khiển thiết bị ở gần khi thiết bị mất kết nối Internet.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>iNIX dùng máy ảnh để quét mã QR trên nhãn thiết bị.</string>
+</dict>
+</plist>
