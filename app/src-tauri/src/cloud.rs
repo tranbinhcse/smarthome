@@ -38,11 +38,15 @@ impl Cloud {
         Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
     }
 
-    /// Đăng nhập; trả token và mã người dùng.
-    pub async fn login(&self, email: &str, password: &str) -> Result<Result<(String, Value), Reply>, String> {
-        let (status, body) = self.request("POST", "/v1/auth/login", Some(&json!({"email": email, "password": password}))).await?;
-        match body["token"].as_str() {
-            Some(t) if status == 200 => Ok(Ok((t.to_string(), json!({"user": body["user"]})))),
+    /// Gọi một route đăng nhập. Có phiên thì tách token ra (token không về giao diện), trả phần còn lại.
+    pub async fn auth(&self, path: &str, body: &Value) -> Result<Result<(String, Value), Reply>, String> {
+        let (status, mut body) = self.request("POST", path, Some(body)).await?;
+        let token = body.get("token").and_then(Value::as_str).map(str::to_string);
+        match (token, body.as_object_mut()) {
+            (Some(t), Some(o)) if status == 200 => {
+                o.remove("token");
+                Ok(Ok((t, body)))
+            }
             _ => Ok(Err((status, body))),
         }
     }
@@ -101,6 +105,65 @@ impl Sse {
     }
 }
 
+/// Route đăng nhập giao diện được gọi qua lệnh `auth` (lõi giữ token trả về). Zalo đi qua `zalo_begin`/`zalo_finish`.
+pub fn auth_allowed(path: &str) -> bool {
+    matches!(
+        path,
+        "/v1/auth/register"
+            | "/v1/auth/login"
+            | "/v1/auth/otp/request"
+            | "/v1/auth/otp/verify"
+            | "/v1/auth/oauth/google"
+            | "/v1/auth/oauth/apple"
+            | "/v1/auth/passkey/start"
+            | "/v1/auth/passkey/finish"
+    )
+}
+
+/// PKCE (RFC 7636, S256) cho đăng nhập Zalo: app chỉ giữ `verifier`, máy chủ đổi mã bằng secret.
+pub struct Pkce {
+    pub verifier: String,
+    pub challenge: String,
+    pub state: String,
+}
+
+pub fn b64url(b: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+pub fn challenge(verifier: &str) -> String {
+    use sha2::Digest;
+    b64url(&sha2::Sha256::digest(verifier.as_bytes()))
+}
+
+impl Pkce {
+    pub fn new() -> Pkce {
+        let verifier = b64url(&rand::random::<[u8; 32]>()); // 43 ký tự
+        Pkce { challenge: challenge(&verifier), verifier, state: b64url(&rand::random::<[u8; 16]>()) }
+    }
+
+    pub fn zalo_url(&self, app_id: &str, redirect: &str) -> String {
+        let mut u = reqwest::Url::parse("https://oauth.zaloapp.com/v4/permission").unwrap();
+        u.query_pairs_mut()
+            .append_pair("app_id", app_id)
+            .append_pair("redirect_uri", redirect)
+            .append_pair("code_challenge", &self.challenge)
+            .append_pair("state", &self.state);
+        u.to_string()
+    }
+
+    /// Lấy `code` từ URL quay về, kiểm `state` khớp (chống giả mạo yêu cầu).
+    pub fn code_from(&self, callback: &str) -> Result<String, String> {
+        let u = reqwest::Url::parse(callback).map_err(|_| "địa chỉ quay về không hợp lệ")?;
+        let get = |k: &str| u.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
+        if get("state").as_deref() != Some(self.state.as_str()) {
+            return Err("phiên đăng nhập Zalo không khớp, hãy thử lại".into());
+        }
+        get("code").filter(|c| !c.is_empty()).ok_or_else(|| "Zalo không trả mã đăng nhập (bạn đã huỷ?)".into())
+    }
+}
+
 /// Đường dẫn giao diện được phép gọi qua `api`: chỉ `/v1/…`, không đăng nhập/quản trị (lõi tự lo),
 /// không lấy khoá Bluetooth (khoá không ra khỏi lõi).
 /// Phần đường dẫn (trước `?`) không được có `%` hay `\`: `%2e%2e`, `local%2Dkey` sẽ lách bộ lọc chuỗi, nên chỉ
@@ -152,8 +215,9 @@ mod tests {
             let (s, _) = anon.request("POST", "/v1/auth/register", Some(&json!({"email": m, "password": "matkhau123", "name": "Thử"}))).await.unwrap();
             assert_eq!(s, 201);
         }
-        let (token, _) = anon.login(&owner_mail, "matkhau123").await.unwrap().unwrap();
-        assert!(anon.login(&owner_mail, "sai").await.unwrap().is_err());
+        let login = |p: &str| json!({"email": owner_mail, "password": p});
+        let (token, _) = anon.auth("/v1/auth/login", &login("matkhau123")).await.unwrap().unwrap();
+        assert!(anon.auth("/v1/auth/login", &login("sai")).await.unwrap().is_err());
         let c = Cloud::new(&base, Some(token));
 
         let (s, home) = c.request("POST", "/v1/homes", Some(&json!({"name": "Nhà thử"}))).await.unwrap();
@@ -217,6 +281,27 @@ mod tests {
         let (_, key2) = c.request("GET", &format!("/v1/homes/{h}/devices/{sensor}/local-key"), None).await.unwrap();
         assert_ne!(key2["key"], key["key"], "gỡ thành viên phải đổi khoá");
         println!("tài khoản thử: {owner_mail} / matkhau123, nhà {h}");
+    }
+
+    #[test]
+    fn pkce_rfc7636_appendix_b() {
+        assert_eq!(challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        let p = Pkce::new();
+        assert_eq!(p.verifier.len(), 43);
+        let url = p.zalo_url("123", "https://inix.vn/auth/zalo");
+        assert!(url.starts_with("https://oauth.zaloapp.com/v4/permission?app_id=123&redirect_uri=https%3A%2F%2Finix.vn%2Fauth%2Fzalo&code_challenge="));
+        let back = format!("inix://auth/zalo?code=abc&state={}", p.state);
+        assert_eq!(p.code_from(&back).unwrap(), "abc");
+        assert!(p.code_from("inix://auth/zalo?code=abc&state=khac").is_err());
+        assert!(p.code_from(&format!("inix://auth/zalo?state={}", p.state)).is_err());
+    }
+
+    #[test]
+    fn auth_paths() {
+        assert!(auth_allowed("/v1/auth/otp/verify"));
+        assert!(!auth_allowed("/v1/auth/oauth/zalo"));
+        assert!(!auth_allowed("/v1/auth/logout"));
+        assert!(!auth_allowed("/v1/me"));
     }
 
     #[test]

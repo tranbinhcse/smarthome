@@ -74,6 +74,10 @@ form .actions { margin-top: 16px; }
 .brandmark { width: 64px; height: 64px; border-radius: 16px; display: block; margin-bottom: 18px; }
 .auth h1 { font-size: 30px; margin-bottom: 4px; }
 .switch { margin-top: 18px; text-align: center; }
+.wide { width: 100%; }
+.alt { display: grid; gap: 10px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.check { display: flex; gap: 10px; align-items: center; color: var(--ink); font-size: 16px; margin: 0; }
+.check input { width: 22px; min-height: 22px; height: 22px; }
 
 /* khối, danh sách */
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }

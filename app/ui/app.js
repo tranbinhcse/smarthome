@@ -36,7 +36,9 @@ const AC_EXTRA = [['swing', 'Đảo gió'], ['sleep', 'Ngủ'], ['turbo', 'Làm 
 // ---------- trạng thái ----------
 
 const S = {
+  config: {}, // từ lệnh session: máy chủ, client ID Google, origin passkey
   logged: false,
+  locked: false,
   server: '',
   homes: null,
   home: null, // chi tiết nhà: {id, name, role, rooms, members}
@@ -44,6 +46,7 @@ const S = {
   stream: 'off', // open | lost | off
   acks: new Map(), // lệnh id → ack đã tới qua SSE
   waiters: new Map(), // lệnh id → hàm chờ ack
+  ir: {}, // thiết bị → mã hồng ngoại đã lưu
   learning: null, // {device, until}
   temp: 24,
 };
@@ -137,7 +140,9 @@ function liveBadge() {
 async function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   try {
+    if (S.locked) return viewLock();
     if (!S.logged || parts[0] === 'login') return viewLogin();
+    if (parts[0] === 'account') return viewAccount();
     if (parts[0] !== 'home') {
       stopEvents();
       return viewHomes();
@@ -183,79 +188,18 @@ function stopEvents() {
   S.stream = 'off';
 }
 
-// ---------- đăng nhập ----------
-
-function viewLogin(mode = 'login') {
-  const reg = mode === 'register';
-  $app.innerHTML = `
-  <section class="auth">
-    <img class="brandmark" src="icon.svg" alt="">
-    <h1>${reg ? 'Tạo tài khoản' : 'Đăng nhập iNIX'}</h1>
-    <p class="muted">${reg ? 'Một tài khoản dùng cho mọi ngôi nhà của bạn.' : 'Xem và điều khiển thiết bị trong nhà.'}</p>
-    <form id="auth" class="stack">
-      ${reg ? '<label for="name">Tên hiển thị</label><input id="name" autocomplete="name">' : ''}
-      <label for="email">Email</label>
-      <input id="email" type="email" autocomplete="email" required inputmode="email">
-      <label for="pass">Mật khẩu</label>
-      <input id="pass" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required minlength="${reg ? 8 : 1}">
-      ${reg ? '<p class="small muted">Ít nhất 8 ký tự.</p>' : ''}
-      <div class="actions"><button class="primary" style="width:100%">${reg ? 'Tạo tài khoản' : 'Đăng nhập'}</button></div>
-    </form>
-    <p class="switch"><button class="link" id="swap">${reg ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Tạo tài khoản'}</button></p>
-    <p class="switch small muted">Máy chủ: <button class="link small" id="server">${esc(S.server)}</button></p>
-  </section>`;
-  document.getElementById('swap').onclick = () => viewLogin(reg ? 'login' : 'register');
-  document.getElementById('server').onclick = async () => {
-    const url = await ask('Địa chỉ máy chủ iNIX', { input: true, value: S.server, ok: 'Lưu' });
-    if (!url) return;
-    try {
-      S.server = (await invoke('set_server', { url })).server;
-      viewLogin(mode);
-    } catch (e) {
-      toast(String(e));
-    }
-  };
-  document.getElementById('auth').onsubmit = async (ev) => {
-    ev.preventDefault();
-    const btn = ev.target.querySelector('button');
-    btn.disabled = true;
-    const email = document.getElementById('email').value.trim();
-    const password = document.getElementById('pass').value;
-    try {
-      if (reg) {
-        const r = await invoke('register', { email, password, name: document.getElementById('name').value.trim() });
-        if (r.status !== 201) throw new Error(errOf(r));
-      }
-      const r = await invoke('login', { email, password });
-      if (r.status !== 200) throw new Error(errOf(r));
-      S.logged = true;
-      S.homes = null;
-      go('#/homes');
-    } catch (e) {
-      toast(e.message || String(e));
-    } finally {
-      btn.disabled = false;
-    }
-  };
-}
-
 // ---------- danh sách nhà ----------
 
 async function viewHomes() {
   const r = await api('GET', '/v1/homes');
   S.homes = r.body.homes || [];
   $app.innerHTML = `
-  ${bar('Nhà của bạn', null, '<button class="link" id="out">Đăng xuất</button>')}
+  ${bar('Nhà của bạn', null, '<button class="link" data-go="#/account">Tài khoản</button>')}
   ${S.homes.length
     ? `<ul class="list">${S.homes.map((h) => `<li class="go" data-go="#/home/${h.id}"><div class="grow"><h3>${esc(h.name)}</h3><span class="tag">${ROLES[h.role] || esc(h.role)}</span></div><span class="muted">›</span></li>`).join('')}</ul>`
-    : '<p class="empty">Chưa có nhà nào. Tạo nhà mới, hoặc nhờ chủ nhà thêm email của bạn.</p>'}
+    : '<p class="empty">Chưa có nhà nào. Tạo nhà mới, hoặc nhờ chủ nhà thêm email hay số điện thoại của bạn.</p>'}
   <h2>Tạo nhà mới</h2>
   <form id="newhome" class="row"><input id="hname" placeholder="Ví dụ: Nhà Đà Lạt" required aria-label="Tên nhà"><button class="primary" style="flex:0 0 auto">Tạo nhà</button></form>`;
-  document.getElementById('out').onclick = async () => {
-    await invoke('logout');
-    S.logged = false;
-    go('#/login');
-  };
   document.getElementById('newhome').onsubmit = async (ev) => {
     ev.preventDefault();
     const r = await api('POST', '/v1/homes', { name: document.getElementById('hname').value.trim() });
@@ -332,7 +276,8 @@ function viewDevice(d) {
   const v = d.reported || {};
   const keys = ORDER.filter((k) => v[k] !== undefined).concat(Object.keys(v).filter((k) => !READINGS[k]));
   const histOk = can(HISTORY);
-  const codes = irCodes(d.id);
+  const codes = S.ir[d.id] || [];
+  if (!S.ir[d.id]) loadIr(d);
   $app.innerHTML = `
   ${bar(devName(d), `#/home/${h.id}`, liveBadge())}
   <p class="muted"><span class="dot ${d.online ? 'on' : 'off'}" data-online="${esc(d.id)}" style="display:inline-block"></span>
@@ -368,8 +313,8 @@ function viewDevice(d) {
 
   <h2>Điều khiển hồng ngoại</h2>
   <div class="panel">
-    ${codes.length ? `<ul class="list" style="margin-bottom:12px">${codes.map((c, i) => `<li><div class="grow">${esc(c.name)}</div><button data-ir="${i}">Phát</button><button class="link danger" data-irdel="${i}" aria-label="Xoá ${esc(c.name)}">Xoá</button></li>`).join('')}</ul>` : '<p class="small muted">Chưa có mã nào. Bấm "Học mã mới" rồi bấm nút trên điều khiển, hướng vào thiết bị.</p>'}
-    <div class="row"><button data-learn>${S.learning?.device === d.id ? 'Đang chờ mã…' : 'Học mã mới'}</button><button data-paste>Dán mã Pronto</button></div>
+    ${codes.length ? `<ul class="list" style="margin-bottom:12px">${codes.map((c, i) => `<li><div class="grow">${esc(c.name)}</div><button data-ir="${i}">Phát</button>${can(MANAGE) ? `<button class="link danger" data-irdel="${i}" aria-label="Xoá ${esc(c.name)}">Xoá</button>` : ''}</li>`).join('')}</ul>` : `<p class="small muted">${S.ir[d.id] ? 'Chưa có mã nào.' : 'Đang tải mã đã lưu…'}${can(MANAGE) ? ' Bấm "Học mã mới" rồi bấm nút trên điều khiển, hướng vào thiết bị.' : ''}</p>`}
+    ${can(MANAGE) ? `<div class="row"><button data-learn>${S.learning?.device === d.id ? 'Đang chờ mã…' : 'Học mã mới'}</button><button data-paste>Dán mã Pronto</button></div>` : ''}
     <div class="result" data-result></div>
   </div>
 
@@ -392,12 +337,14 @@ function viewDevice(d) {
   if (vol) vol.onchange = () => command(d, 'volume', { level: Number(vol.value) }, resultIn(vol));
   $app.querySelectorAll('[data-ir]').forEach((b) => (b.onclick = () => command(d, 'ir_send', { pronto: codes[b.dataset.ir].pronto }, resultIn(b))));
   $app.querySelectorAll('[data-irdel]').forEach((b) => (b.onclick = async () => {
-    if (!(await ask(`Xoá mã "${codes[b.dataset.irdel].name}"?`, { ok: 'Xoá' }))) return;
-    codes.splice(Number(b.dataset.irdel), 1);
-    saveIr(d.id, codes);
-    viewDevice(d);
+    const c = codes[b.dataset.irdel];
+    if (!(await ask(`Xoá mã "${c.name}"? Mọi thành viên sẽ không thấy mã này nữa.`, { ok: 'Xoá' }))) return;
+    const r = await api('DELETE', `/v1/homes/${h.id}/devices/${encodeURIComponent(d.id)}/ir-codes/${encodeURIComponent(c.id)}`);
+    if (r.status !== 204) return toast(errOf(r));
+    loadIr(d);
   }));
-  $app.querySelector('[data-learn]').onclick = async (ev) => {
+  const learn = $app.querySelector('[data-learn]');
+  if (learn) learn.onclick = async (ev) => {
     const out = resultIn(ev.target);
     const ok = await command(d, 'ir_learn', {}, out);
     if (!ok) return;
@@ -405,7 +352,8 @@ function viewDevice(d) {
     ev.target.textContent = 'Đang chờ mã…';
     say(out, 'Hướng điều khiển vào thiết bị và bấm nút cần học (trong 30 giây).');
   };
-  $app.querySelector('[data-paste]').onclick = async () => {
+  const paste = $app.querySelector('[data-paste]');
+  if (paste) paste.onclick = async () => {
     const pronto = await ask('Dán mã hồng ngoại dạng Pronto (0000 006D …)', { input: true, ok: 'Tiếp tục' });
     if (pronto && /^[0-9a-f]{4}( [0-9a-f]{4})+$/i.test(pronto.trim())) addIr(d, pronto.trim());
     else if (pronto) toast('Mã Pronto gồm các nhóm 4 chữ số hex, cách nhau bằng dấu cách.');
@@ -420,17 +368,20 @@ function say(el, msg, cls = '') {
   el.textContent = msg;
 }
 
-// Mã hồng ngoại đã học lưu trên máy này (máy chủ chưa có nơi lưu, xem app/README.md).
-const irCodes = (dev) => { try { return JSON.parse(localStorage.getItem(`ir:${dev}`)) || []; } catch { return []; } };
-const saveIr = (dev, list) => { try { localStorage.setItem(`ir:${dev}`, JSON.stringify(list)); } catch {} };
+// Mã hồng ngoại đã học lưu trên máy chủ, dùng chung cho mọi thành viên của nhà.
+const onDevice = (d) => location.hash === `#/home/${S.home?.id}/dev/${encodeURIComponent(d.id)}`;
+async function loadIr(d) {
+  const r = await api('GET', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(d.id)}/ir-codes`).catch(() => null);
+  S.ir[d.id] = r?.status === 200 ? r.body.codes || [] : [];
+  if (onDevice(d) && !document.querySelector('.modal')) viewDevice(findDev(d.id) || d);
+}
 async function addIr(d, pronto) {
   const name = await ask('Đặt tên cho mã này (ví dụ: TV bật/tắt)', { input: true, ok: 'Lưu mã' });
   if (!name) return;
-  const list = irCodes(d.id);
-  list.push({ name: name.trim(), pronto });
-  saveIr(d.id, list);
+  const r = await api('POST', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(d.id)}/ir-codes`, { name: name.trim(), pronto });
+  if (![200, 201].includes(r.status)) return toast(errOf(r));
   toast(`Đã lưu mã "${name.trim()}".`);
-  if (location.hash.includes(`/dev/${encodeURIComponent(d.id)}`) && !location.hash.includes('/h/')) viewDevice(findDev(d.id) || d);
+  loadIr(d);
 }
 
 // Gửi lệnh qua máy chủ, chờ bo xác nhận; bo mất kết nối (409) thì đề nghị gửi qua Bluetooth.
@@ -550,12 +501,12 @@ function viewMembers() {
   ${bar(h.name, '#/homes')}
   <div class="tabs" role="tablist"><button role="tab" aria-selected="false" data-go="#/home/${h.id}">Thiết bị</button><button role="tab" aria-selected="true">Thành viên</button></div>
   <h2>Thành viên</h2>
-  <ul class="list">${members.map((m) => `<li><div class="grow"><h3>${esc(m.name || m.email)}</h3>
-    <span class="tag">${ROLES[m.role] || esc(m.role)}${m.name ? ` · ${esc(m.email)}` : ''}${m.expires ? ` · hết hạn ${new Date(m.expires * 1000).toLocaleDateString('vi-VN')}` : ''}</span></div>
+  <ul class="list">${members.map((m) => `<li><div class="grow"><h3>${esc(m.name || m.email || phoneText(m.phone))}</h3>
+    <span class="tag">${ROLES[m.role] || esc(m.role)}${m.name ? ` · ${esc(m.email || phoneText(m.phone))}` : ''}${m.expires ? ` · hết hạn ${new Date(m.expires * 1000).toLocaleDateString('vi-VN')}` : ''}</span></div>
     ${m.role !== 'owner' && !(m.role === 'admin' && h.role !== 'owner') ? `<button class="link danger" data-remove="${esc(m.id)}">Gỡ</button>` : ''}</li>`).join('')}</ul>
   <h2>Thêm thành viên</h2>
   <form id="add" class="panel">
-    <label for="memail">Email đã có tài khoản iNIX</label><input id="memail" type="email" required inputmode="email">
+    <label for="memail">Email hoặc số điện thoại đã có tài khoản iNIX</label><input id="memail" required autocomplete="off">
     <label for="mrole">Vai trò</label><select id="mrole">${roles.map((r) => `<option value="${r}">${ROLES[r]}</option>`).join('')}</select>
     <div id="daysbox" hidden><label for="mdays">Số ngày được vào</label><input id="mdays" type="number" min="1" max="365" value="7" inputmode="numeric"></div>
     <p class="small muted" style="margin-top:10px">Khách và thợ lắp tự hết quyền sau số ngày đã chọn.</p>
@@ -566,7 +517,7 @@ function viewMembers() {
   role.onchange = () => (days.hidden = !['guest', 'installer'].includes(role.value));
   document.getElementById('add').onsubmit = async (ev) => {
     ev.preventDefault();
-    const body = { email: document.getElementById('memail').value.trim(), role: role.value };
+    const body = { ...idBody(document.getElementById('memail').value), role: role.value };
     if (!days.hidden) body.days = Number(document.getElementById('mdays').value);
     const r = await api('POST', `/v1/homes/${h.id}/members`, body);
     if (r.status !== 201) return toast(errOf(r));
@@ -576,7 +527,7 @@ function viewMembers() {
   };
   $app.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = async () => {
     const m = members.find((x) => String(x.id) === b.dataset.remove);
-    if (!(await ask(`Gỡ ${m.name || m.email} khỏi nhà? Khoá Bluetooth của mọi thiết bị trong nhà sẽ được đổi.`, { ok: 'Gỡ thành viên' }))) return;
+    if (!(await ask(`Gỡ ${m.name || m.email || m.phone} khỏi nhà? Khoá Bluetooth của mọi thiết bị trong nhà sẽ được đổi.`, { ok: 'Gỡ thành viên' }))) return;
     const r = await api('DELETE', `/v1/homes/${h.id}/members/${m.id}`);
     if (r.status !== 204) return toast(errOf(r));
     await ensureHome(h.id, true);
@@ -632,9 +583,12 @@ function viewClaim() {
   $app.innerHTML = `
   ${bar('Thêm thiết bị', `#/home/${h.id}`)}
   <form id="claim" class="panel">
-    ${isPhone() && T.barcodeScanner ? '<button type="button" class="primary" id="scan" style="width:100%">Quét mã QR trên nhãn</button><p class="small muted" style="margin:10px 0 0">Hoặc nhập tay hai mã in trên nhãn:</p>' : '<p class="small muted" style="margin:0">Nhập hai mã in trên nhãn thiết bị:</p>'}
+    ${isPhone() && T.barcodeScanner ? '<button type="button" class="primary" id="scan" style="width:100%">Quét mã QR trên nhãn</button><p class="small muted" style="margin:10px 0 0">Hoặc nhập tay hai mã in trên nhãn:</p>' : '<p class="small muted" style="margin:0">Nhập mã thiết bị và mã in trên nhãn:</p>'}
     <label for="cid">Mã thiết bị</label><input id="cid" required autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="ix…" pattern="[iI][xX][a-zA-Z0-9]{12}">
-    <label for="ccode">Mã nhận</label><input id="ccode" required autocapitalize="none" autocomplete="off" spellcheck="false" minlength="10" maxlength="10">
+    <label for="ccode">Mã trên nhãn</label><input id="ccode" required autocapitalize="none" autocomplete="off" spellcheck="false" minlength="10" maxlength="10">
+    <details class="small" style="margin-top:10px"><summary>Mua lại thiết bị đã qua sử dụng?</summary>
+      <label for="ctransfer">Mã nhận từ chủ cũ</label><input id="ctransfer" autocapitalize="none" autocomplete="off" spellcheck="false" minlength="10" maxlength="10">
+      <p class="muted">Nạp Wi-Fi vẫn dùng mã trên nhãn.</p></details>
     <label for="cname">Tên thiết bị</label><input id="cname" placeholder="Ví dụ: Cảm biến phòng khách">
     <label for="croom">Phòng</label><select id="croom"><option value="">Chưa xếp phòng</option>${h.rooms.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select>
     ${isPhone() ? `
@@ -670,13 +624,14 @@ function viewClaim() {
     const out = ev.target.querySelector('[data-result]');
     const btn = ev.target.querySelector('.actions button');
     const device_id = document.getElementById('cid').value.trim().toLowerCase();
-    const claim_code = document.getElementById('ccode').value.trim().toLowerCase();
+    const setup = document.getElementById('ccode').value.trim().toLowerCase();
+    const claim_code = document.getElementById('ctransfer').value.trim().toLowerCase() || setup;
     const ssid = document.getElementById('ssid')?.value.trim();
     btn.disabled = true;
     try {
       if (ssid) {
         say(out, 'Đang nạp Wi-Fi qua Bluetooth…');
-        await invoke('ble_provision', { device: device_id, claimCode: claim_code, ssid, password: document.getElementById('wpass').value });
+        await invoke('ble_provision', { device: device_id, setupCode: setup, ssid, password: document.getElementById('wpass').value });
         say(out, 'Thiết bị đã vào mạng Wi-Fi. Đang thêm vào nhà…');
       }
       const room = document.getElementById('croom').value;
@@ -773,6 +728,8 @@ window.addEventListener('hashchange', () => {
 (async () => {
   const s = await invoke('session');
   S.logged = s.logged_in;
+  S.locked = s.locked;
+  S.config = s;
   S.server = s.server;
   await T.event.listen('cloud-event', (e) => onEvent(e.payload));
   if (!location.hash || location.hash === '#/login') location.hash = S.logged ? '#/homes' : '#/login';

@@ -24,6 +24,8 @@
 	<string>iNIX dùng Bluetooth để nạp Wi-Fi cho thiết bị mới và điều khiển thiết bị ở gần khi thiết bị mất kết nối Internet.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>iNIX dùng máy ảnh để quét mã QR trên nhãn thiết bị.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>iNIX dùng Face ID để mở khoá app và đăng nhập bằng passkey.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIRequiredDeviceCapabilities</key>

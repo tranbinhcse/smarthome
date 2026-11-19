@@ -2,7 +2,7 @@ name: inix-app
 options:
   bundleIdPrefix: vn.inix.smarthome
   deploymentTarget:
-    iOS: 15.0
+    iOS: 17.4
 fileGroups: [../../src]
 configs:
   debug: debug
@@ -60,8 +60,12 @@ targets:
         CFBundleVersion: "0.1.0"
         NSBluetoothAlwaysUsageDescription: iNIX dùng Bluetooth để nạp Wi-Fi cho thiết bị mới và điều khiển thiết bị ở gần khi thiết bị mất kết nối Internet.
         NSCameraUsageDescription: iNIX dùng máy ảnh để quét mã QR trên nhãn thiết bị.
+        NSFaceIDUsageDescription: iNIX dùng Face ID để mở khoá app và đăng nhập bằng passkey.
     entitlements:
       path: inix-app_iOS/inix-app_iOS.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
+        com.apple.developer.associated-domains: ["webcredentials:inix.vn"]
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full

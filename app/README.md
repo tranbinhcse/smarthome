@@ -45,7 +45,7 @@ cd src-tauri && cargo test
 - `ble/fake.rs`: bo giả chép theo `esp_srp.c` và `security2.c` (chỉ giữ salt + verifier, nonce = 8 byte phiên + bộ đếm):
   bắt tay, sai khoá, nhiều lệnh liên tiếp, bo ESP-IDF cũ (nonce cố định), nạp Wi-Fi và báo sai mật khẩu.
 - `ble/proto.rs`: byte protobuf so với bản dựng tay theo đặc tả mã hoá.
-- `cloud.rs`: tách SSE, lọc đường dẫn; test sống (bỏ qua mặc định) chạy với máy chủ và `simdev` thật:
+- `cloud.rs`: tách SSE, lọc đường dẫn, PKCE theo RFC 7636 phụ lục B; test sống (bỏ qua mặc định) chạy với máy chủ và `simdev` thật:
 
 ```bash
 INIX_LIVE=http://127.0.0.1:8080 INIX_LIVE_SENSOR=ix…:<mã nhận> INIX_LIVE_OFFLINE=ix…:<mã nhận> \
@@ -63,18 +63,42 @@ INIX_LIVE=http://127.0.0.1:8080 INIX_LIVE_SENSOR=ix…:<mã nhận> INIX_LIVE_OF
 Vì `esp_local_ctrl` và `wifi_provisioning` dùng chung protocomm Security 2, app tự viết một bản bằng Rust
 (`src/ble/`) cho cả hai; không cần thư viện Espressif cho app.
 
-## Đề xuất hợp đồng cho firmware (chưa có trong PROTOCOL.md)
+## Đăng nhập
 
-- `esp_local_ctrl` qua BLE: dịch vụ `76750145-8de7-4421-a193-d499dcc3b6ad`; endpoint theo ESP-IDF
-  (`esp_local_ctrl/version` 0xFF50, `/session` 0xFF51, `/control` 0xFF52; UUID đặc tính = UUID dịch vụ thay nhóm `0145`
-  bằng mã 16 bit). Tên quảng bá `iNIX-` + 4 ký tự cuối `device_id`. ESP-IDF ≥ 5.4 (Security 2 `sec_patch_ver` = 1).
-- Nạp Wi-Fi: `wifi_provisioning` scheme BLE với dịch vụ mặc định `1775244d-6b43-439b-877c-060f2d9bed07`, cùng tên
-  quảng bá `iNIX-xxxx`; Security 2 với **username = `device_id`**, password = mã nhận in trên nhãn.
-- QR trên nhãn: `ix…:<mã nhận>` (app cũng đọc `ix… <mã nhận>` hoặc URL có `?d=…&c=…`).
+Mọi route trả phiên (`/v1/auth/*`) đi qua lệnh `auth` của lõi: lõi cất token, giao diện chỉ nhận phần còn lại.
+
+| Cách | App làm | Plugin |
+|---|---|---|
+| Email + mật khẩu, số điện thoại + OTP | gọi thẳng máy chủ | — |
+| Google | lấy `id_token` bằng SDK native | `tauri-plugin-google-auth` 0.5.1 (iOS, Android) |
+| Apple | lấy `identityToken` (+ tên ở lần đầu); chỉ hiện trên máy Apple | `tauri-plugin-siwa` 1.0.0 (chỉ iOS) |
+| Zalo | lõi sinh PKCE + `state`, mở trang Zalo trong Custom Tab / ASWebAuthenticationSession, nhận `inix://auth/zalo?code=…&state=…`, gửi `{code, code_verifier}` | `tauri-plugin-auth-session` 0.2.2 |
+| Passkey | đưa `options.publicKey` của máy chủ cho plugin, gửi lại JSON WebAuthn chuẩn | `tauri-plugin-passkey` 0.1.0-alpha.1 (iOS, Android) |
+| Face ID / vân tay | bật ở màn Tài khoản: token chuyển từ kho khoá thường vào mục chỉ mở bằng sinh trắc (iOS: Keychain `.userPresence`; Android: Keystore + BiometricPrompt); lõi từ chối mọi lệnh tới khi mở khoá | `tauri-plugin-biometry` 0.2.8 |
+
+Cấu hình lúc dịch (biến môi trường, không ghi vào kho):
+
+- `INIX_GOOGLE_WEB_CLIENT_ID` (Android; thành `aud` của `id_token`), `INIX_GOOGLE_IOS_CLIENT_ID` (iOS). Máy chủ phải
+  nhận cả hai trong `INIX_GOOGLE_CLIENT_IDS`. iOS còn cần client ID đảo ngược trong `CFBundleURLSchemes`
+  (`gen/apple/project.yml`); Android cần client Android (tên gói + SHA-1 của khoá ký) trên Google Cloud.
+- `INIX_ZALO_APP_ID`; `INIX_ZALO_REDIRECT` (mặc định `https://inix.vn/auth/zalo`): trang này phải chuyển tiếp nguyên
+  `code` và `state` sang `inix://auth/zalo?…`.
+- `INIX_RP_ID` (mặc định `inix.vn`), phải khớp `plugins.passkey.allowedOrigins` trong `tauri.conf.json`.
+  `inix.vn` cần `/.well-known/apple-app-site-association` (`webcredentials`) và `/.well-known/assetlinks.json`
+  (`get_login_creds`, SHA-256 khoá ký); máy chủ phải thêm origin `android:apk-key-hash:…` vào `INIX_RP_ORIGINS`.
+
+Passkey kéo mức tối thiểu lên **iOS 17.4** và **Android 9 (API 28)**.
+
+## Hợp đồng với firmware
+
+Đã ghi vào `cloud/PROTOCOL.md` mục 2 và 5: dịch vụ `esp_local_ctrl` `76750145-8de7-4421-a193-d499dcc3b6ad`
+(endpoint 0xFF50–52), nạp Wi-Fi bằng dịch vụ mặc định của ESP-IDF với username SRP = `device_id`, password = mã trên
+nhãn, tên quảng bá `iNIX-xxxx`, ESP-IDF ≥ 5.4. QR trên nhãn: `ix…:<mã trên nhãn>` (app cũng đọc `ix… <mã>` hoặc URL
+có `?d=…&c=…`).
 
 ## Chưa làm
 
-- Mã hồng ngoại đã học chỉ lưu trên máy (localStorage): máy chủ chưa có API lưu mã/thiết bị hồng ngoại.
+- Chạy thật Google, Apple, Zalo, passkey: cần client ID, app ID Zalo, trang chuyển tiếp và tệp xác minh trên `inix.vn`.
 - Đổi tên, chuyển phòng cho thiết bị (`PATCH …/devices/{device}`), chọn hãng máy lạnh (`config`).
 - Quét Wi-Fi qua bo (`prov-scan`), thông báo đẩy.
 - Phần Bluetooth chưa chạy với bo thật (chưa có firmware); đã test lớp mã hoá và giao thức bằng bo giả.

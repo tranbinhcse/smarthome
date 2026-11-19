@@ -1,0 +1,7 @@
+{
+  "identifier": "ios",
+  "description": "Đăng nhập bằng Apple (chỉ iOS).",
+  "platforms": ["iOS"],
+  "windows": ["main"],
+  "permissions": ["siwa:default"]
+}

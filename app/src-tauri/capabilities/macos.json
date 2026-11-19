@@ -1,0 +1,7 @@
+{
+  "identifier": "macos",
+  "description": "Thử đăng nhập Zalo trên máy phát triển macOS.",
+  "platforms": ["macOS"],
+  "windows": ["main"],
+  "permissions": ["auth-session:default"]
+}
