@@ -2,10 +2,12 @@
 //! Giao thức thiết bị: PROTOCOL.md.
 
 pub mod api;
+pub mod auth;
 pub mod devlink;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -22,17 +24,60 @@ struct Link {
     generation: u64,
 }
 
+/// Cách gửi mã OTP. `Log` chỉ để phát triển (mã in ra log máy chủ); `Memory` cho test.
+// ponytail: chưa nối nhà cung cấp SMS brandname nào; thêm một nhánh gọi API của nhà cung cấp khi chủ nhà chọn.
+pub enum Sms {
+    Off,
+    Log,
+    Memory(Mutex<Vec<(String, String)>>),
+}
+
+pub struct Config {
+    pub admin_token: String,
+    /// Chu kỳ kiểm lại phiên và tư cách thành viên của luồng SSE đang mở.
+    pub recheck: Duration,
+    /// `aud` hợp lệ của id_token Google (client ID iOS, Android, web).
+    pub google_aud: Vec<String>,
+    /// `aud` hợp lệ của id_token Apple (bundle ID, Services ID).
+    pub apple_aud: Vec<String>,
+    /// (app_id, secret_key) của ứng dụng Zalo.
+    pub zalo: Option<(String, String)>,
+    pub zalo_oauth: String,
+    pub zalo_graph: String,
+    pub sms: Sms,
+    /// None = tắt passkey.
+    pub webauthn: Option<webauthn_rs::Webauthn>,
+}
+
+impl Config {
+    pub fn new(admin_token: String) -> Config {
+        Config {
+            admin_token,
+            recheck: Duration::from_secs(15),
+            google_aud: Vec::new(),
+            apple_aud: Vec::new(),
+            zalo: None,
+            zalo_oauth: "https://oauth.zaloapp.com".into(),
+            zalo_graph: "https://graph.zalo.me".into(),
+            sms: Sms::Off,
+            webauthn: None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct App(Arc<Inner>);
 
 pub struct Inner {
     pub db: PgPool,
-    admin_token: String,
-    /// Chu kỳ kiểm lại phiên và tư cách thành viên của luồng SSE đang mở.
-    pub recheck: std::time::Duration,
+    pub cfg: Config,
+    pub http: reqwest::Client,
     links: Mutex<(u64, HashMap<String, Link>)>,
-    // ponytail: kênh sự kiện trong RAM, một tiến trình; nhiều tiến trình thì cần LISTEN/NOTIFY của PostgreSQL.
+    // ponytail: kênh sự kiện, khoá công khai và phiên passkey nằm trong RAM của một tiến trình;
+    // nhiều tiến trình thì chuyển sang PostgreSQL (LISTEN/NOTIFY, bảng phiên).
     events: Mutex<HashMap<i64, broadcast::Sender<String>>>,
+    jwks: Mutex<HashMap<String, (jsonwebtoken::jwk::JwkSet, Instant)>>,
+    ceremonies: Mutex<HashMap<String, (auth::Ceremony, Instant)>>,
 }
 
 impl std::ops::Deref for App {
@@ -44,19 +89,24 @@ impl std::ops::Deref for App {
 
 impl App {
     /// Tạo bảng nếu chưa có rồi trả về App.
-    pub async fn new(db: PgPool, admin_token: String) -> sqlx::Result<App> {
-        App::with_recheck(db, admin_token, std::time::Duration::from_secs(15)).await
-    }
-
-    pub async fn with_recheck(db: PgPool, admin_token: String, recheck: std::time::Duration) -> sqlx::Result<App> {
+    pub async fn new(db: PgPool, cfg: Config) -> sqlx::Result<App> {
         sqlx::raw_sql(include_str!("../schema.sql")).execute(&db).await?;
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().expect("HTTP client");
         Ok(App(Arc::new(Inner {
             db,
-            admin_token,
-            recheck,
+            cfg,
+            http,
             links: Mutex::new((0, HashMap::new())),
             events: Mutex::new(HashMap::new()),
+            jwks: Mutex::new(HashMap::new()),
+            ceremonies: Mutex::new(HashMap::new()),
         })))
+    }
+
+    /// Nạp sẵn bộ khoá công khai của nhà cung cấp đăng nhập (dùng trong test; máy thật tự tải).
+    pub fn preload_jwks(&self, provider: &str, set: jsonwebtoken::jwk::JwkSet) {
+        let far = Instant::now() + Duration::from_secs(365 * 86400);
+        self.jwks.lock().unwrap().insert(provider.to_string(), (set, far));
     }
 
     /// Gửi sự kiện tới mọi app đang mở SSE của nhà này.

@@ -20,7 +20,11 @@ cargo run --release
 
 Thiếu `INIX_TLS_CERT`/`INIX_TLS_KEY` thì cổng MQTT chạy không TLS (chỉ để phát triển; máy chủ in cảnh báo).
 
-Đăng ký bo mới (nhân viên iNIX; `secret` và `claim_code` chỉ trả một lần, `secret` nạp vào bo, `device_id` + `claim_code` in lên nhãn):
+Đăng nhập (thiếu biến nào thì cách đó trả 503 "chưa cấu hình"): `INIX_GOOGLE_CLIENT_IDS`, `INIX_APPLE_CLIENT_IDS` (cách nhau dấu phẩy), `INIX_ZALO_APP_ID` + `INIX_ZALO_SECRET`, `INIX_RP_ID` + `INIX_RP_ORIGINS` (passkey, vd. `inix.vn` và `https://inix.vn`), `INIX_SMS=log` (in mã OTP ra log, chỉ để phát triển: chưa nối nhà cung cấp SMS).
+
+Dựng trên macOS cần OpenSSL của Homebrew cho thư viện passkey: `export OPENSSL_DIR=$(brew --prefix openssl@3)`.
+
+Đăng ký bo mới (nhân viên iNIX; `secret` và `setup_code` chỉ trả một lần, `secret` nạp vào bo, `device_id` + `setup_code` in lên nhãn):
 
 ```bash
 curl -X POST http://127.0.0.1:8080/v1/admin/devices -H "authorization: Bearer $INIX_ADMIN_TOKEN" \
@@ -39,13 +43,18 @@ SIM_MQTT=127.0.0.1:8883 SIM_ID=ix… SIM_SECRET=… cargo run --bin simdev
 
 | Route | Vai trò |
 |---|---|
-| `POST /v1/auth/register`, `POST /v1/auth/login`, `POST /v1/auth/logout`, `GET /v1/me` | |
+| `POST /v1/auth/register` `{email, password}`, `POST /v1/auth/login`, `POST /v1/auth/logout`, `GET /v1/me` | |
+| `POST /v1/auth/otp/request` `{phone}` → 202 (mã 6 số qua SMS, hết hạn 5 phút, gửi lại sau 60 giây, tối đa 10 lần/ngày); `POST /v1/auth/otp/verify` `{phone, code}` → phiên (tạo tài khoản nếu chưa có; sai 5 lần thì mã bị khoá) | |
+| `POST /v1/auth/oauth/google` và `/apple` `{id_token}` (Apple thêm `name` ở lần đầu); `/zalo` `{code, code_verifier}` (máy chủ tự đổi mã bằng secret) → phiên | |
+| `POST /v1/auth/passkey/start` `{email}` hoặc `{phone}` → `{ticket, options}`; `POST /v1/auth/passkey/finish` `{ticket, credential}` → phiên | |
+| `GET /v1/me/identities`; `POST /v1/me/identities/{google,apple,zalo}` (gắn), `DELETE …` (gỡ, phải còn ít nhất một cách đăng nhập); `POST /v1/me/phone` `{phone, code}` | đã đăng nhập |
+| `GET /v1/me/passkeys`; `POST /v1/me/passkeys/start` → `{ticket, options}`; `POST /v1/me/passkeys/finish` `{ticket, credential, name}`; `DELETE /v1/me/passkeys/{id}` | đã đăng nhập |
 | `GET /v1/homes`, `POST /v1/homes` (người tạo là chủ nhà) | đã đăng nhập |
 | `GET /v1/homes/{home}`, `/state`, `/events` (SSE; tự đóng khi mất quyền, kiểm lại mỗi 15 giây) | mọi thành viên |
-| `GET /v1/homes/{home}/devices/{device}/local-key` → `{ver, key, ble_name}` (khoá Bluetooth, PROTOCOL.md mục 5) | mọi thành viên |
+| `GET /v1/homes/{home}/devices/{device}/local-key` → `{ver, key, ble_name}` (khoá Bluetooth, PROTOCOL.md mục 5); `GET …/devices/{device}/ir-codes` → `{codes: [{id, name, pronto}]}` | mọi thành viên |
 | `GET /v1/homes/{home}/history?device=&key=&hours=` | owner, admin, member |
-| `POST /v1/homes/{home}/members` `{email, role, days}`, `DELETE …/members/{user}` | owner, admin |
-| `POST /v1/homes/{home}/rooms`, `POST …/devices/claim` `{device_id, claim_code}`, `PATCH …/devices/{device}` | owner, admin, installer |
+| `POST /v1/homes/{home}/members` `{email hoặc phone, role, days}`, `DELETE …/members/{user}` | owner, admin |
+| `POST /v1/homes/{home}/rooms`, `POST …/devices/claim` `{device_id, claim_code}` (lần đầu là mã cài đặt trên nhãn), `PATCH …/devices/{device}`, `POST/DELETE …/devices/{device}/ir-codes[/{code}]` `{name, pronto}` | owner, admin, installer |
 | `DELETE /v1/homes/{home}/devices/{device}` (trả mã nhận mới, xoá khoá Bluetooth) | owner, admin |
 | `POST /v1/homes/{home}/devices/{device}/commands` `{do, args}` → 202 `{id}`; 409 khi bo mất kết nối (app chuyển sang Bluetooth); `GET …/commands/{cmd}` | mọi thành viên |
 | `POST /v1/admin/devices` `{model}`, `POST /v1/admin/devices/{device}/block` `{blocked}` | token quản trị |
@@ -63,11 +72,15 @@ Cần `initdb` và `pg_ctl` (Homebrew: `brew install postgresql`); mỗi test d�
 - bo gửi số đo, nhận lệnh, trả ack, nhận khoá Bluetooth trùng khoá app lấy qua API; bo rớt thì lệnh trả 409;
 - gỡ thành viên: khoá Bluetooth đổi và tới bo ngay, người bị gỡ hết lấy được khoá, luồng SSE của họ đóng;
 - bo này không gửi được tin thay bo khác; bo bị khoá không nối được;
-- bo đổi chủ thì lịch sử cũ ở lại nhà cũ, mã nhận cũ hết hiệu lực;
+- OTP: đăng nhập bằng số điện thoại, chặn gửi lại sớm, khoá mã sau 5 lần sai; Google/Apple: từ chối token sai `aud`, sai `iss`, hết hạn, ký bằng khoá lạ; Zalo qua máy chủ Zalo giả; không tự gộp tài khoản theo email;
+- gắn/gỡ cách đăng nhập, không gỡ được cách cuối cùng; passkey đăng ký rồi đăng nhập bằng passkey phần mềm, không dùng lại được lượt cũ, người khác không hoàn tất được lượt của mình;
+- bo đổi chủ thì lịch sử và mã hồng ngoại cũ ở lại nhà cũ, mã nhận cũ hết hiệu lực;
 - quét mọi route trong `HOME_ROUTES`: chưa đăng nhập 401, người ngoài 404, vai trò thiếu 403.
 
 ## Chưa làm
 
+- Nối nhà cung cấp SMS brandname (đang chỉ có chế độ in mã ra log); xác minh email khi đăng ký bằng email; đăng nhập passkey không cần gõ email.
+- Gọi Zalo thật: đường dẫn và tên trường theo tài liệu OAuth v4 của Zalo qua nguồn phụ, chưa thử với tài khoản Zalo thật.
 - Cổng giọng nói `/v1/device/voice` (PROTOCOL.md mục 6), luật tự động, cảnh báo và thông báo, OTA.
 - Chứng chỉ thiết bị (đang dùng `secret` làm mật khẩu MQTT), giới hạn số lần thử đăng nhập và mã nhận, RLS trong PostgreSQL.
 - Số đo thô giữ 30 ngày bằng `DELETE` mỗi giờ; chưa có bảng gộp 5 phút và phân vùng.
