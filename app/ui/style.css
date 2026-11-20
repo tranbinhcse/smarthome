@@ -1030,7 +1030,9 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
   background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 30%, #000)) center/cover no-repeat; }
 .np-art > .ico { width: 64px; height: 64px; opacity: .9; }
 .np-title { display: flex; align-items: center; gap: 10px; text-align: center; margin-bottom: 10px; }
-.np-title .grow { display: grid; gap: 2px; padding-left: 44px; }
+.np-title .grow { display: grid; gap: 2px; }
+.np-title:has(.mheart) .grow { padding-left: 44px; } /* cân với nút tim bên phải; không có tim thì giữa thật */
+.srcseg .ico { width: 22px; height: 22px; }
 .np-title b { font-size: 21px; line-height: 1.25; }
 .np-title span { color: var(--muted); font-size: 14px; }
 .np-wave { position: relative; display: flex; align-items: center; gap: 2px; height: 46px; margin: 4px 0 2px; }

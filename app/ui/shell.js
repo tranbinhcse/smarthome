@@ -86,6 +86,8 @@ const PATHS = {
   shuffle: '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
   repeat: '<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  sd: '<path d="M9 2h9a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z"/><path d="M10 6v3M13.5 6v3M17 6v3"/>',
+  aux: '<path d="M12 2v3M10 5h4v6h-4zM9 11h6l-1 5h-4zM12 16v6"/>',
   next: '<path d="M5 4.5l10 7.5-10 7.5z"/><path d="M19 5v14"/>',
   prev: '<path d="M19 4.5L9 12l10 7.5z"/><path d="M5 5v14"/>',
 };

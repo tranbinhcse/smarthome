@@ -39,6 +39,9 @@ const T_AC_MODES = [['cool', 'Làm mát', 'snow'], ['heat', 'Sưởi', 'sun'], [
 const T_FANS = [['1', 'Gió 1'], ['2', 'Gió 2'], ['3', 'Gió 3'], ['auto', 'Tự động']];
 const SPEEDS = [['1', 'Tốc độ 1'], ['2', 'Tốc độ 2'], ['3', 'Tốc độ 3']];
 const SOURCES = { local: 'Trong máy', online: 'Trực tuyến', bluetooth: 'Bluetooth', aux: 'AUX' };
+// Nút chọn nguồn phát chỉ có biểu tượng (chữ rớt dòng trên điện thoại); tên nằm ở aria-label/title.
+const SOURCE_ICON = { local: 'sd', online: 'cloud', bluetooth: 'bt', aux: 'aux' };
+const srcSeg = (cur, cls = 'seg') => `<div class="${cls} srcseg">${Object.entries(SOURCES).map(([v, l]) => `<button aria-selected="${cur === v}" aria-label="${l}" title="${l}" data-set="${esc(JSON.stringify({ source: v, on: true }))}">${I[SOURCE_ICON[v]]}</button>`).join('')}</div>`;
 const COLORS = ['#ffffff', '#ffd27a', '#ff6b1a', '#f43f5e', '#a855f7', '#3b82f6', '#14b8a6', '#22d36b'];
 // Khoá cửa, cổng, cửa cuốn: khách và thợ lắp không điều khiển (máy chủ trả 403), app ẩn luôn nút.
 const LOCKS = ['door_lock', 'gate', 'rolling_door'];
@@ -404,7 +407,7 @@ function thingControl(t) {
     case 'tv': return `${big()}<div class="ptiles">${power}</div>${viaIr(t) ? steps('vol', 'Âm lượng') : slider('volume', s.volume ?? 30, 0, 100, 'Âm lượng')}`;
     case 'speaker':
       return `${big()}<div class="ptiles">${power}</div>${viaIr(t) ? steps('vol', 'Âm lượng') : slider('volume', s.volume ?? 30, 0, 100, 'Âm lượng')}
-        <h2>Nguồn phát</h2>${seg('source', Object.entries(SOURCES), raw.source, { on: true })}`;
+        <h2>Nguồn phát</h2>${srcSeg(raw.source)}`;
     case 'curtain':
       return `${big(s.position > 0 ? `Đang mở ${s.position}%` : 'Đã đóng')}${viaIr(t)
         ? `<div class="ptiles three"><button class="ptile" data-press="open">${I.curtain}<span>Mở</span></button><button class="ptile" data-press="stop">${I.pause}<span>Dừng</span></button><button class="ptile" data-press="close">${I.x}<span>Đóng</span></button></div>`

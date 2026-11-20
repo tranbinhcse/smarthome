@@ -199,7 +199,7 @@ function localExtras(z) {
   const t = findThing(z.thing);
   if (!t) return '';
   const src = t.state?.source;
-  return `<div class="np-local" data-thing="${esc(t.id)}"><div class="seg np-src">${Object.entries(SOURCES).map(([v, l]) => `<button aria-selected="${src === v}" data-set="${esc(JSON.stringify({ source: v, on: true }))}">${l}</button>`).join('')}</div>
+  return `<div class="np-local" data-thing="${esc(t.id)}">${srcSeg(src, 'seg np-src')}
     ${viaIr(t) ? `<button class="iconbtn np-mute" data-press="mute" aria-label="Tắt tiếng">${I.speaker}</button>` : ''}</div>`;
 }
 const localSkip = (z, dir) => {
