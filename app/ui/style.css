@@ -83,6 +83,10 @@ button:disabled { opacity: .5; cursor: default; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
 .wide { width: 100%; }
 label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 5px; }
+/* Ô chọn ảnh nhà/phòng: xem trước khung 16:10 (đúng khung app cắt) + nút chọn / về mặc định. */
+.photofield { display: flex; align-items: center; gap: 14px; }
+.pf-prev { flex: 0 0 auto; width: 132px; aspect-ratio: 16 / 10; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2) center / cover no-repeat; }
+.pf-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 input, select, textarea { font: inherit; width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); min-height: 48px; }
 input[type="range"] { padding: 0; min-height: 32px; accent-color: var(--accent); background: none; border: 0; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -750,7 +754,7 @@ body.homepage:not(.scrolled)::before { background: transparent; }
   :root[data-light="1"] :is(.homehero, .roomhero)::before { background: linear-gradient(rgb(255 255 255 / .14), rgb(255 255 255 / .14)), var(--img) 70% 40% / cover no-repeat;
     -webkit-mask-image: var(--side), var(--fade); -webkit-mask-composite: source-in;
     mask-image: var(--side), var(--fade); mask-composite: intersect; }
-  :root[data-light="1"] .homehero::before { background: url(img/home-day.jpg) 72% 45% / cover no-repeat; }
+  :root[data-light="1"] .homehero:not(.own)::before { background: url(img/home-day.jpg) 72% 45% / cover no-repeat; }
   :root[data-light="1"] :is(.homehero .homesel, .homehero .homesel h1, .roomhero .top h1) { color: var(--ink); }
   :root[data-light="1"] .homehero .homesel .ico { color: var(--muted); }
   :root[data-light="1"] .roomhero .top h1 { text-align: left; }

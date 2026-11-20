@@ -359,7 +359,7 @@ async function route() {
     // Nội dung cũ đã trượt ra khi vuốt đổi tab: tab mới dựng xong thì bỏ trạng thái kéo.
     $app.classList.remove('dragging', 'settle');
     $app.style.removeProperty('--dx');
-    if (S.home) { camThumbs(); fillSparks(); }
+    if (S.home) { camThumbs(); fillSparks(); fillPhotos(); }
     fabUpdate();
     if (nextAnim) {
       $app.classList.remove('in-left', 'in-right');

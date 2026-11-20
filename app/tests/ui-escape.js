@@ -9,10 +9,13 @@ global.navigator = { userAgent: 'node' };
 global.setInterval = () => 0; // music.js chạy đồng hồ tiến độ; trong phép thử không cần
 const src = ['app.js', 'things.js', 'music.js', 'screens.js'].map((f) => fs.readFileSync(`${ui}/${f}`, 'utf8')).join('\n') + `
 const I = new Proxy({}, { get: () => '<svg></svg>' });
-const pref = (k, d) => d, setPref = () => {};
+// Ảnh phòng giữ trên máy (§12): phòng 7 có ảnh hợp lệ, phòng khác bị cài chuỗi độc vào localStorage.
+const OK_PHOTO = 'data:image/png;base64,QUJD';
+const pref = (k, d) => (k === 'photo:room:1:7' ? OK_PHOTO : k.startsWith('photo:') ? 'data:image/png;base64,AA)"><img src=x onerror=alert(1)>' : d), setPref = () => {};
 const evil = 'x" onmouseover="alert(1)';
 // giống ensureHome: chuẩn hoá rồi vẽ
-const rooms = [{ id: evil, name: 'Phòng khách' }, { id: 7, name: 'Bếp', kind: 'x) ;}"><img src=x onerror=alert(1)>' }]
+const rooms = [{ id: evil, name: 'Phòng khách' }, { id: 7, name: 'Bếp', kind: 'x) ;}"><img src=x onerror=alert(1)>', photo: 'x" onmouseover="a' },
+  { id: 8, name: 'Ngủ', photo: 5 }, { id: 9, name: 'Tắm', photo: '"><img src=x>' }]
   .map((r) => ({ ...r, id: idNum(r.id), floor: 1 })).filter((r) => r.id != null);
 S.home = { id: 1, rooms, role: 'owner' };
 S.devices = [{ id: evil, reported: {} }, { id: 'ixabc', name: 'Bo', reported: {}, online: true }].filter((d) => DEV_ID.test(d.id));
@@ -36,7 +39,8 @@ const evilItem = { kind: 'track', id: 'abc123', uri: 'spotify:track:abc123', tit
 const mItems = [evilItem, { ...evilItem, kind: 'playlist' }, { ...evilItem, id: '"><img src=x>' }, { ...evilItem, kind: '"><b>' }].map(cleanItem).filter(Boolean);
 const li = libHtml({ recent: mItems, playlists: mItems, liked: mItems });
 Object.assign(S, saved);
-const bad = /onmouseover|onerror|<img|<b>/.test(html) || /onmouseover|onerror|<img/.test(hz) || !hz.includes('Rò rỉ khí gas')
+const photoOk = html.includes(OK_PHOTO) && html.includes('data-photov="5"') && !PHOTO_RE.test('data:image/png;base64,AA)') && roomImg(rooms[2]) === 'img/bathroom.jpg';
+const bad = !photoOk || /onmouseover|onerror|<img|<b>/.test(html) || /onmouseover|onerror|<img/.test(hz) || !hz.includes('Rò rỉ khí gas')
   || /onmouseover|<img/.test(mu) || !mu.includes('&lt;img') || S.music.zones.length !== 1 || /onmouseover|<img/.test(lo) || !lo.includes('&lt;img') || /onmouseover|<img/.test(li) || !li.includes('&lt;img') || mItems.length !== 2;
 console.log(bad ? 'ĐỎ: có chỗ chèn được mã' : 'XANH: không chèn được mã', '| phòng:', rooms.length, 'bo:', S.devices.length, 'thiết bị:', S.things.length, '| ảnh:', roomImg(rooms[0]));
 process.exitCode = bad ? 1 : 0;

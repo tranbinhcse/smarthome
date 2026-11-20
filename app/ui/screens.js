@@ -14,7 +14,115 @@ function roomKind(r) {
   return /ngủ/.test(n) ? 'bedroom' : /bếp|ăn/.test(n) ? 'kitchen' : /làm việc|văn phòng|đọc|học/.test(n) ? 'office'
     : /vườn|sân|ban công|cổng|hiên/.test(n) ? 'garden' : /tắm|vệ sinh|wc/.test(n) ? 'bathroom' : 'living';
 }
-const roomImg = (r) => `img/${roomKind(r)}.jpg`;
+const roomImg = (r) => photoOf('room', r) || `img/${roomKind(r)}.jpg`;
+
+// ---------- ảnh riêng của nhà / phòng (API §12) ----------
+// Máy chủ giữ ảnh; `photo` của nhà/phòng là số phiên bản (đổi mỗi lần đổi ảnh) nên dùng làm khoá bộ nhớ đệm. Máy chủ chưa có
+// route thì ảnh nằm trên chính máy này (localStorage). Thẻ cần ảnh mang data-photo="kind:id" data-photov="phiên bản".
+const photos = new Map(); // `${kind}:${id}:${v}` → data URL | null (đang tải / không có)
+const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const PHOTO_MAX = 500 * 1024;
+const photoV = (o) => (Number.isSafeInteger(o?.photo) && o.photo > 0 ? o.photo : 0);
+const photoPath = (kind, id) => (kind === 'home' ? `/v1/homes/${id}/photo` : `/v1/homes/${S.home.id}/rooms/${id}/photo`);
+const photoKey = (kind, id) => (kind === 'home' ? `photo:home:${id}` : `photo:room:${S.home.id}:${id}`);
+const photoAttr = (kind, o) => `data-photo="${kind}:${esc(o.id)}" data-photov="${photoV(o)}"`;
+function photoOf(kind, o) {
+  if (!o) return null;
+  if (photoV(o)) return photos.get(`${kind}:${o.id}:${photoV(o)}`) || null;
+  const v = pref(photoKey(kind, o.id), '');
+  return PHOTO_RE.test(v) ? v : null;
+}
+function showPhoto(el, src) {
+  if (el.matches('.homehero, .roomhero')) { el.style.setProperty('--img', `url(${src})`); el.classList.add('own'); }
+  else el.style.backgroundImage = `url(${src})`;
+}
+async function fillPhotos() {
+  for (const el of document.querySelectorAll('[data-photo]')) {
+    const [kind, id] = el.dataset.photo.split(':'), v = Number(el.dataset.photov) || 0;
+    if (!v || !['home', 'room'].includes(kind) || !idNum(id)) continue;
+    const k = `${kind}:${id}:${v}`;
+    if (!photos.has(k)) {
+      photos.set(k, null);
+      const r = await api('GET', photoPath(kind, id)).catch(() => null);
+      photos.set(k, r?.status === 200 && PHOTO_RE.test(r.body?.image || '') ? r.body.image : null);
+    }
+    if (photos.get(k) && el.isConnected) showPhoto(el, photos.get(k));
+  }
+}
+
+// Ảnh từ máy (iOS: chụp hoặc thư viện) → cắt giữa khung 16:10, tối đa 1600×1000 → JPEG ≤ 500 KB. null nếu bỏ chọn/không đọc được.
+function pickPhoto() {
+  return new Promise((ok) => {
+    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*' });
+    inp.onchange = () => {
+      const f = inp.files?.[0];
+      if (!f) return ok(null);
+      const fr = new FileReader(); // data: chứ không blob: — CSP chỉ cho ảnh 'self' và data:
+      fr.onload = () => shrinkPhoto(String(fr.result)).then(ok, () => { toast('Không đọc được ảnh này, chọn ảnh khác.'); ok(null); });
+      fr.onerror = () => ok(null);
+      fr.readAsDataURL(f);
+    };
+    inp.click();
+  });
+}
+async function shrinkPhoto(src) {
+  const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+  const R = 16 / 10, W = im.naturalWidth, H = im.naturalHeight;
+  const [sw, sh] = W / H > R ? [H * R, H] : [W, W / R];
+  for (const max of [1600, 1280, 960, 720]) {
+    const c = document.createElement('canvas');
+    c.width = Math.round(Math.min(max, sw));
+    c.height = Math.round(c.width / R);
+    c.getContext('2d').drawImage(im, (W - sw) / 2, (H - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+    for (const q of [0.86, 0.76, 0.66, 0.56]) {
+      const d = c.toDataURL('image/jpeg', q);
+      if (((d.length - d.indexOf(',') - 1) * 3) / 4 <= PHOTO_MAX) return d;
+    }
+  }
+  throw new Error('Ảnh quá lớn.');
+}
+// Lưu (data URL) hoặc bỏ ảnh riêng (null). Trả 'server' | 'local' (máy chủ chưa hỗ trợ: chỉ giữ trên máy này).
+async function savePhoto(kind, id, img) {
+  const r = await api(img ? 'POST' : 'DELETE', photoPath(kind, id), img ? { image: img } : undefined).catch(() => null);
+  const key = photoKey(kind, id);
+  if (r && [200, 201, 204].includes(r.status)) {
+    try { localStorage.removeItem(key); } catch {}
+    return 'server';
+  }
+  if (!r || unsupported(r)) {
+    if (img) setPref(key, img); else try { localStorage.removeItem(key); } catch {}
+    return 'local';
+  }
+  throw new Error(r.status === 413 ? 'Ảnh quá lớn.' : errOf(r));
+}
+// Ô chọn ảnh trong form: xem trước + "Chọn ảnh" + "Dùng ảnh mặc định". get() → undefined (không đổi) | null (về mặc định) | data URL.
+function photoField(box, cur, def, onPick) {
+  let pick;
+  const draw = () => {
+    const d = typeof def === 'function' ? def() : def;
+    const src = pick === undefined ? cur || d : pick || d;
+    const own = pick === undefined ? !!cur : !!pick;
+    box.innerHTML = `<span class="pf-prev" style="background-image:url(${esc(src)})"></span>
+      <div class="pf-acts"><button type="button" data-pf="pick">${own ? 'Đổi ảnh' : 'Chọn ảnh'}</button>${own ? '<button type="button" class="link" data-pf="none">Dùng ảnh mặc định</button>' : ''}</div>`;
+  };
+  box.onclick = async (ev) => {
+    const b = ev.target.closest('[data-pf]');
+    if (!b) return;
+    const d = b.dataset.pf === 'none' ? null : await pickPhoto();
+    if (d === null && b.dataset.pf !== 'none') return;
+    pick = d;
+    draw();
+    onPick?.(d);
+  };
+  draw();
+  return { get: () => pick, draw };
+}
+// Lưu ảnh đã chọn trong photoField sau khi lưu nhà/phòng; trả câu báo thêm (rỗng nếu không đổi ảnh).
+async function applyPhoto(kind, id, pick) {
+  if (pick === undefined) return '';
+  try { return (await savePhoto(kind, id, pick)) === 'local' ? ' Ảnh chỉ lưu trên máy này (máy chủ chưa hỗ trợ lưu ảnh).' : ''; }
+  catch (e) { return ` Chưa lưu được ảnh: ${msgOf(e)}`; }
+}
 
 // Trung bình số đo của các bo đang kết nối.
 function envOf(devs) {
@@ -64,7 +172,7 @@ async function viewHome() {
   const lost = all.filter((i) => !i.online).length;
   const askNotify = isPhone() && pref('notify-ask', '') !== 'done';
   $app.innerHTML = `<div class="home-cols"><div class="home-a">
-  <section class="homehero" style="--img:url(img/home.jpg)">
+  <section class="homehero${photoOf('home', h) ? ' own' : ''}" style="--img:url(${esc(photoOf('home', h) || 'img/home.jpg')})" ${photoAttr('home', h)}>
     <header class="greet">
       <button class="homesel grow" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
       ${liveBadge()}
@@ -310,7 +418,7 @@ function roomCard(r) {
   const on = its.filter((i) => i.t && isOn(i.t)).length;
   const t = envOf(S.devices.filter((d) => d.room_id === r.id)).nhiet_do;
   const hz = hazards(r.id)[0];
-  return `<button class="room${hz ? ' hzr' : ''}" style="background-image:url(${esc(roomImg(r))})" data-go="#/rooms/${esc(r.id)}">
+  return `<button class="room${hz ? ' hzr' : ''}" style="background-image:url(${esc(roomImg(r))})" ${photoAttr('room', r)} data-go="#/rooms/${esc(r.id)}">
     <div class="txt"><h3>${esc(r.name)}</h3><span>${its.length} thiết bị${t != null ? ` · ${deg(t)}` : ''}</span>${hz ? `<span class="hzb">${I.alert} ${esc(hz.title)}</span>` : on ? `<span class="on">${on} đang bật</span>` : ''}</div></button>`;
 }
 
@@ -338,7 +446,7 @@ async function viewRoomDetail(id) {
   if (seg()[1] !== String(id)) return;
   // Bố cục như Trang chủ: ảnh phòng + số đo, cảnh báo, không khí của phòng | nhóm thiết bị theo hàng vuốt ngang.
   $app.innerHTML = `<div class="home-cols"><div class="home-a">
-  <section class="roomhero" style="--img:url(${esc(roomImg(r))})">
+  <section class="roomhero${photoOf('room', r) ? ' own' : ''}" style="--img:url(${esc(roomImg(r))})" ${photoAttr('room', r)}>
     ${bar(r.name, true, can(MANAGE) ? `<button class="iconbtn" data-go="#/rooms/${id}/edit" aria-label="Sửa phòng">${I.edit}</button>` : '', `Tầng ${r.floor}`)}
     <div class="hero-env"><p>${its.length} thiết bị${on ? ` · ${on} đang bật` : ''}</p>
       <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div></div>
@@ -1286,14 +1394,27 @@ async function viewHomes() {
   S.homes = cleanHomes(r.body?.homes);
   $app.innerHTML = `${bar('Nhà của tôi', true)}
   <ul class="list">${S.homes.map((x) => `<li class="go" data-home="${x.id}"><span class="lead">${I.home}</span><div class="grow"><h3>${esc(x.name)}</h3><span class="tag">${ROLES[x.role] || esc(x.role)}</span></div>${x.id === S.home.id ? `<span class="accent-ico">${I.check}</span>` : ''}</li>`).join('')}</ul>
+  ${can(MANAGE) ? `<h2>Ảnh ${esc(S.home.name)}</h2><div class="panel"><div class="photofield" id="hphoto"></div></div>` : ''}
   <h2>Vào nhà được mời</h2>
   <form id="invite" class="row"><input id="icode" placeholder="Mã mời" required autocapitalize="none" autocomplete="off" spellcheck="false" aria-label="Mã mời"><button class="primary" style="flex:0 0 auto">Vào nhà</button></form>
   <p class="small muted" style="margin-top:8px">Mã nằm cuối liên kết mời (inix.vn/moi/…). Chủ nhà cũng có thể thêm thẳng email hoặc số điện thoại của bạn.</p>
   <h2>Tạo nhà mới</h2>
-  <form id="newhome" class="row"><input id="hname" placeholder="Ví dụ: Nhà Đà Lạt" required aria-label="Tên nhà"><button class="primary" style="flex:0 0 auto">Tạo nhà</button></form>`;
+  <form id="newhome" class="panel"><label for="hname">Tên nhà</label><input id="hname" placeholder="Ví dụ: Nhà Đà Lạt" required>
+    <label>Ảnh nhà</label><div class="photofield" id="nphoto"></div>
+    <div class="actions"><button class="primary wide">Tạo nhà</button></div></form>`;
   document.getElementById('invite').onsubmit = (ev) => { ev.preventDefault(); acceptInvite(document.getElementById('icode').value); };
   $app.querySelectorAll('[data-home]').forEach((li) => (li.onclick = () => switchHome(Number(li.dataset.home))));
-  document.getElementById('newhome').onsubmit = (ev) => { ev.preventDefault(); createHome(document.getElementById('hname').value.trim()); };
+  const npf = photoField(document.getElementById('nphoto'), null, 'img/home.jpg');
+  document.getElementById('newhome').onsubmit = (ev) => { ev.preventDefault(); createHome(document.getElementById('hname').value.trim(), npf.get()); };
+  const box = document.getElementById('hphoto');
+  if (box) {
+    // Ảnh nhà đang ở: chọn xong lưu luôn (không có nút Lưu riêng).
+    photoField(box, photoOf('home', S.home), 'img/home.jpg', async (pick) => {
+      const msg = await applyPhoto('home', S.home.id, pick);
+      await ensureHome(S.home.id, true).catch(() => {});
+      toast(msg.trim() || (pick ? 'Đã đổi ảnh nhà.' : 'Đã về ảnh mặc định.'));
+    });
+  }
 }
 
 // Mã mời: dán cả liên kết inix.vn/moi/<mã> cũng được.
@@ -1310,9 +1431,11 @@ async function acceptInvite(text) {
   nav('#/', { replace: true });
 }
 
-async function createHome(name) {
+async function createHome(name, photo) {
   const r = await api('POST', '/v1/homes', { name });
   if (r.status !== 201) return toast(errOf(r));
+  const extra = idNum(r.body?.id) ? await applyPhoto('home', idNum(r.body.id), photo) : '';
+  if (extra) toast(extra.trim());
   S.homes = null;
   haptic('success');
   stopEvents();
@@ -1324,10 +1447,12 @@ async function createHome(name) {
 function viewWelcome() {
   $app.innerHTML = `<div class="hero tall" style="background-image:url(img/home.jpg)"><div class="txt"><h1>Chào mừng tới iNIX</h1><p>Tạo nhà đầu tiên để thêm phòng và thiết bị.</p></div></div>
   <form id="newhome" class="panel" style="margin-top:16px"><label for="hname">Tên nhà</label><input id="hname" placeholder="Ví dụ: Nhà phố Quận 7" required>
+    <label>Ảnh nhà</label><div class="photofield" id="nphoto"></div>
     <div class="actions"><button class="primary wide">Tạo nhà</button></div></form>
   <p class="small muted center" style="margin-top:14px">Được mời vào nhà người khác? Nhờ chủ nhà thêm email hoặc số điện thoại của bạn, rồi kéo xuống để tải lại.</p>
   <p class="center"><button class="link" id="out">Đăng xuất</button></p>`;
-  document.getElementById('newhome').onsubmit = (ev) => { ev.preventDefault(); createHome(document.getElementById('hname').value.trim()); };
+  const npf = photoField(document.getElementById('nphoto'), null, 'img/home.jpg');
+  document.getElementById('newhome').onsubmit = (ev) => { ev.preventDefault(); createHome(document.getElementById('hname').value.trim(), npf.get()); };
   document.getElementById('out').onclick = signOut;
 }
 

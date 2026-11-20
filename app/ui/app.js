@@ -207,8 +207,12 @@ function viewRoom(id) {
     <label for="rname">Tên phòng</label><input id="rname" required maxlength="64" placeholder="Ví dụ: Phòng khách" value="${esc(room?.name ?? '')}">
     <label for="rkind">Loại phòng</label><select id="rkind">${Object.entries(ROOM_KINDS).map(([k, l]) => `<option value="${k}"${k === (room?.kind || roomKind({ name: room?.name || '' })) ? ' selected' : ''}>${l}</option>`).join('')}</select>
     <label for="floor">Tầng</label><input id="floor" type="number" value="${esc(room?.floor ?? 1)}" min="-5" max="100" inputmode="numeric">
+    <label>Ảnh phòng</label><div class="photofield" id="rphoto"></div>
     <div class="actions row"><button class="primary">${room ? 'Lưu' : 'Thêm phòng'}</button>${room ? '<button type="button" class="danger" id="rdel">Xoá phòng</button>' : ''}</div>
   </form>`;
+  const kindSel = document.getElementById('rkind');
+  const pf = photoField(document.getElementById('rphoto'), room ? photoOf('room', room) : null, () => `img/${roomKind({ kind: kindSel.value })}.jpg`);
+  kindSel.onchange = pf.draw;
   const done = async (msg) => {
     await ensureHome(h.id, true);
     toast(msg);
@@ -219,7 +223,9 @@ function viewRoom(id) {
     const body = { name: document.getElementById('rname').value.trim(), floor: Number(document.getElementById('floor').value) || 1, kind: document.getElementById('rkind').value };
     const r = room ? await api('PATCH', `/v1/homes/${h.id}/rooms/${room.id}`, body) : await api('POST', `/v1/homes/${h.id}/rooms`, body);
     if (![201, 204].includes(r.status)) return toast(errOf(r));
-    done(room ? 'Đã lưu phòng.' : 'Đã thêm phòng.');
+    const rid = room ? room.id : idNum(r.body?.id);
+    const extra = rid ? await applyPhoto('room', rid, pf.get()) : '';
+    done((room ? 'Đã lưu phòng.' : 'Đã thêm phòng.') + extra);
   };
   const del = document.getElementById('rdel');
   if (del) del.onclick = async () => {
