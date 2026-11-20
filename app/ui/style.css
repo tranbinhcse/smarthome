@@ -59,7 +59,6 @@ button.primary { background: var(--brand); color: var(--brand-ink); border-color
 button.danger { color: var(--bad); }
 button.link { border: 0; background: none; color: var(--brand); padding: 6px 0; min-height: 0; }
 button:disabled { opacity: .55; cursor: default; }
-.alt button:disabled { opacity: .6; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, var(--brand) 55%, transparent); outline-offset: 2px; }
 label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
 input, select, textarea { font: inherit; width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); min-height: 44px; }
@@ -76,7 +75,13 @@ form .actions { margin-top: 16px; }
 .auth h1 { font-size: 30px; margin-bottom: 4px; }
 .switch { margin-top: 18px; text-align: center; }
 .wide { width: 100%; }
-.alt { display: grid; gap: 10px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
+.alt-title { text-align: center; margin: 28px 0 12px; }
+.logos { display: flex; justify-content: center; gap: 16px; }
+.logo { width: 56px; height: 56px; min-height: 56px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--surface); }
+.logo svg { width: 28px; height: 28px; }
+.logo[data-oauth="zalo"] svg { width: 32px; height: 32px; }
+.logo#passkey { color: var(--brand); }
+.logo.soon-off { opacity: .45; }
 .check { display: flex; gap: 10px; align-items: center; color: var(--ink); font-size: 16px; margin: 0; }
 .check input { width: 22px; min-height: 22px; height: 22px; }
 

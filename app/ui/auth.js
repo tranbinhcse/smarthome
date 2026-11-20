@@ -2,8 +2,16 @@
 // lệnh `auth` của lõi Rust cất token, chỉ trả phần còn lại của phản hồi.
 
 const PROVIDERS = { zalo: 'Zalo', google: 'Google', apple: 'Apple' };
-// Đăng nhập qua Zalo/Google/Apple chờ cấu hình nhà cung cấp (client ID, trang chuyển tiếp): hiện mờ, ghi "sắp có".
+// Đăng nhập qua Zalo/Google/Apple chờ cấu hình nhà cung cấp (client ID, trang chuyển tiếp): logo mờ, chạm báo "sắp có".
 const SSO_READY = false;
+
+// Logo cho hàng đăng nhập khác (Google, Apple theo mẫu logo của hãng; Zalo là chữ trên nền xanh của hãng).
+const LOGOS = {
+  zalo: '<svg viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#0068FF"/><text x="24" y="29.5" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="14" fill="#fff">Zalo</text></svg>',
+  google: '<svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>',
+  apple: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.37 12.6c-.02-2.2 1.8-3.26 1.88-3.31-1.03-1.5-2.62-1.7-3.18-1.72-1.35-.14-2.64.8-3.33.8-.69 0-1.74-.78-2.87-.76-1.47.02-2.83.86-3.59 2.18-1.53 2.66-.39 6.6 1.1 8.76.73 1.06 1.6 2.24 2.73 2.2 1.1-.04 1.51-.71 2.84-.71 1.32 0 1.7.71 2.86.69 1.18-.02 1.93-1.07 2.65-2.13.84-1.22 1.18-2.41 1.2-2.47-.03-.01-2.3-.88-2.32-3.5zM14.19 6.13c.6-.73 1.01-1.75.9-2.76-.87.04-1.92.58-2.54 1.31-.56.64-1.05 1.68-.92 2.67.97.08 1.96-.49 2.56-1.22z"/></svg>',
+  passkey: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="4"/><path d="M2 21v-1a6 6 0 0 1 9.5-4.9"/><circle cx="17" cy="14.5" r="2.5"/><path d="M17 17v5M17 20h2"/></svg>',
+};
 const isApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
 const lastId = () => { try { return localStorage.getItem('last-id') || ''; } catch { return ''; } };
 const keepId = (id) => { try { localStorage.setItem('last-id', id); } catch {} };
@@ -68,9 +76,10 @@ function viewLogin(mode = 'phone', phone = '') {
     <p class="muted">Một tài khoản cho mọi ngôi nhà của bạn.</p>
     <div class="tabs" role="tablist"><button role="tab" data-mode="phone" aria-selected="${tab === 'phone'}">Số điện thoại</button><button role="tab" data-mode="email" aria-selected="${tab === 'email'}">Email</button></div>
     <form id="auth">${forms[mode]}</form>
-    <div class="alt">
-      ${Object.keys(PROVIDERS).filter((p) => p !== 'apple' || isApple()).map((p) => `<button data-oauth="${p}"${SSO_READY ? '' : ' disabled'}>Tiếp tục với ${PROVIDERS[p]}${SSO_READY ? '' : '<span class="soon">sắp có</span>'}</button>`).join('')}
-      <button id="passkey">Đăng nhập bằng passkey</button>
+    <p class="alt-title small muted">Hoặc đăng nhập bằng</p>
+    <div class="logos">
+      ${Object.keys(PROVIDERS).map((p) => `<button class="logo${SSO_READY ? '' : ' soon-off'}" data-oauth="${p}" aria-label="Đăng nhập bằng ${PROVIDERS[p]}${SSO_READY ? '' : ' (sắp có)'}">${LOGOS[p]}</button>`).join('')}
+      <button class="logo" id="passkey" aria-label="Đăng nhập bằng passkey">${LOGOS.passkey}</button>
     </div>
     <p class="switch small muted">Máy chủ: <button class="link small" id="server">${esc(S.server)}</button></p>
   </section>`;
@@ -118,7 +127,10 @@ function viewLogin(mode = 'phone', phone = '') {
       }
     });
   };
-  $app.querySelectorAll('[data-oauth]').forEach((b) => (b.onclick = () => busy(b, () => oauth(b.dataset.oauth, false))));
+  $app.querySelectorAll('[data-oauth]').forEach((b) => (b.onclick = () => {
+    if (!SSO_READY || (b.dataset.oauth === 'apple' && !isApple())) return toast(`Đăng nhập bằng ${PROVIDERS[b.dataset.oauth]} sắp có.`);
+    busy(b, () => oauth(b.dataset.oauth, false));
+  }));
   $('passkey').onclick = (ev) => busy(ev.target, async () => {
     const typed = $('phone')?.value || $('email')?.value || (otp ? phone : '');
     const id = typed.trim() || (await ask('Email hoặc số điện thoại của tài khoản', { input: true, value: lastId(), ok: 'Tiếp tục' }));
