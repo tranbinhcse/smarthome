@@ -315,7 +315,6 @@ function viewRoomDetail(id) {
   const r = rooms[i], prev = rooms[i - 1], next = rooms[i + 1];
   const its = items().filter((x) => x.room === id);
   const env = envOf(S.devices.filter((d) => d.room_id === id));
-  S.swipe = { left: next && `#/rooms/${next.id}`, right: prev && `#/rooms/${prev.id}` };
   const chip = (ic, v, l) => (v == null ? '' : `<span>${I[ic]}<b>${v}</b><small>${l}</small></span>`);
   $app.innerHTML = `
   <div class="roomhero" style="background-image:url(${esc(roomImg(r))})">

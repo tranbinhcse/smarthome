@@ -129,8 +129,9 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 
 - Thanh tab (chủ nhà duyệt theo hình "iNIX Smart — Tính năng đầy đủ"): Trang chủ · Phòng · Tự động · Thiết bị · Khác.
   Nút "+" ở đầu Trang chủ mở tấm: thêm thiết bị, kịch bản, lịch, phòng, mời người.
-- Vuốt ngang: giữa các tab; giữa các phòng; giữa tab Điều khiển/Lịch/Sử dụng/Cài đặt của thiết bị. Vuốt từ mép trái để quay
-  lại. Kéo xuống ở đầu trang để tải lại.
+- Vuốt ngang chỉ đổi tab tính năng trong cùng một trang (Kịch bản/Lịch/Điều kiện; Điều khiển/Lịch/Sử dụng/Cài đặt) và
+  nhóm thiết bị (lật tại chỗ); không lật cả trang (đổi phòng bằng nút ‹ ›). Vuốt từ mép trái để quay lại. Kéo xuống ở đầu
+  trang để tải lại.
 - Khác → Giao diện: màu chủ đạo (6 màu + tự chọn), chế độ Theo máy/Tối/Sáng; lưu trên máy, thanh trạng thái đổi theo.
 - Tận dụng máy: rung phản hồi (`tauri-plugin-haptics`), Face ID/vân tay trước khi mở khoá cửa, mở cổng, tắt an ninh
   (lệnh `confirm`), thông báo của hệ điều hành cho khói/rò nước/cửa mở (`tauri-plugin-notification`), bảng chia sẻ để
@@ -148,8 +149,9 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   Chạm thẻ mở tấm chi tiết của thiết bị. Trạng thái đổi qua SSE thì trang vẽ lại ngay.
 - Trang chủ: nhóm "Tất cả" gồm mục Yêu thích (ô ghim qua menu ⋮) rồi toàn bộ thiết bị. Trên màn rộng (≥1000 px) cột trái cố định, cột thiết
   bị giãn theo cửa sổ; trang Thiết bị và chi tiết phòng cũng là lưới ô (chạm biểu tượng để bật/tắt, chạm hai lần mở tấm).
-- Lật trang bằng vuốt: phần tử của trang cũ được chuyển (không chép) sang lớp ghost để iOS vẫn gửi sự kiện chạm tới khi
-  thả tay; ngón thứ hai hoặc `touchcancel` huỷ lượt lật. Tấm chi tiết mở thì trang dưới bị ghim, không cuộn theo.
+- Trong lúc vuốt chỉ dịch nội dung theo ngón tay, không dựng lại trang (kể cả khi có sự kiện mới): dựng lại sẽ gỡ phần tử
+  dưới ngón tay, iOS ngừng gửi sự kiện chạm và trang kẹt. Thả tay mới dựng tab mới; ngón thứ hai hoặc `touchcancel` đưa nội
+  dung về chỗ cũ. Tấm chi tiết mở thì trang dưới bị ghim, không cuộn theo.
 - Đang xử lý: chạy kịch bản có vòng quay quanh biểu tượng tới khi các bo xác nhận, xong loé màu nhấn, lỗi viền đỏ;
   bật/tắt thiết bị qua hub có vòng quay trên ô (và tấm chi tiết) tới khi hub xác nhận, hub báo lỗi thì trả trạng thái cũ.
   Vòng quay chỉ hiện nếu chờ quá 0,15 s. Điện thoại: Thao tác nhanh và Phòng nằm trước lưới thiết bị.

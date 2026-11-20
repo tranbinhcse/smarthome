@@ -727,14 +727,6 @@ body.homepage:not(.scrolled)::before { background: transparent; }
   .homehero { margin: 16px 0 14px; padding: 14px 18px 20px; border-radius: 26px; overflow: hidden; min-height: 320px; }
 }
 
-/* Lật trang theo ngón tay: lớp chụp trang cũ (ghost) và trang mới chạy cạnh nhau; đầu trang đứng yên. */
-main.ghost { position: fixed; z-index: 5; margin: 0; pointer-events: none; background: transparent; }
-main.ghost > :not(.top):not(.greet):not(.homesel):not(.utabs):not(.seg):not(.search) { transform: translate3d(var(--gx, 0px), 0, 0); }
-main.paging > :not(.top):not(.greet):not(.homesel):not(.utabs):not(.seg):not(.search) { transform: translate3d(var(--ax, 0px), 0, 0); }
-main.paging > :is(.top, .greet, .homesel, .utabs, .seg, .search) { visibility: hidden; }
-main.ghost.settle > *, main.paging.settle > * { transition: transform .22s cubic-bezier(.2, .9, .3, 1); }
-main.head-in > :is(.top, .greet, .homesel, .utabs, .seg, .search) { animation: head-in .2s ease-out; }
-@keyframes head-in { from { opacity: 0; } }
 /* Trang chủ: ảnh nhà là nội dung (trượt theo), lời chào nằm trong ảnh nên trượt cùng ảnh. */
 
 /* ---------- iPad 7–10 inch: Trang chủ hai cột khi nằm ngang ---------- */

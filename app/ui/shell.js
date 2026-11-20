@@ -274,7 +274,8 @@ const seg = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).
 // Trang có số liệu sống: sự kiện mới thì vẽ lại cả trang (khi không có hộp thoại, không đang nhập).
 function isLive() {
   const p = seg();
-  if (document.querySelector('.modal') || document.activeElement?.matches('input, select, textarea')) return false;
+  // Đang vuốt: không dựng lại trang (gỡ phần tử dưới ngón tay làm iOS mất sự kiện chạm).
+  if (touch || sliding || document.querySelector('.modal') || document.activeElement?.matches('input, select, textarea')) return false;
   return !p.length || (p[0] === 'rooms' && p[1] && !p[2]) || (p[0] === 'dev' && !p[2]) || p[0] === 'devices' && !p[1]
     || (p[0] === 'thing') || p[0] === 'panel' || (p[0] === 'more' && ['env', 'security'].includes(p[1]));
 }
@@ -332,8 +333,9 @@ async function route() {
   } catch (e) {
     toast(msgOf(e));
   } finally {
-    // Tab gốc: vuốt ngang sang tab kề bên (bỏ nút "+").
-
+    // Nội dung cũ đã trượt ra khi vuốt đổi tab: tab mới dựng xong thì bỏ trạng thái kéo.
+    $app.classList.remove('dragging', 'settle');
+    $app.style.removeProperty('--dx');
     if (S.home) { camThumbs(); fillSparks(); }
     if (nextAnim) {
       $app.classList.remove('in-left', 'in-right');
@@ -372,78 +374,33 @@ async function switchHome(id) {
 
 // ---------- cử chỉ ----------
 
-// Vuốt ngang kiểu lật trang: lúc bắt đầu vuốt, trang hiện tại được chụp thành lớp tĩnh (ghost) và trang đích được dựng
-// ngay phía sau; hai trang chạy cạnh nhau theo ngón tay. Thả qua ~1/4 màn (hoặc vuốt nhanh) thì trượt hẳn, không thì
-// bật về và dựng lại trang cũ. Đầu trang (tiêu đề, lời chào, tab con) đứng yên. Vuốt từ mép trái = quay lại.
-// Kéo xuống ở đầu trang → tải lại dữ liệu nhà.
+// Vuốt ngang chỉ đổi tab tính năng trong cùng một trang (Kịch bản/Lịch/Điều kiện; Điều khiển/Lịch/Sử dụng/Cài đặt) và
+// nhóm thiết bị, phòng trên bảng điều khiển (lật tại chỗ, S.pager). Không lật cả trang. Trong lúc vuốt chỉ dịch nội dung
+// theo ngón tay, không dựng lại gì: dựng lại sẽ gỡ phần tử dưới ngón tay, iOS ngừng gửi sự kiện chạm và trang kẹt giữa
+// chừng. Thả tay qua ~1/4 màn (hoặc vuốt nhanh) thì nội dung trượt ra rồi mới dựng tab mới. Đầu trang đứng yên.
+// Vuốt từ mép trái = quay lại. Kéo xuống ở đầu trang → tải lại dữ liệu nhà.
 let touch = null;
-let pager = null;
+let sliding = false;
 const $ptr = document.getElementById('ptr');
-const HEAD = '.top, .greet, .homesel, .utabs, .seg, .search';
-// Vuốt từ mép trái: quay lại trang trước; không có trang trước (mở thẳng vào trang con) thì về trang gốc của tab.
-const edgeBack = () => (stack.length > 1 ? 'back' : tabOf(location.hash) || '#/');
-const swipeTo = (s, dx) => (s.x < 28 && dx > 0 && !ROOTS.includes(location.hash || '#/') ? edgeBack() : dx < 0 ? S.swipe?.left : S.swipe?.right);
+// Vuốt từ mép trái: quay lại trang trước (back() tự về trang gốc của tab khi không có trang trước).
+const swipeTo = (s, dx) => (s.x < 28 && dx > 0 && !ROOTS.includes(location.hash || '#/') ? 'back' : dx < 0 ? S.swipe?.left : S.swipe?.right);
 async function goReplace(h) {
   history.replaceState(null, '', h);
   stack[stack.length - 1] = h;
   await route();
 }
-const nextRoute = () => new Promise((ok) => {
-  const h = () => { removeEventListener('hashchange', h); setTimeout(() => lastRoute.then(ok), 0); };
-  addEventListener('hashchange', h);
-});
-function pagerStart(to, dir) {
-  // Chuyển chính các phần tử của trang cũ sang lớp ghost (không chép): phần tử dưới ngón tay vẫn nằm trong trang nên
-  // iOS tiếp tục gửi touchmove/touchend. Chép rồi vẽ lại trang thì phần tử đó bị gỡ, sự kiện chạm mất, trang kẹt giữa chừng.
-  const r = $app.getBoundingClientRect();
-  const ghost = document.createElement('main');
-  ghost.className = 'ghost';
-  ghost.append(...$app.childNodes);
-  ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-  ghost.setAttribute('aria-hidden', 'true');
-  Object.assign(ghost.style, { top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, margin: '0', maxWidth: 'none' });
-  document.body.append(ghost);
-  const p = { ghost, to, dir, from: location.hash || '#/', y: window.scrollY };
-  pager = p;
-  $app.classList.add('paging');
-  $app.style.visibility = 'hidden'; // trang cũ còn trong main tới khi trang đích dựng xong: không cho lộ hai bản
-  pagerMove(0);
-  p.ready = (async () => {
-    try {
-      if (to === 'back') { const w = nextRoute(); history.back(); await w; } else await goReplace(to);
-      window.scrollTo(0, 0);
-    } finally {
-      $app.style.visibility = '';
-    }
-  })();
+function dragTo(dx) {
+  $app.classList.add('dragging');
+  $app.style.setProperty('--dx', `${dx}px`);
 }
-function pagerMove(dx) {
-  const W = window.innerWidth;
-  pager.ghost.style.setProperty('--gx', `${dx}px`);
-  $app.style.setProperty('--ax', `${dx + (pager.dir < 0 ? W : -W)}px`);
-}
-async function pagerEnd(commit) {
-  const p = pager;
-  if (!p || p.ending) return;
-  p.ending = true;
-  const W = window.innerWidth;
-  await p.ready;
-  p.ghost.classList.add('settle');
+// Thả tay: trượt nội dung về chỗ cũ (out = 0) hoặc ra hẳn một bên (route() dọn trạng thái kéo khi tab mới đã dựng).
+function dragEnd(out) {
   $app.classList.add('settle');
-  p.ghost.style.setProperty('--gx', commit ? `${p.dir * W}px` : '0px');
-  $app.style.setProperty('--ax', commit ? '0px' : `${p.dir < 0 ? W : -W}px`);
-  await new Promise((ok) => setTimeout(ok, 230));
-  if (!commit) {
-    $app.style.visibility = 'hidden';
-    if (p.to === 'back') { const w = nextRoute(); history.forward(); await w; } else await goReplace(p.from);
-    window.scrollTo(0, p.y);
-    $app.style.visibility = '';
-  }
-  $app.classList.remove('paging', 'settle');
-  $app.style.removeProperty('--ax');
-  p.ghost.remove();
-  if (pager === p) pager = null;
-  if (commit) { $app.classList.add('head-in'); setTimeout(() => $app.classList.remove('head-in'), 260); }
+  $app.style.setProperty('--dx', `${out}px`);
+  return new Promise((ok) => setTimeout(() => {
+    if (!out) { $app.classList.remove('dragging', 'settle'); $app.style.removeProperty('--dx'); }
+    ok();
+  }, 200));
 }
 // Lật trang tại chỗ (kiểu Smart Life): màn khai báo S.pager = {el, keys, cur(), html(key), commit(key)}; vuốt trên el thì
 // trang kề (nhóm/phòng bên cạnh) được dựng sẵn sát cạnh, hai trang chạy theo ngón tay; thả qua ~1/4 thì sang hẳn.
@@ -484,11 +441,11 @@ function ipEnd(st, commit) {
   }, 230);
 }
 document.addEventListener('touchstart', (e) => {
-  // Ngón thứ hai chạm xuống giữa lúc lật trang: huỷ lượt lật, không để trang kẹt giữa chừng.
+  // Ngón thứ hai chạm xuống giữa lúc vuốt: huỷ lượt vuốt, đưa nội dung về chỗ cũ.
   if (touch?.ip) ipEnd(touch.ip, false);
-  if (pager) pagerEnd(false);
+  else if (touch?.axis === 'x') dragEnd(0);
   const t = e.touches[0];
-  if (pager || e.touches.length !== 1 || scanning || document.querySelector('.modal')) return (touch = null);
+  if (sliding || e.touches.length !== 1 || scanning || document.querySelector('.modal')) return (touch = null);
   const free = !e.target.closest('input, select, textarea, .hscroll, .noswipe, [type="range"]');
   touch = { x: t.clientX, y: t.clientY, at: Date.now(), free, axis: null, dx: 0, dy: 0,
     inPager: !!(S.pager?.el?.isConnected && S.pager.el.contains(e.target)),
@@ -514,20 +471,11 @@ document.addEventListener('touchmove', (e) => {
     if (!touch.ip) touch.ip = ipStart(touch.dx < 0 ? -1 : 1);
     return ipMove(touch.ip, touch.dx);
   }
-  if (!touch.to) {
-    touch.to = swipeTo(touch, touch.dx) || 'none';
-    if (touch.to !== 'none') pagerStart(touch.to, touch.dx < 0 ? -1 : 1);
-  }
-  if (touch.to === 'none') {
-    // Không có trang kề: kéo co giãn nhẹ rồi bật về.
-    $app.classList.add('dragging');
-    $app.style.setProperty('--dx', `${touch.dx * 0.2}px`);
-  } else if (pager) {
-    // Không cho kéo ngược quá chỗ cũ.
-    pagerMove(pager.dir < 0 ? Math.min(0, touch.dx) : Math.max(0, touch.dx));
-  }
+  if (!touch.to) { touch.to = swipeTo(touch, touch.dx) || 'none'; touch.dir = Math.sign(touch.dx); }
+  // Không có tab kề: kéo co giãn nhẹ rồi bật về. Có: theo ngón tay, không cho kéo ngược quá chỗ cũ.
+  dragTo(touch.to === 'none' ? touch.dx * 0.2 : touch.dir < 0 ? Math.min(0, touch.dx) : Math.max(0, touch.dx));
 }, { passive: false });
-document.addEventListener('touchend', () => {
+document.addEventListener('touchend', async () => {
   if (!touch) return;
   const s = touch;
   touch = null;
@@ -543,23 +491,20 @@ document.addEventListener('touchend', () => {
     if (commit) haptic('select');
     return ipEnd(s.ip, commit);
   }
-  if (s.to === 'none' || !pager || pager.ending) {
-    $app.classList.add('settle');
-    $app.style.setProperty('--dx', '0px');
-    setTimeout(() => $app.classList.remove('dragging', 'settle'), 220);
-    return;
-  }
   const fast = Math.abs(s.dx) / Math.max(1, Date.now() - s.at) > 0.5;
-  const commit = Math.sign(s.dx) === pager.dir && (Math.abs(s.dx) > window.innerWidth * 0.25 || fast);
-  if (commit) haptic('select');
-  pagerEnd(commit);
+  const commit = s.to !== 'none' && Math.sign(s.dx) === s.dir && (Math.abs(s.dx) > window.innerWidth * 0.25 || fast);
+  if (!commit) return dragEnd(0);
+  haptic('select');
+  // Chỉ chặn chạm trong 0,2 s nội dung trượt ra; không chờ tab mới tải dữ liệu (mạng chậm không làm app đơ).
+  sliding = true;
+  await dragEnd(s.dir * window.innerWidth);
+  sliding = false;
+  if (s.to === 'back') back(); else { nextAnim = s.dir < 0 ? 'in-left' : 'in-right'; goReplace(s.to); }
 });
 document.addEventListener('touchcancel', () => {
   if (touch?.ip) ipEnd(touch.ip, false);
-  if (pager) pagerEnd(false);
+  else if (touch?.axis === 'x') dragEnd(0);
   touch = null;
-  $app.classList.remove('dragging', 'settle');
-  $app.style.setProperty('--dx', '0px');
   $ptr.hidden = true;
 });
 async function refresh() {
