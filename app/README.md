@@ -83,6 +83,7 @@ Máy chủ thử và bo giả lập: xem `cloud/README.md` (PostgreSQL tạm d�
 cd src-tauri && cargo test
 node tests/ui-escape.js ui   # dữ liệu máy chủ độc (id, loại phòng/thiết bị, tên trong thẻ cảnh báo, nhạc) không chèn được mã
 node tests/ai-intent.js ui   # Trợ lý hiểu đúng lệnh tiếng Việt (mọi từ chỉ loại thiết bị)
+node tests/load-order.js ui  # tệp nạp trước shell.js không dùng biến của tệp sau ngay lúc nạp (I, $tabbar…)
 sh tests/ipa-server.sh src-tauri/gen/apple/build/arm64/iNIX.ipa   # IPA phát hành trỏ về máy chủ công khai
 ```
 
@@ -171,6 +172,9 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   lạnh; mở/khoá cửa (vẫn hỏi Face ID); chạy kịch bản; hỏi nhiệt độ, độ ẩm, không khí, thiết bị đang bật. Mic: nút đọc chính
   tả của bàn phím iOS/Android. Phép thử: `node tests/ai-intent.js ui` (quét mọi từ chỉ loại + câu thường gặp).
 - Thao tác nhanh: Trang chủ (màn rộng: đầu cột phải) và chi tiết phòng (kịch bản có điều khiển thiết bị trong phòng).
+- Thiết bị Tuya quanh đây (màn Tuya / Smart Life, nút Dò Bluetooth): lõi quét 8 giây, nhận Tuya theo dịch vụ 0xFD50/0xA201,
+  mã hãng 0x07D0 hoặc tên "TUYA…", đọc mã sản phẩm trong dữ liệu FD50 (`ble::tuya_of`, có test). Chỉ để biết thiết bị đã reset;
+  kích hoạt vẫn qua Smart Life.
 - Tuya / Smart Life (Khác → Tuya / Smart Life, API §13, feat/cloud 0d7a9d1): nhập Mã người dùng Smart Life → máy chủ trả
   ảnh QR → quét bằng app Smart Life (cùng máy thì "Lưu ảnh mã QR" qua bảng chia sẻ rồi quét bằng máy khác) → app hỏi
   `GET …/tuya/link` mỗi 2 giây tới khi liên kết / hết hạn (180 giây). Máy chủ chạy thử (demo) liên kết ngay. Sau đó chọn

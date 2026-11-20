@@ -797,6 +797,29 @@ function drawScan() {
 }
 
 // Tuya / Smart Life: GET /v1/me/tuya → {configured, demo, linked}; danh sách; đưa vào nhà qua một bo.
+// Thiết bị Tuya đang chờ ghép quanh điện thoại (Bluetooth, lệnh `ble_scan_tuya` của lõi): chỉ để biết thiết bị đã reset và
+// đang phát; kích hoạt vẫn phải qua app Smart Life (đám mây Tuya cấp khoá), rồi liên kết ở trên để đưa vào iNIX.
+const nearHtml = () => `<h2>Thiết bị Tuya quanh đây</h2><div class="panel" id="tnear">
+  <p class="small muted">Thiết bị vừa reset (đèn nháy) phát Bluetooth. Dò để biết nó đang chờ ghép; ghép bằng Smart Life rồi liên kết ở trên để đưa vào iNIX.</p>
+  <div class="actions"><button type="button" class="wide" id="tscan">${I.bt} Dò Bluetooth</button></div><ul class="list" id="tnlist" hidden></ul></div>`;
+function bindNear() {
+  const btn = document.getElementById('tscan'), ul = document.getElementById('tnlist');
+  btn.onclick = async () => {
+    btn.disabled = true;
+    btn.innerHTML = `${I.bt} Đang dò… (8 giây)`;
+    const list = await invoke('ble_scan_tuya').catch((e) => { toast(msgOf(e)); return null; });
+    if (!btn.isConnected) return;
+    btn.disabled = false;
+    btn.innerHTML = `${I.bt} Dò lại`;
+    if (!Array.isArray(list)) return;
+    const near = (r) => (r > -65 ? 'Rất gần' : r > -80 ? 'Gần' : 'Xa');
+    ul.hidden = false;
+    ul.innerHTML = list.map((d) => `<li><span class="lead">${I.bt}</span><div class="grow"><h3>${esc(d.name || 'Thiết bị Tuya')}</h3><span class="tag">${esc([near(Number(d.rssi)), d.product && `mã sản phẩm ${d.product}`].filter(Boolean).join(' · '))}</span></div></li>`).join('')
+      || '<li class="muted">Không thấy thiết bị Tuya nào đang chờ ghép. Reset thiết bị (giữ nút tới khi đèn nháy nhanh) rồi dò lại.</li>';
+    haptic(list.length ? 'success' : 'light');
+  };
+}
+
 // Mã QR đăng nhập Smart Life + hỏi trạng thái. Mỗi lần lấy mã mới thì vòng hỏi cũ dừng (tuyaRun); rời trang cũng dừng.
 let tuyaRun = 0;
 function tuyaQr(qr, seconds) {
@@ -843,7 +866,8 @@ async function viewTuya() {
       <input id="tcode" required maxlength="64" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Ví dụ: aB3dE9">
       <p class="small muted">Trong app Smart Life: Tôi → Cài đặt → Tài khoản và bảo mật → Mã người dùng.</p>
       <div class="actions"><button class="primary wide">Lấy mã QR</button></div></form>
-    <div id="tqr"></div>`;
+    <div id="tqr"></div>${nearHtml()}`;
+    bindNear();
     document.getElementById('tlink').onsubmit = async (ev) => {
       ev.preventDefault();
       const p = await api('POST', '/v1/me/tuya/link', { user_code: document.getElementById('tcode').value.trim() });
@@ -863,7 +887,9 @@ async function viewTuya() {
   ${can(MANAGE) ? `<label for="tvia">Điều khiển qua</label><select id="tvia">${S.devices.map((d) => option(d.id, devName(d), hubs()[0]?.id)).join('')}</select>
     <label for="troom">Xếp vào phòng (để trống: theo gợi ý)</label>${roomSelect('troom', null)}
     <div class="actions"><button class="primary wide" id="import">Thêm thiết bị đã chọn</button></div>` : '<p class="small muted">Chủ nhà, quản trị hoặc thợ lắp mới thêm được thiết bị.</p>'}
+  ${nearHtml()}
   <p class="center"><button class="link danger" id="unlink">Gỡ liên kết Smart Life</button></p>`;
+  bindNear();
   const imp = document.getElementById('import');
   if (imp) imp.onclick = async () => {
     const ids = [...$app.querySelectorAll('[data-tuya]:checked')].map((x) => x.dataset.tuya);

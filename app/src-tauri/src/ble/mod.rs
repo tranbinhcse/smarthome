@@ -249,6 +249,49 @@ fn short_of(endpoint: &str) -> Option<u16> {
     })
 }
 
+/// Mọi thiết bị BLE nghe được trong 8 giây (theo địa chỉ, bản tin mới nhất).
+async fn sweep() -> Result<Vec<tauri_plugin_blec::models::BleDevice>, String> {
+    use tauri_plugin_blec::models::ScanFilter;
+    if !tauri_plugin_blec::check_permissions(true).await.map_err(ble_err)? {
+        return Err("chưa được cấp quyền Bluetooth".into());
+    }
+    let h = tauri_plugin_blec::get_handler().map_err(ble_err)?;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    h.discover(Some(tx), 8_000, ScanFilter::None, false).await.map_err(ble_err)?;
+    let mut seen = std::collections::HashMap::new();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(9), async {
+        while let Some(list) = rx.recv().await {
+            for d in list {
+                seen.insert(d.address.clone(), d);
+            }
+        }
+    })
+    .await;
+    let _ = h.stop_scan().await;
+    Ok(seen.into_values().collect())
+}
+
+/// Thiết bị Tuya đang chờ ghép phát BLE: dịch vụ 0xFD50 (mã Bluetooth SIG của Tuya) hoặc 0xA201 (bản cũ), mã hãng 0x07D0,
+/// hoặc tên "TUYA…". Dữ liệu dịch vụ có mã sản phẩm: 4 byte đầu (byte thứ tư = độ dài) rồi chuỗi ASCII, ví dụ
+/// `43 04 00 10` + "key7mapd9sdpyyf9" (bắt được thật trên Mac ngày 20/11/2026). Không phải Tuya: None.
+pub fn tuya_of(d: &tauri_plugin_blec::models::BleDevice) -> Option<Value> {
+    let svc = |s: u16| uuid::Uuid::from_u128(((s as u128) << 96) | 0x0000_1000_8000_0080_5F9B_34FB);
+    let ids = [svc(0xFD50), svc(0xA201)];
+    let data = ids.iter().find_map(|u| d.service_data.get(u));
+    let tuya = data.is_some()
+        || d.services.iter().any(|u| ids.contains(u))
+        || d.manufacturer_data.contains_key(&0x07D0)
+        || d.name.starts_with("TUYA");
+    if !tuya {
+        return None;
+    }
+    let product = data.and_then(|b| {
+        let p = b.get(4..4 + *b.get(3)? as usize)?;
+        (!p.is_empty() && p.iter().all(u8::is_ascii_alphanumeric)).then(|| String::from_utf8_lossy(p).into_owned())
+    });
+    Some(serde_json::json!({"name": d.name, "rssi": d.rssi.unwrap_or(-100), "product": product}))
+}
+
 pub struct Ble {
     address: String,
     service: uuid::Uuid,
@@ -302,25 +345,15 @@ impl Ble {
 
     /// Quét 8 giây, trả các bo iNIX đang quảng bá (bo mới chờ nạp Wi-Fi, hoặc bo mất mạng), mạnh nhất trước.
     pub async fn scan() -> Result<Vec<(String, i16)>, String> {
-        use tauri_plugin_blec::models::ScanFilter;
-        if !tauri_plugin_blec::check_permissions(true).await.map_err(ble_err)? {
-            return Err("chưa được cấp quyền Bluetooth".into());
-        }
-        let h = tauri_plugin_blec::get_handler().map_err(ble_err)?;
-        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
-        h.discover(Some(tx), 8_000, ScanFilter::None, false).await.map_err(ble_err)?;
-        let mut seen = std::collections::HashMap::new();
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(9), async {
-            while let Some(list) = rx.recv().await {
-                for d in list.into_iter().filter(|d| d.name.starts_with("iNIX-")) {
-                    seen.insert(d.name, d.rssi.unwrap_or(-100));
-                }
-            }
-        })
-        .await;
-        let _ = h.stop_scan().await;
-        let mut v: Vec<_> = seen.into_iter().collect();
+        let mut v: Vec<_> = sweep().await?.into_iter().filter(|d| d.name.starts_with("iNIX-")).map(|d| (d.name, d.rssi.unwrap_or(-100))).collect();
         v.sort_by_key(|(_, r)| -r);
+        Ok(v)
+    }
+
+    /// Quét 8 giây, trả thiết bị Tuya đang chờ ghép (`tuya_of`), mạnh nhất trước.
+    pub async fn scan_tuya() -> Result<Vec<Value>, String> {
+        let mut v: Vec<Value> = sweep().await?.iter().filter_map(tuya_of).collect();
+        v.sort_by_key(|x| -x["rssi"].as_i64().unwrap_or(-100));
         Ok(v)
     }
 
@@ -334,6 +367,38 @@ impl Ble {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dev(name: &str, services: &[u16], data: &[(u16, &[u8])], company: Option<u16>) -> tauri_plugin_blec::models::BleDevice {
+        let u = |s: u16| uuid::Uuid::from_u128(((s as u128) << 96) | 0x0000_1000_8000_0080_5F9B_34FB);
+        tauri_plugin_blec::models::BleDevice {
+            address: "aa".into(),
+            name: name.into(),
+            is_connected: false,
+            is_bonded: false,
+            manufacturer_data: company.map(|c| (c, vec![1, 2])).into_iter().collect(),
+            service_data: data.iter().map(|(s, b)| (u(*s), b.to_vec())).collect(),
+            services: services.iter().map(|s| u(*s)).collect(),
+            rssi: Some(-60),
+            tx_power_level: None,
+        }
+    }
+
+    #[test]
+    fn tuya_advertisements_are_recognised() {
+        // Bản tin thật: FD50 + mã sản phẩm.
+        let real = b"\x43\x04\x00\x10key7mapd9sdpyyf9";
+        let v = tuya_of(&dev("", &[0xFD50], &[(0xFD50, real)], None)).unwrap();
+        assert_eq!(v["product"], "key7mapd9sdpyyf9");
+        // Mỗi dấu hiệu một mình cũng đủ (tập dấu hiệu: FD50, A201 trong dịch vụ hoặc dữ liệu, mã hãng 0x07D0, tên TUYA).
+        for d in [dev("", &[0xFD50], &[], None), dev("", &[0xA201], &[], None), dev("", &[], &[(0xA201, &[0, 0, 0, 0])], None),
+            dev("", &[], &[], Some(0x07D0)), dev("TUYA_", &[], &[], None)] {
+            assert_eq!(tuya_of(&d).unwrap()["product"], Value::Null);
+        }
+        // Không phải Tuya, và dữ liệu hỏng (độ dài vượt, ký tự lạ) không thành mã sản phẩm.
+        assert!(tuya_of(&dev("Bình iPhone", &[0x180F], &[], Some(0x004C))).is_none());
+        assert_eq!(tuya_of(&dev("", &[], &[(0xFD50, b"\x43\x04\x00\x20key")], None)).unwrap()["product"], Value::Null);
+        assert_eq!(tuya_of(&dev("", &[], &[(0xFD50, b"\x43\x04\x00\x03k\"<")], None)).unwrap()["product"], Value::Null);
+    }
 
     #[test]
     fn endpoint_uuids_follow_espressif_layout() {

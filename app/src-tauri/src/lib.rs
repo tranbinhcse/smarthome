@@ -449,6 +449,12 @@ async fn ble_scan() -> Out {
     Ok(ble::Ble::scan().await?.into_iter().map(|(name, rssi)| json!({"name": name, "rssi": rssi})).collect())
 }
 
+/// Thiết bị Tuya đang chờ ghép quanh máy qua Bluetooth: `[{name, rssi, product}]`.
+#[tauri::command]
+async fn ble_scan_tuya() -> Out {
+    Ok(Value::Array(ble::Ble::scan_tuya().await?))
+}
+
 /// Hỏi Face ID / vân tay / mã máy trước thao tác nhạy cảm (mở khoá cửa, tắt báo động).
 #[tauri::command]
 async fn confirm(app: tauri::AppHandle, reason: String) -> Result<(), String> {
@@ -582,6 +588,7 @@ pub fn run() {
             ble_command,
             ble_provision,
             ble_scan,
+            ble_scan_tuya,
             confirm,
             keep_awake
         ])
