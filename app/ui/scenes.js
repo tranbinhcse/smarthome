@@ -41,31 +41,38 @@ async function loadScenes() {
   return S.scenes;
 }
 
-async function viewScenes() {
-  const h = S.home;
-  const scenes = await loadScenes();
-  $app.innerHTML = `
-  ${bar(h.name, '#/homes', liveBadge())}
-  ${homeTabs('scenes')}
-  ${scenes.length
-    ? `<div class="grid" style="margin-top:16px">${scenes.map((sc) => `
+// Nhóm kịch bản (máy chủ gửi `category` khi có; đề nghị mục 1).
+const SCENE_CATS = { sinh_hoat: 'Sinh hoạt', giai_tri: 'Giải trí', an_ninh: 'An ninh', tiet_kiem: 'Tiết kiệm' };
+
+// Phần thân tab "Kịch bản" trong màn Tự động.
+function scenesBody(scenes, cat) {
+  const cats = [...new Set(scenes.map((sc) => sc.category).filter(Boolean))];
+  const shown = cat ? scenes.filter((sc) => sc.category === cat) : scenes;
+  return `${cats.length ? `<div class="hscroll">${[['', 'Tất cả']].concat(cats.map((c) => [c, SCENE_CATS[c] || c])).map(([c, l]) => `<button class="chip" aria-pressed="${(cat || '') === c}" data-scat="${esc(c)}">${esc(l)}</button>`).join('')}</div>` : ''}
+  ${shown.length
+    ? `<div class="grid">${shown.map((sc) => `
       <div class="panel scene">
-        <div class="head">${icon(sc.icon)}<h3>${esc(sc.name)}</h3></div>
-        <ul class="steps">${sc.steps.map((st) => `<li>${esc(stepText(st))}</li>`).join('')}</ul>
-        <div class="row"><button class="primary" data-run="${esc(sc.id)}">Chạy</button>${can(MANAGE) ? `<button data-go="#/home/${h.id}/scenes/${esc(sc.id)}">Sửa</button>` : ''}</div>
+        <div class="head"><span class="lead">${icon(sc.icon)}</span><h3>${esc(sc.name)}</h3>${can(MANAGE) ? `<button class="iconbtn" data-go="#/auto/scene/${esc(sc.id)}" aria-label="Sửa ${esc(sc.name)}">${I.edit}</button>` : ''}</div>
+        <ul>${sc.steps.slice(0, 4).map((st) => `<li>${esc(stepText(st))}</li>`).join('')}${sc.steps.length > 4 ? `<li>và ${sc.steps.length - 4} bước nữa</li>` : ''}</ul>
+        <button class="soft wide" data-run="${esc(sc.id)}">${I.play} Chạy</button>
         <div class="result" data-result></div>
       </div>`).join('')}</div>`
     : `<p class="empty">Chưa có kịch bản. Một kịch bản gửi nhiều lệnh cùng lúc, ví dụ "Đi ngủ": tắt máy lạnh phòng khách, đặt phòng ngủ 27°C.</p>`}
-  ${can(MANAGE) ? `<div class="actions"><button class="primary" data-go="#/home/${h.id}/scenes/new">Tạo kịch bản</button></div>` : ''}`;
+  ${can(MANAGE) ? `<div class="actions"><button class="primary wide" data-go="#/auto/scene/new">${I.plus} Tạo kịch bản</button></div>` : ''}`;
+}
+
+function bindScenes(scenes, rerender) {
   $app.querySelectorAll('[data-run]').forEach((b) => (b.onclick = () => {
     const sc = scenes.find((x) => String(x.id) === b.dataset.run);
     runScene(sc, b.closest('.panel').querySelector('[data-result]'), b);
   }));
+  $app.querySelectorAll('[data-scat]').forEach((b) => (b.onclick = () => { haptic('select'); rerender(b.dataset.scat); }));
 }
 
 // Chạy rồi chờ từng bo xác nhận; bước lỗi (bo mất kết nối…) không chặn bước khác.
 async function runScene(sc, out, btn) {
   btn.disabled = true;
+  haptic('medium');
   say(out, 'Đang chạy…');
   try {
     const r = await api('POST', `/v1/homes/${S.home.id}/scenes/${sc.id}/run`);
@@ -77,6 +84,7 @@ async function runScene(sc, out, btn) {
       .concat(acks.flatMap((a, i) => (a && !a.ok ? [`${nameOf(sent[i].device)}: ${ackErr(a.err)}`] : [])));
     const ok = acks.filter((a) => a?.ok).length;
     const waiting = acks.filter((a) => !a).length;
+    haptic(problems.length ? 'error' : 'success');
     say(out, `Xong ${ok}/${res.length} bước.${waiting ? ` ${waiting} bước chưa được xác nhận.` : ''}${problems.length ? ` ${problems.join('; ')}.` : ''}`, problems.length ? 'err' : 'ok');
   } finally {
     btn.disabled = false;
@@ -103,12 +111,12 @@ function defaultArgs(action, device) {
 
 async function viewSceneEdit(id) {
   const h = S.home;
-  if (!can(MANAGE)) return go(`#/home/${h.id}/scenes`);
+  if (!can(MANAGE)) return nav('#/auto', { replace: true });
   if (!S.scenes) await loadScenes();
   const base = id === 'new' ? { name: '', icon: 'home', steps: [] } : S.scenes.find((x) => String(x.id) === id);
-  if (!base) return go(`#/home/${h.id}/scenes`);
+  if (!base) return nav('#/auto', { replace: true });
   await Promise.all(S.devices.map((d) => fetchIr(d.id)));
-  const draft = { name: base.name, icon: base.icon || 'home', steps: base.steps.map((st) => ({ ...st, args: { ...st.args } })) };
+  const draft = { name: base.name, icon: base.icon || 'home', category: base.category, steps: base.steps.map((st) => ({ ...st, args: { ...st.args } })) };
   const opt = (v, label, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(label)}</option>`;
 
   function argControl(st, i) {
@@ -124,7 +132,7 @@ async function viewSceneEdit(id) {
 
   function render() {
     $app.innerHTML = `
-    ${bar(id === 'new' ? 'Tạo kịch bản' : 'Sửa kịch bản', `#/home/${h.id}/scenes`)}
+    ${bar(id === 'new' ? 'Tạo kịch bản' : 'Sửa kịch bản', true)}
     <form id="scene" class="stack">
       <div class="panel">
         <label for="sname">Tên</label><input id="sname" required maxlength="64" placeholder="Ví dụ: Đi ngủ" value="${esc(draft.name)}">
@@ -177,12 +185,13 @@ async function viewSceneEdit(id) {
       ev.preventDefault();
       if (!draft.steps.length) return toast('Kịch bản cần ít nhất một bước.');
       if (draft.steps.some((st) => st.do === 'ir_send' && !st.args.pronto)) return toast('Có bước phát hồng ngoại chưa chọn mã.');
-      const body = { name: draft.name.trim(), icon: draft.icon, steps: draft.steps.map(({ device, do: action, args }) => ({ device, do: action, args })) };
+      const body = { name: draft.name.trim(), icon: draft.icon, ...(draft.category ? { category: draft.category } : {}), steps: draft.steps.map(({ device, do: action, args }) => ({ device, do: action, args })) };
       const r = id === 'new' ? await api('POST', `/v1/homes/${h.id}/scenes`, body) : await api('PATCH', `/v1/homes/${h.id}/scenes/${id}`, body);
       if (![201, 204].includes(r.status)) return toast(errOf(r));
       S.scenes = null;
       toast('Đã lưu kịch bản.');
-      go(`#/home/${h.id}/scenes`);
+      haptic('success');
+      back();
     };
     const del = $('#sdel');
     if (del) del.onclick = async () => {
@@ -191,7 +200,8 @@ async function viewSceneEdit(id) {
       if (r.status !== 204) return toast(errOf(r));
       S.scenes = null;
       toast('Đã xoá kịch bản.');
-      go(`#/home/${h.id}/scenes`);
+      haptic('success');
+      back();
     };
   }
   render();

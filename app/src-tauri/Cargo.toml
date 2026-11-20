@@ -32,6 +32,8 @@ prost = "0.14"
 rand = "0.9"
 uuid = "1"
 base64 = "0.22"
+# Cảnh báo khói/rò nước/cửa mở thành thông báo của hệ điều hành.
+tauri-plugin-notification = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
@@ -47,6 +49,7 @@ android-native-keyring-store = "1"
 tauri-plugin-barcode-scanner = "2.5"
 tauri-plugin-google-auth = "=0.5.1"
 tauri-plugin-passkey = "=0.1.0-alpha.1"
+tauri-plugin-haptics = "2"
 
 # Đăng nhập Zalo (Custom Tabs / ASWebAuthenticationSession), khoá token bằng sinh trắc học.
 [target.'cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))'.dependencies]

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-mode="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -7,10 +7,15 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div id="ptr" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg></div>
+  <nav id="tabbar" aria-label="Điều hướng chính" hidden></nav>
   <main id="app" aria-live="polite"></main>
   <div id="toast" role="status" hidden></div>
+  <script src="app.js"></script>
   <script src="auth.js"></script>
   <script src="scenes.js"></script>
-  <script src="app.js"></script>
+  <script src="things.js"></script>
+  <script src="screens.js"></script>
+  <script src="shell.js"></script>
 </body>
 </html>

@@ -300,6 +300,30 @@ impl Ble {
         Ok(Ble { address, service })
     }
 
+    /// Quét 8 giây, trả các bo iNIX đang quảng bá (bo mới chờ nạp Wi-Fi, hoặc bo mất mạng), mạnh nhất trước.
+    pub async fn scan() -> Result<Vec<(String, i16)>, String> {
+        use tauri_plugin_blec::models::ScanFilter;
+        if !tauri_plugin_blec::check_permissions(true).await.map_err(ble_err)? {
+            return Err("chưa được cấp quyền Bluetooth".into());
+        }
+        let h = tauri_plugin_blec::get_handler().map_err(ble_err)?;
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        h.discover(Some(tx), 8_000, ScanFilter::None, false).await.map_err(ble_err)?;
+        let mut seen = std::collections::HashMap::new();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(9), async {
+            while let Some(list) = rx.recv().await {
+                for d in list.into_iter().filter(|d| d.name.starts_with("iNIX-")) {
+                    seen.insert(d.name, d.rssi.unwrap_or(-100));
+                }
+            }
+        })
+        .await;
+        let _ = h.stop_scan().await;
+        let mut v: Vec<_> = seen.into_iter().collect();
+        v.sort_by_key(|(_, r)| -r);
+        Ok(v)
+    }
+
     pub async fn close(self) {
         if let Ok(h) = tauri_plugin_blec::get_handler() {
             let _ = h.disconnect_device(&self.address).await;

@@ -5,6 +5,12 @@ Hợp đồng với máy chủ: [`cloud/README.md`](../cloud/README.md), giao th
 
 ```
 ui/            giao diện HTML/CSS/JS thuần, không bundler
+  shell.js       khung: biểu tượng, màu/chế độ, thanh tab, định tuyến, vuốt, rung, thông báo, khởi động
+  screens.js     Trang chủ, Phòng, Thiết bị, Thêm thiết bị, Tự động, Môi trường, An ninh, Năng lượng, Khác
+  things.js      loại thiết bị (đèn, rèm, khoá…), ô thiết bị, trang điều khiển, cài đặt/cập nhật bo
+  app.js         trạng thái, gọi API, trang bo (số đo, máy lạnh, còi, hồng ngoại), lịch sử, thành viên, sự kiện sống
+  auth.js, scenes.js   đăng nhập/tài khoản, kịch bản
+  img/           ảnh minh hoạ nhà và phòng (theo loại phòng)
 src-tauri/     lõi Rust
   src/cloud.rs   gọi API, đọc SSE
   src/lib.rs     lệnh cho giao diện, kho khoá (Keychain/Keystore)
@@ -115,6 +121,21 @@ Cấu hình lúc dịch (biến môi trường, không ghi vào kho):
   (`get_login_creds`, SHA-256 khoá ký); máy chủ phải thêm origin `android:apk-key-hash:…` vào `INIX_RP_ORIGINS`.
 
 
+## Giao diện
+
+Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). Một bản dựng chạy cả iPhone và iPad
+(`TARGETED_DEVICE_FAMILY "1,2"`): dưới 768 px là thanh tab dưới đáy, từ 768 px là thanh bên trái, lưới ô tự tăng cột.
+
+- Thanh tab: Trang chủ · Phòng · (+) · Tự động · Khác. Nút "+" mở tấm: thêm thiết bị, kịch bản, lịch, phòng, mời người.
+- Vuốt ngang: giữa các tab; giữa các phòng; giữa tab Điều khiển/Lịch/Sử dụng/Cài đặt của thiết bị. Vuốt từ mép trái để quay
+  lại. Kéo xuống ở đầu trang để tải lại.
+- Khác → Giao diện: màu chủ đạo (6 màu + tự chọn), chế độ Theo máy/Tối/Sáng; lưu trên máy, thanh trạng thái đổi theo.
+- Tận dụng máy: rung phản hồi (`tauri-plugin-haptics`), Face ID/vân tay trước khi mở khoá cửa, mở cổng, tắt an ninh
+  (lệnh `confirm`), thông báo của hệ điều hành cho khói/rò nước/cửa mở (`tauri-plugin-notification`), bảng chia sẻ để
+  gửi lời mời và mã nhận thiết bị, quét Bluetooth tìm bo mới (lệnh `ble_scan`), ô giờ/ngày của máy, tự điền mã OTP.
+- Màn cần API máy chủ chưa có (thiết bị trong nhà, tự động hoá, an ninh, thời tiết, năng lượng, cập nhật phần mềm,
+  Tuya) gọi đúng route trong bản đề nghị gửi phiên máy chủ; máy chủ trả 404 thì hiện "sắp có".
+
 ## Hợp đồng với firmware
 
 Đã ghi vào `cloud/PROTOCOL.md` mục 2 và 5: dịch vụ `esp_local_ctrl` `76750145-8de7-4421-a193-d499dcc3b6ad`
@@ -125,6 +146,6 @@ có `?d=…&c=…`).
 ## Chưa làm
 
 - Chạy thật Google, Apple, Zalo, passkey: cần client ID, app ID Zalo, trang chuyển tiếp và tệp xác minh trên `inix.vn`.
-- Đổi tên, chuyển phòng cho thiết bị (`PATCH …/devices/{device}`), chọn hãng máy lạnh (`config`).
-- Quét Wi-Fi qua bo (`prov-scan`), thông báo đẩy.
+- Chọn hãng máy lạnh (`config`), quét Wi-Fi qua bo (`prov-scan`).
+- Thông báo đẩy khi app đã tắt hẳn (cần máy chủ gửi APNs/FCM); xem camera trực tiếp.
 - Phần Bluetooth chưa chạy với bo thật (chưa có firmware); đã test lớp mã hoá và giao thức bằng bo giả.

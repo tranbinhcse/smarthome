@@ -385,6 +385,18 @@ async fn ble_provision(device: String, setup_code: String, ssid: String, passwor
     r.map(|_| Value::Null)
 }
 
+/// Bo iNIX quanh máy qua Bluetooth: `[{name, rssi}]`.
+#[tauri::command]
+async fn ble_scan() -> Out {
+    Ok(ble::Ble::scan().await?.into_iter().map(|(name, rssi)| json!({"name": name, "rssi": rssi})).collect())
+}
+
+/// Hỏi Face ID / vân tay / mã máy trước thao tác nhạy cảm (mở khoá cửa, tắt báo động).
+#[tauri::command]
+async fn confirm(app: tauri::AppHandle, reason: String) -> Result<(), String> {
+    bio::confirm(&app, &reason)
+}
+
 // ---------- sinh trắc học (tauri-plugin-biometry) ----------
 // iOS/macOS: mục Keychain có `.userPresence`; Android: khoá Keystore cần xác thực, giải mã qua BiometricPrompt.
 
@@ -457,7 +469,8 @@ pub fn run() {
         builder = builder
             .plugin(tauri_plugin_barcode_scanner::init())
             .plugin(tauri_plugin_google_auth::init())
-            .plugin(tauri_plugin_passkey::init());
+            .plugin(tauri_plugin_passkey::init())
+            .plugin(tauri_plugin_haptics::init());
     }
     #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
     {
@@ -469,6 +482,7 @@ pub fn run() {
     {
         builder = builder.plugin(tauri_plugin_siwa::init());
     }
+    builder = builder.plugin(tauri_plugin_notification::init());
     builder
         .setup(|app| {
             let vault = match vault_init() {
@@ -504,7 +518,9 @@ pub fn run() {
             keys_sync,
             ble_read,
             ble_command,
-            ble_provision
+            ble_provision,
+            ble_scan,
+            confirm
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được app");

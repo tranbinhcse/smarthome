@@ -36,6 +36,7 @@ async function signIn(path, body, id) {
   S.logged = true;
   S.locked = false;
   S.homes = null;
+  S.home = null;
   S.config = await invoke('session');
   if (remember && S.config.biometric_available && !S.config.biometric
       && (await ask(`Lần sau đăng nhập bằng ${bioName()}, không cần gõ mật khẩu?`, { ok: `Dùng ${bioName()}` }))) {
@@ -47,7 +48,7 @@ async function signIn(path, body, id) {
       if (!/cancel|huỷ/i.test(msgOf(e))) toast(msgOf(e));
     }
   }
-  go('#/homes');
+  nav('#/', { replace: true });
 }
 
 async function busy(btn, fn) {
@@ -102,7 +103,7 @@ function viewLogin(mode = 'phone', phone = '') {
       ${Object.keys(PROVIDERS).map((p) => `<button class="logo${SSO_READY ? '' : ' soon-off'}" data-oauth="${p}" aria-label="Đăng nhập bằng ${PROVIDERS[p]}${SSO_READY ? '' : ' (sắp có)'}">${LOGOS[p]}</button>`).join('')}
       <button class="logo" id="passkey" aria-label="Đăng nhập bằng passkey">${LOGOS.passkey}</button>
     </div>
-    <p class="switch small muted">Máy chủ: <button class="link small" id="server">${esc(S.server)}</button></p>
+    <p class="switch-line small muted">Máy chủ: <button class="link small" id="server">${esc(S.server)}</button></p>
   </section>`;
   const $ = (id) => document.getElementById(id);
   if ($('remember')) $('remember').onchange = (e) => (S.remember = e.target.checked);
@@ -175,7 +176,8 @@ async function oauth(provider, link) {
     if (!link) {
       S.logged = true;
       S.homes = null;
-      go('#/homes');
+      S.home = null;
+      nav('#/', { replace: true });
     }
     return;
   }
@@ -197,7 +199,7 @@ function viewLock() {
     <h1>Đăng nhập iNIX</h1>
     <p class="muted">Chào mừng trở lại${lastId() ? `, ${esc(lastId().includes('@') ? lastId() : phoneText(lastId().replace(/^0/, '+84')))}` : ''}.</p>
     <div class="actions"><button class="primary wide" id="unlock">Đăng nhập bằng ${bioName()}</button></div>
-    <p class="switch"><button class="link" id="other">Đăng nhập tài khoản khác</button></p>
+    <p class="switch-line"><button class="link" id="other">Đăng nhập tài khoản khác</button></p>
   </section>`;
   const unlock = document.getElementById('unlock');
   unlock.onclick = () => busy(unlock, async () => {
@@ -228,7 +230,7 @@ async function viewAccount() {
   const providers = Object.keys(PROVIDERS).filter((p) => p !== 'apple' || isApple() || linked(p));
   const dt = (t) => new Date(t * 1000).toLocaleDateString('vi-VN');
   $app.innerHTML = `
-  ${bar('Tài khoản', '#/homes')}
+  ${bar('Tài khoản', true)}
   <p class="muted">${esc(me.body.name || id.email || phoneText(id.phone))}</p>
   <h2>Cách đăng nhập</h2>
   <ul class="list">
@@ -246,11 +248,7 @@ async function viewAccount() {
   <h2>Phiên đăng nhập</h2>
   <button class="danger" id="out">Đăng xuất</button>`;
   const again = () => viewAccount().catch((e) => toast(msgOf(e)));
-  document.getElementById('out').onclick = async () => {
-    await invoke('logout');
-    S.logged = false;
-    go('#/login');
-  };
+  document.getElementById('out').onclick = signOut;
   const phoneBtn = document.getElementById('phone');
   phoneBtn.onclick = () => busy(phoneBtn, async () => {
     const phone = await ask('Số điện thoại mới', { input: true, ok: 'Gửi mã' });
@@ -303,6 +301,15 @@ async function viewAccount() {
       if (!/cancel|huỷ/i.test(msgOf(e))) toast(msgOf(e));
     }
   };
+}
+
+// Đăng xuất: lõi xoá token và khoá Bluetooth; giao diện quên nhà đang mở.
+async function signOut() {
+  if (!(await ask('Đăng xuất khỏi iNIX trên máy này?', { ok: 'Đăng xuất' }))) return;
+  stopEvents();
+  await invoke('logout');
+  Object.assign(S, { logged: false, homes: null, home: null, me: null, things: [], autos: null, scenes: null });
+  nav('#/login', { replace: true });
 }
 
 const deviceName = () => (/iPad/.test(navigator.userAgent) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Điện thoại Android' : 'Máy tính');

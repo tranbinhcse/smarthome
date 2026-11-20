@@ -1,7 +1,21 @@
 {
   "identifier": "mobile",
-  "description": "Quét mã QR trên nhãn; đăng nhập Google, Zalo (phiên trình duyệt), passkey.",
-  "platforms": ["iOS", "android"],
-  "windows": ["main"],
-  "permissions": ["barcode-scanner:default", "google-auth:allow-sign-in", "auth-session:default", "passkey:allow-register", "passkey:allow-authenticate"]
+  "description": "Quét mã QR trên nhãn; đăng nhập Google, Zalo (phiên trình duyệt), passkey; rung phản hồi khi chạm.",
+  "platforms": [
+    "iOS",
+    "android"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "barcode-scanner:default",
+    "google-auth:allow-sign-in",
+    "auth-session:default",
+    "passkey:allow-register",
+    "passkey:allow-authenticate",
+    "haptics:allow-impact-feedback",
+    "haptics:allow-notification-feedback",
+    "haptics:allow-selection-feedback"
+  ]
 }

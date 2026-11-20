@@ -1,0 +1,423 @@
+// Khung app: biểu tượng, màu/chế độ, thanh tab, định tuyến, cử chỉ vuốt, rung, thông báo, khởi động.
+// Nạp sau cùng (sau app.js, auth.js, scenes.js, screens.js).
+
+// ---------- biểu tượng (nét 24×24) ----------
+
+const PATHS = {
+  back: '<path d="M15 18l-6-6 6-6"/>',
+  chev: '<path d="M9 18l6-6-6-6"/>',
+  down: '<path d="M6 9l6 6 6-6"/>',
+  dots: '<circle cx="12" cy="5" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="12" cy="19" r="1.3"/>',
+  gear: '<path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  rooms: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  auto: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/><path d="M12 8v4l3 2"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  users: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.1a4 4 0 0 1 0 7.8M22 21a7 7 0 0 0-5-6.7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  bell: '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+  check: '<path d="M20 6L9 17l-5-5"/>',
+  x: '<path d="M18 6L6 18M6 6l12 12"/>',
+  power: '<path d="M18.4 6.6a9 9 0 1 1-12.8 0"/><path d="M12 2v10"/>',
+  bulb: '<path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V18h6v-1.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  snow: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+  fan: '<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 3 2 2 4l-4 4M14 12c4 0 7 1 7 4 0 2-2 3-4 2l-4-4M12 14c0 4-1 7-4 7-2 0-3-2-2-4l4-4M10 12c-4 0-7-1-7-4 0-2 2-3 4-2l4 4"/>',
+  curtain: '<path d="M3 3h18M5 3v18M19 3v18M5 3c0 7 3 11 5 18M19 3c0 7-3 11-5 18"/>',
+  tv: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M8 21h8M9 3l3 3 3-3"/>',
+  speaker: '<rect x="5" y="2" width="14" height="20" rx="3"/><circle cx="12" cy="14" r="4"/><path d="M12 6h.01"/>',
+  plug: '<path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>',
+  switch: '<rect x="6" y="2" width="12" height="20" rx="3"/><rect x="9" y="5" width="6" height="7" rx="1"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  unlock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1.2"/>',
+  gate: '<path d="M2 21h20M4 21V8l8-5 8 5v13M8 21v-9M12 21v-9M16 21v-9M4 12h16"/>',
+  cam: '<path d="M15 10l5-3v10l-5-3"/><rect x="2" y="6" width="13" height="12" rx="2"/>',
+  door: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M3 21h18M14 12h.01"/>',
+  motion: '<circle cx="13" cy="4" r="2"/><path d="M9 21l2-5 3 3v3M6 12l3-3h4l3 4M11 9l-1 6"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.2.4-2.3 1-3.3.3 1.6 1.4 2.8 2.5 2.8z"/>',
+  drop: '<path d="M12 2.7s7 7.3 7 12.3a7 7 0 0 1-14 0c0-5 7-12.3 7-12.3z"/>',
+  bolt: '<path d="M13 2L3 14h9l-1 8 10-12h-9z"/>',
+  sprout: '<path d="M12 22V12M12 12C12 7 8 4 3 4c0 5 4 8 9 8zM12 12c0-4 3-7 8-7 0 4-3 7-8 7z"/>',
+  heater: '<rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 7v6M10 17h4"/>',
+  chip: '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+  thermo: '<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/>',
+  wind: '<path d="M3 8h10a3 3 0 1 0-3-3M3 16h14a3 3 0 1 1-3 3M3 12h17"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  palette: '<path d="M12 22a10 10 0 1 1 10-10c0 3-2 4-4 4h-2a2 2 0 0 0-1.5 3.3A2 2 0 0 1 12 22z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="12" cy="7" r="1.2"/><circle cx="16.5" cy="11" r="1.2"/>',
+  server: '<rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/><path d="M7 7h.01M7 17h.01"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  wifi: '<path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01"/>',
+  bt: '<path d="M7 7l10 10-5 5V2l5 5L7 17"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M17 20h4v-3"/>',
+  play: '<path d="M7 4l13 8-13 8z"/>',
+  chart: '<path d="M3 3v18h18M7 15l4-4 3 3 6-6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  cal: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+  update: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  star: '<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>',
+  leaf: '<path d="M11 20A7 7 0 0 1 4 13c0-6 6-10 16-10 0 10-4 16-9 17zM4 21c3-6 7-9 11-11"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  alert: '<path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  sofa: '<path d="M4 18v2M20 18v2M2 11a2 2 0 0 1 4 0v3h12v-3a2 2 0 0 1 4 0v7H2z"/><path d="M5 9V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+};
+// I.tên → thẻ <svg>; tên lạ ra biểu tượng "i".
+const I = new Proxy({}, { get: (_, k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${PATHS[k] || PATHS.info}</svg>` });
+
+// ---------- tuỳ chọn trên máy ----------
+
+const pref = (k, def) => { try { return localStorage.getItem(k) ?? def; } catch { return def; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+// Màu nhấn người dùng chọn; chữ trên nền nhấn tự chọn đen/trắng theo độ sáng của màu.
+const ACCENTS = [['#ff6b1a', 'Cam'], ['#22d36b', 'Xanh lá'], ['#14b8a6', 'Xanh ngọc'], ['#3b82f6', 'Xanh dương'], ['#a855f7', 'Tím'], ['#f43f5e', 'Hồng']];
+const MODES = [['auto', 'Theo máy'], ['dark', 'Tối'], ['light', 'Sáng']];
+function inkFor(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#0b0f0d' : '#ffffff';
+}
+function applyTheme() {
+  const accent = pref('accent', ACCENTS[0][0]);
+  const mode = pref('mode', 'dark');
+  const root = document.documentElement;
+  root.style.setProperty('--accent', accent);
+  root.style.setProperty('--accent-ink', inkFor(accent));
+  root.dataset.mode = mode;
+  // Thanh trạng thái (giờ, pin) theo chế độ của app chứ không theo máy.
+  T.window?.getCurrentWindow?.().setTheme(mode === 'auto' ? null : mode).catch(() => {});
+}
+
+// ---------- tiện ích của hệ điều hành ----------
+
+// Rung phản hồi (iOS Taptic, Android rung ngắn). Máy tính: bỏ qua.
+function haptic(kind = 'light') {
+  const [cmd, args] = kind === 'select' ? ['selection_feedback', {}]
+    : ['success', 'warning', 'error'].includes(kind) ? ['notification_feedback', { type: kind }]
+    : ['impact_feedback', { style: kind }];
+  invoke(`plugin:haptics|${cmd}`, args).catch(() => {});
+}
+
+// Bảng chia sẻ của máy (Zalo, Messenger, tin nhắn…); không có thì chép vào bộ nhớ tạm.
+async function share(text, title = 'iNIX') {
+  if (navigator.share) {
+    try { return await navigator.share({ title, text }); } catch (e) { if (e?.name === 'AbortError') return; }
+  }
+  await copy(text);
+}
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    haptic('success');
+    toast('Đã chép.');
+  } catch {
+    toast(text);
+  }
+}
+
+// Xác nhận bằng Face ID / vân tay / mã máy; máy không có sinh trắc thì hỏi bằng hộp thoại.
+async function confirmUser(reason) {
+  try {
+    await invoke('confirm', { reason });
+    return true;
+  } catch (e) {
+    if (/huỷ|cancel/i.test(msgOf(e))) return false;
+    return ask(`${reason}?`, { ok: 'Đồng ý' });
+  }
+}
+
+// Cảnh báo: rung mạnh + thông báo trong app; app đang ẩn thì thêm thông báo của hệ điều hành.
+const ALERTS = [['smoke', 'Khói'], ['leak', 'Rò nước'], ['door', 'Cửa mở khi đang bật an ninh'], ['offline', 'Thiết bị mất kết nối']];
+const alertOn = (k) => pref(`alert:${k}`, k === 'offline' ? '0' : '1') === '1';
+async function raiseAlert(kind, title, body) {
+  if (!alertOn(kind)) return;
+  haptic('error');
+  toast(`${title}${body ? `: ${body}` : ''}`);
+  if (document.visibilityState === 'visible') return;
+  try {
+    if (await invoke('plugin:notification|is_permission_granted')) await invoke('plugin:notification|notify', { options: { title, body } });
+  } catch {}
+}
+async function notifyPermission() {
+  try {
+    if (await invoke('plugin:notification|is_permission_granted')) return 'granted';
+    return await invoke('plugin:notification|request_permission');
+  } catch {
+    return 'unsupported';
+  }
+}
+
+// Tấm chọn kiểu iOS (action sheet): trả khoá mục được chọn hoặc null.
+function sheet(title, items) {
+  return new Promise((resolve) => {
+    const box = document.createElement('div');
+    box.className = 'modal';
+    box.innerHTML = `<div class="sheet actions-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      ${title ? `<p class="small muted">${esc(title)}</p>` : ''}
+      ${items.map((it, i) => `<button class="sheet-item${it.danger ? ' danger' : ''}${it.on ? ' on' : ''}" data-i="${i}">${it.icon ? I[it.icon] : ''}<span>${esc(it.label)}</span>${it.on ? I.check : ''}</button>`).join('')}
+      <button class="sheet-item cancel" data-i="-1">Huỷ</button></div>`;
+    const done = (v) => { box.remove(); resolve(v); };
+    box.onclick = (e) => {
+      if (e.target === box) return done(null);
+      const b = e.target.closest('[data-i]');
+      if (b) { haptic('select'); done(b.dataset.i === '-1' ? null : items[Number(b.dataset.i)].key); }
+    };
+    document.body.append(box);
+  });
+}
+
+// ---------- thanh tab ----------
+
+// Theo hình mẫu: Trang chủ · Phòng · (+) · Tự động · Khác. Nút giữa mở tấm "Thêm".
+const TABS = [['#/', 'Trang chủ', 'home'], ['#/rooms', 'Phòng', 'rooms'], ['+', 'Thêm', 'plus'], ['#/auto', 'Tự động', 'auto'], ['#/more', 'Khác', 'menu']];
+const ROOTS = TABS.map((t) => t[0]).filter((h) => h !== '+');
+const $tabbar = document.getElementById('tabbar');
+$tabbar.innerHTML = TABS.map(([h, l, ic]) => (h === '+'
+  ? `<button class="fab" data-add aria-label="Thêm">${I.plus}</button>`
+  : `<button data-tab="${h}">${I[ic]}<span>${l}</span></button>`)).join('');
+$tabbar.onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  haptic('select');
+  if (b.dataset.add !== undefined) return addMenu();
+  if (location.hash === b.dataset.tab) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  nav(b.dataset.tab, { replace: true, anim: tabAnim(b.dataset.tab) });
+};
+function tabOf(hash) {
+  const p = hash.replace(/^#\/?/, '').split('/')[0];
+  return { '': '#/', rooms: '#/rooms', auto: '#/auto', more: '#/more', account: '#/more' }[p] || (['devices', 'dev', 'thing'].includes(p) ? '#/' : null);
+}
+const tabAnim = (to) => (ROOTS.indexOf(to) > ROOTS.indexOf(tabOf(location.hash)) ? 'in-left' : 'in-right');
+function shell(tabs) {
+  $tabbar.hidden = !tabs;
+  document.body.classList.toggle('bare', !tabs);
+  const cur = tabOf(location.hash);
+  $tabbar.querySelectorAll('[data-tab]').forEach((b) => (b.dataset.tab === cur ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+}
+
+async function addMenu() {
+  const k = await sheet('Thêm', [
+    { key: '#/devices/add', label: 'Thêm thiết bị', icon: 'plus' },
+    { key: '#/auto/scene/new', label: 'Tạo kịch bản', icon: 'play' },
+    { key: '#/auto/rule/new/time', label: 'Tạo lịch tự động', icon: 'clock' },
+    { key: '#/auto/rule/new/sensor', label: 'Tự động theo cảm biến', icon: 'auto' },
+    can(MANAGE) && { key: '#/rooms/new', label: 'Thêm phòng', icon: 'rooms' },
+    can(PEOPLE) && { key: '#/more/members', label: 'Mời thành viên', icon: 'users' },
+  ].filter(Boolean));
+  if (k) nav(k);
+}
+
+// ---------- định tuyến ----------
+
+// Ngăn xếp trang tự giữ: nút "quay lại" biết có trang trước hay phải về trang gốc của tab.
+const stack = [];
+let replacing = false;
+let nextAnim = '';
+function nav(hash, { replace = false, anim = '' } = {}) {
+  nextAnim = anim;
+  if (hash === location.hash) return route();
+  if (replace) { replacing = true; location.replace(hash); } else location.hash = hash;
+}
+function back() {
+  haptic('light');
+  nextAnim = 'in-right';
+  if (stack.length > 1) history.back();
+  else nav(tabOf(location.hash) || '#/', { replace: true, anim: 'in-right' });
+}
+
+const seg = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+
+// Trang có số liệu sống: sự kiện mới thì vẽ lại cả trang (khi không có hộp thoại, không đang nhập).
+function isLive() {
+  const p = seg();
+  if (document.querySelector('.modal') || document.activeElement?.matches('input, select, textarea')) return false;
+  return !p.length || (p[0] === 'rooms' && p[1] && !p[2]) || (p[0] === 'dev' && !p[2]) || p[0] === 'devices' && !p[1]
+    || (p[0] === 'thing') || (p[0] === 'more' && ['env', 'security'].includes(p[1]));
+}
+
+async function route() {
+  const p = seg();
+  S.swipe = null;
+  try {
+    if (S.locked) { shell(false); return viewLock(); }
+    if (!S.logged || p[0] === 'login') { shell(false); return viewLogin(); }
+    if (p[0] === 'account') { shell(true); return await viewAccount(); }
+    if (!(await ensureCurrent())) { shell(false); return viewWelcome(); }
+    shell(true);
+    const [a, b, c, d] = p;
+    if (!a) return viewHome();
+    if (a === 'rooms') {
+      if (b === 'new') return viewRoom(null);
+      if (b && c === 'edit') return viewRoom(Number(b));
+      return b ? viewRoomDetail(Number(b)) : viewRooms();
+    }
+    if (a === 'auto') {
+      if (b === 'scene') return await viewSceneEdit(c);
+      if (b === 'rule') return await viewRuleEdit(c, d);
+      return await viewAuto(b || 'scenes');
+    }
+    if (a === 'devices') {
+      if (b === 'add') return c === 'qr' ? viewAddQR() : c ? viewAddThing(c) : viewAdd();
+      return viewDevices(b);
+    }
+    if (a === 'dev') {
+      const dev = findDev(b);
+      if (!dev) return nav('#/devices', { replace: true });
+      if (c === 'h') return await viewHistory(dev, d);
+      if (c === 'settings') return viewDeviceSettings(dev);
+      if (c === 'schedule') return viewDeviceSchedule(dev);
+      if (c === 'update') return await viewUpdate(dev);
+      return viewDevice(dev);
+    }
+    if (a === 'thing') {
+      const t = findThing(Number(b));
+      if (!t) return nav('#/devices', { replace: true });
+      return await viewThing(t, c || 'control');
+    }
+    if (a === 'more') {
+      const v = { members: viewMembers, homes: viewHomes, env: viewEnv, security: viewSecurity, energy: viewEnergy, theme: viewTheme, notify: viewNotify, tuya: viewTuya }[b];
+      return v ? await v() : viewMore();
+    }
+    nav('#/', { replace: true });
+  } catch (e) {
+    toast(msgOf(e));
+  } finally {
+    // Tab gốc: vuốt ngang sang tab kề bên (bỏ nút "+").
+    const i = ROOTS.indexOf(location.hash || '#/');
+    if (i >= 0 && !S.swipe) S.swipe = { left: ROOTS[i + 1], right: ROOTS[i - 1] };
+    if (nextAnim) {
+      $app.classList.remove('in-left', 'in-right');
+      void $app.offsetWidth;
+      $app.classList.add(nextAnim);
+      nextAnim = '';
+    }
+  }
+}
+
+// Nhà đang dùng: nhớ trên máy; lần đầu chọn nhà đầu tiên. Không có nhà nào → false.
+async function ensureCurrent() {
+  if (S.home) return true;
+  if (!S.homes) {
+    const r = await api('GET', '/v1/homes');
+    S.homes = r.body?.homes || [];
+  }
+  if (!S.me) api('GET', '/v1/me').then((r) => { if (r.status === 200) S.me = r.body; }).catch(() => {});
+  if (!S.homes.length) return false;
+  const saved = Number(pref('home', 0));
+  await ensureHome((S.homes.find((h) => h.id === saved) || S.homes[0]).id);
+  return true;
+}
+async function switchHome(id) {
+  if (S.home?.id === id) return;
+  stopEvents();
+  S.things = null;
+  S.autos = null;
+  setPref('home', id);
+  await ensureHome(id);
+  haptic('success');
+  nav('#/', { replace: true });
+}
+
+// ---------- cử chỉ ----------
+
+// Vuốt ngang: mép trái → quay lại; còn lại theo S.swipe của trang (tab kề, phòng kề, tab trong trang).
+// Kéo xuống ở đầu trang → tải lại dữ liệu nhà.
+let touch = null;
+const $ptr = document.getElementById('ptr');
+document.addEventListener('touchstart', (e) => {
+  const t = e.touches[0];
+  if (e.touches.length !== 1 || scanning || document.querySelector('.modal')) return (touch = null);
+  const free = !e.target.closest('input, select, textarea, .hscroll, .noswipe, [type="range"]');
+  touch = { x: t.clientX, y: t.clientY, at: Date.now(), free, top: window.scrollY <= 0 && !document.body.classList.contains('bare') };
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!touch?.top) return;
+  const dy = e.touches[0].clientY - touch.y;
+  const dx = Math.abs(e.touches[0].clientX - touch.x);
+  if (dy > 12 && dy > dx * 1.5) {
+    $ptr.hidden = false;
+    $ptr.style.transform = `translate(-50%, ${Math.min(dy * 0.5, 70)}px) rotate(${dy * 2}deg)`;
+    $ptr.classList.toggle('ready', dy > 110);
+  }
+}, { passive: true });
+document.addEventListener('touchend', async (e) => {
+  if (!touch) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - touch.x, dy = t.clientY - touch.y, fast = Date.now() - touch.at < 700;
+  const s = touch;
+  touch = null;
+  if (s.top && dy > 110 && dy > Math.abs(dx) * 1.5) return refresh();
+  $ptr.hidden = true;
+  if (!s.free || !fast || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+  if (s.x < 28 && dx > 0 && !ROOTS.includes(location.hash || '#/')) return back();
+  const to = dx < 0 ? S.swipe?.left : S.swipe?.right;
+  if (to) { haptic('select'); nav(to, { replace: true, anim: dx < 0 ? 'in-left' : 'in-right' }); }
+});
+async function refresh() {
+  $ptr.classList.add('spin');
+  haptic('medium');
+  try {
+    if (S.home) {
+      S.things = null;
+      S.autos = null;
+      S.scenes = null;
+      await ensureHome(S.home.id, true);
+    }
+    await route();
+  } finally {
+    $ptr.classList.remove('spin', 'ready');
+    $ptr.hidden = true;
+  }
+}
+
+// ---------- khởi động ----------
+
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-back]')) return back();
+  const sw = ev.target.closest('[data-swap]');
+  if (sw) { haptic('select'); return nav(sw.dataset.swap, { replace: true, anim: sw.dataset.anim || '' }); }
+  const el = ev.target.closest('[data-go]');
+  if (!el) return;
+  // Nút/ô nhập nằm trong một thẻ bấm được: để nút xử lý, không mở trang.
+  const ctl = ev.target.closest('button, input, select, textarea, label, a');
+  if (ctl && ctl !== el && el.contains(ctl)) return;
+  haptic('light');
+  nav(el.dataset.go, { anim: 'in-left' });
+});
+
+window.addEventListener('hashchange', () => {
+  if (scanning) T.barcodeScanner.cancel(); // nút Back khi đang quét: tắt camera
+  const h = location.hash;
+  if (replacing) { stack[stack.length - 1] = h; replacing = false; }
+  else if (stack[stack.length - 2] === h) stack.pop();
+  else stack.push(h);
+  route();
+});
+
+// Quay lại app sau khi để nền: luồng sự kiện có thể đã đứt, số đo cũ → tải lại.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.home && S.stream !== 'open') refresh();
+});
+
+applyTheme();
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+
+(async () => {
+  const s = await invoke('session');
+  S.logged = s.logged_in;
+  S.locked = s.locked;
+  S.config = s;
+  S.server = s.server;
+  await T.event.listen('cloud-event', (e) => onEvent(e.payload));
+  const start = !location.hash || location.hash === '#/login' ? (S.logged ? '#/' : '#/login') : location.hash;
+  stack.push(start);
+  if (start !== location.hash) { replacing = true; location.replace(start); } else route();
+})();

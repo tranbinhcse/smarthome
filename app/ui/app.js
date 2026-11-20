@@ -55,13 +55,20 @@ const S = {
   scenes: null, // kịch bản của nhà đang mở
   learning: null, // {device, until}
   temp: 24,
+  support: {}, // route máy chủ đã có: things…
+  things: [], // thiết bị trong nhà (đèn, rèm, khoá…), [] khi máy chủ chưa hỗ trợ
+  autos: null, // tự động hoá; false = máy chủ chưa hỗ trợ
+  weather: undefined, // thời tiết ngoài trời; null = chưa hỗ trợ
+  me: null,
+  swipe: null, // {left, right}: trang đích khi vuốt
+  homeCat: 'all',
 };
 
 // ---------- tiện ích ----------
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
-const go = (hash) => { location.hash = hash; };
+const go = (hash) => nav(hash);
 const can = (roles) => S.home && roles.includes(S.home.role);
 
 // Hộp thoại tự dựng: hộp thoại gốc của trình duyệt không hiện trên WKWebView của iOS.
@@ -134,8 +141,9 @@ function ago(ts) {
   return `${Math.round(s / 86400)} ngày trước`;
 }
 
-function bar(title, back, extra = '') {
-  return `<header class="bar">${back ? `<button class="back" data-go="${esc(back)}" aria-label="Quay lại">‹</button>` : ''}<h1>${esc(title)}</h1>${extra}</header>`;
+// Đầu trang con: nút quay lại (lịch sử), tiêu đề, phần phụ bên phải.
+function bar(title, back, extra = '', sub = '') {
+  return `<header class="top">${back ? `<button class="back" data-back aria-label="Quay lại">${I.back}</button>` : ''}<h1>${esc(title)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</h1>${extra}</header>`;
 }
 
 function liveBadge() {
@@ -145,45 +153,25 @@ function liveBadge() {
 
 // ---------- định tuyến ----------
 
-async function route() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
-  try {
-    if (S.locked) return viewLock();
-    if (!S.logged || parts[0] === 'login') return viewLogin();
-    if (parts[0] === 'account') return viewAccount();
-    if (parts[0] !== 'home') {
-      stopEvents();
-      return viewHomes();
-    }
-    const home = Number(parts[1]);
-    await ensureHome(home);
-    if (parts[2] === 'members') return viewMembers();
-    if (parts[2] === 'claim') return viewClaim();
-    if (parts[2] === 'room') return viewRoom(parts[3] ? Number(parts[3]) : null);
-    if (parts[2] === 'scenes') return parts[3] ? viewSceneEdit(parts[3]) : viewScenes();
-    if (parts[2] === 'dev') {
-      const dev = findDev(decodeURIComponent(parts[3]));
-      if (!dev) return go(`#/home/${home}`);
-      if (parts[4] === 'h') return viewHistory(dev, decodeURIComponent(parts[5]));
-      return viewDevice(dev);
-    }
-    return viewHome();
-  } catch (e) {
-    toast(e.message || String(e));
-  }
-}
-
 async function ensureHome(id, force) {
   if (!force && S.home?.id === id) return;
-  const [h, st] = await Promise.all([api('GET', `/v1/homes/${id}`), api('GET', `/v1/homes/${id}/state`)]);
+  const [h, st, th] = await Promise.all([
+    api('GET', `/v1/homes/${id}`),
+    api('GET', `/v1/homes/${id}/state`),
+    api('GET', `/v1/homes/${id}/things`).catch(() => null),
+  ]);
   if (h.status !== 200) {
-    go('#/homes');
+    S.home = null;
+    S.homes = null;
+    setPref('home', '');
     throw new Error(h.status === 404 ? 'Bạn không còn là thành viên của nhà này.' : errOf(h));
   }
   const changed = S.home?.id !== id;
-  if (changed) S.scenes = null;
+  if (changed) Object.assign(S, { scenes: null, autos: null, weather: undefined, homeCat: 'all' });
   S.home = h.body;
   S.devices = st.body.devices || [];
+  S.support.things = th?.status === 200;
+  S.things = S.support.things ? th.body.things || [] : [];
   if (changed) {
     S.stream = 'off';
     invoke('events_start', { home: id });
@@ -198,84 +186,15 @@ function stopEvents() {
   S.stream = 'off';
 }
 
-// ---------- danh sách nhà ----------
-
-async function viewHomes() {
-  const r = await api('GET', '/v1/homes');
-  S.homes = r.body.homes || [];
-  $app.innerHTML = `
-  ${bar('Nhà của bạn', null, '<button class="link" data-go="#/account">Tài khoản</button>')}
-  ${S.homes.length
-    ? `<ul class="list">${S.homes.map((h) => `<li class="go" data-go="#/home/${h.id}"><div class="grow"><h3>${esc(h.name)}</h3><span class="tag">${ROLES[h.role] || esc(h.role)}</span></div><span class="muted">›</span></li>`).join('')}</ul>`
-    : '<p class="empty">Chưa có nhà nào. Tạo nhà mới, hoặc nhờ chủ nhà thêm email hay số điện thoại của bạn.</p>'}
-  <h2>Tạo nhà mới</h2>
-  <form id="newhome" class="row"><input id="hname" placeholder="Ví dụ: Nhà Đà Lạt" required aria-label="Tên nhà"><button class="primary" style="flex:0 0 auto">Tạo nhà</button></form>`;
-  document.getElementById('newhome').onsubmit = async (ev) => {
-    ev.preventDefault();
-    const r = await api('POST', '/v1/homes', { name: document.getElementById('hname').value.trim() });
-    if (r.status !== 201) return toast(errOf(r));
-    go(`#/home/${r.body.id}`);
-  };
-}
-
-// ---------- một nhà ----------
-
-function scaleBg(spec) {
-  const [a, b] = spec.lv.map((x) => Math.round((x / spec.max) * 100));
-  return `background:linear-gradient(90deg,var(--good) 0 ${a}%,var(--fair) ${a}% ${b}%,var(--bad) ${b}% 100%)`;
-}
-
-function deviceCard(d) {
-  const v = d.reported || {};
-  const main = ['co2', 'pm25', 'nhiet_do'].find((k) => typeof v[k] === 'number');
-  const spec = READINGS[main] || {};
-  const pos = spec.max ? Math.min(100, (v[main] / spec.max) * 100) : null;
-  const minis = ['nhiet_do', 'do_am', 'pm25', 'co2'].filter((k) => k !== main && v[k] !== undefined).slice(0, 3);
-  return `
-  <button class="dev" data-go="#/home/${S.home.id}/dev/${esc(encodeURIComponent(d.id))}">
-    <div class="head"><span class="dot ${d.online ? 'on' : 'off'}" data-online="${esc(d.id)}"></span><h3>${esc(devName(d))}</h3></div>
-    <div class="kind">${MODELS[d.model] || ''}${d.online ? '' : ` · ${offline(d).toLowerCase()}`}</div>
-    ${smoke(d) ? '<div class="alarm">Phát hiện khói</div>' : ''}
-    ${main
-      ? `<div class="big"><span class="num" data-r="${esc(d.id)}:${main}">${fmt(main, v[main])}</span><span class="unit">${spec.label} ${spec.unit}</span></div>
-         ${pos !== null ? `<div class="scale" aria-hidden="true" style="${scaleBg(spec)}"><i data-pos="${esc(d.id)}:${main}" style="left:${pos}%"></i></div>` : ''}`
-      : '<p class="muted small">Chưa có số đo.</p>'}
-    <div class="minis">${minis.map((k) => `<span>${READINGS[k].label} <b data-r="${esc(d.id)}:${k}">${fmt(k, v[k])}</b> ${READINGS[k].unit}</span>`).join('')}</div>
-  </button>`;
-}
-
-// Ba tab của một nhà; "Thành viên" chỉ cho chủ nhà và quản trị.
-function homeTabs(active) {
-  const h = S.home;
-  const tabs = [['devices', 'Thiết bị', `#/home/${h.id}`], ['scenes', 'Kịch bản', `#/home/${h.id}/scenes`]];
-  if (can(PEOPLE)) tabs.push(['members', 'Thành viên', `#/home/${h.id}/members`]);
-  return `<div class="tabs" role="tablist">${tabs.map(([k, l, href]) => `<button role="tab" aria-selected="${k === active}"${k === active ? '' : ` data-go="${href}"`}>${l}</button>`).join('')}</div>`;
-}
-
-function viewHome() {
-  const h = S.home;
-  const rooms = [...h.rooms, { id: null, name: 'Chưa xếp phòng' }];
-  const groups = rooms
-    .map((r) => ({ r, devs: S.devices.filter((d) => (d.room_id ?? null) === r.id) }))
-    .filter((g) => g.devs.length || g.r.id !== null);
-  $app.innerHTML = `
-  ${bar(h.name, '#/homes', liveBadge())}
-  ${homeTabs('devices')}
-  ${S.devices.length || h.rooms.length
-    ? groups.map((g) => `<div class="roomhead"><h2>${esc(g.r.name)}${g.r.floor ? ` <span class="tag">tầng ${esc(g.r.floor)}</span>` : ''}</h2>
-        ${can(MANAGE) && g.r.id !== null ? `<button class="link small" data-go="#/home/${h.id}/room/${esc(g.r.id)}">Sửa phòng</button>` : ''}</div>
-        ${g.devs.length ? `<div class="grid">${g.devs.map(deviceCard).join('')}</div>` : '<p class="small muted">Chưa có thiết bị trong phòng này.</p>'}`).join('')
-    : '<p class="empty">Nhà chưa có thiết bị. Thêm thiết bị bằng mã QR trên nhãn.</p>'}
-  ${can(MANAGE) ? `<div class="row" style="margin-top:24px"><button class="primary" data-go="#/home/${h.id}/claim">Thêm thiết bị</button><button data-go="#/home/${h.id}/room">Thêm phòng</button></div>` : ''}`;
-}
+// ---------- phòng ----------
 
 function viewRoom(id) {
   const h = S.home;
-  if (!can(MANAGE)) return go(`#/home/${h.id}`);
+  if (!can(MANAGE)) return go('#/rooms');
   const room = id ? h.rooms.find((r) => r.id === id) : null;
-  if (id && !room) return go(`#/home/${h.id}`);
+  if (id && !room) return go('#/rooms');
   $app.innerHTML = `
-  ${bar(room ? 'Sửa phòng' : 'Thêm phòng', `#/home/${h.id}`)}
+  ${bar(room ? 'Sửa phòng' : 'Thêm phòng', true)}
   <form id="room" class="panel">
     <label for="rname">Tên phòng</label><input id="rname" required maxlength="64" placeholder="Ví dụ: Phòng khách" value="${esc(room?.name ?? '')}">
     <label for="floor">Tầng</label><input id="floor" type="number" value="${esc(room?.floor ?? 1)}" min="-5" max="100" inputmode="numeric">
@@ -284,7 +203,7 @@ function viewRoom(id) {
   const done = async (msg) => {
     await ensureHome(h.id, true);
     toast(msg);
-    go(`#/home/${h.id}`);
+    go(room ? `#/rooms/${room.id}` : '#/rooms');
   };
   document.getElementById('room').onsubmit = async (ev) => {
     ev.preventDefault();
@@ -314,11 +233,10 @@ function viewDevice(d) {
   const t = /^temp_(\d+)$/.exec(v.may_lanh || '');
   if (t) S.temp = Number(t[1]);
   const id = esc(d.id);
-  const room = h.rooms.find((r) => r.id === d.room_id);
   $app.innerHTML = `
-  ${bar(devName(d), `#/home/${h.id}`, liveBadge())}
-  <p class="muted"><span class="dot ${d.online ? 'on' : 'off'}" data-online="${id}" style="display:inline-block"></span>
-    ${MODELS[d.model] || ''}${room ? ` · ${esc(room.name)}` : ''} · <span data-status="${id}">${d.online ? 'Đang kết nối' : offline(d)}</span></p>
+  ${devHead(d, 'control')}
+  <p class="muted small"><span class="dot ${d.online ? 'on' : 'off'}" data-online="${id}"></span>
+    ${MODELS[d.model] || ''} · <span data-status="${id}">${d.online ? 'Đang kết nối' : offline(d)}</span></p>
   ${smoke(d) ? '<div class="alarm">Phát hiện khói</div>' : ''}
   <div class="cols"><div>
   ${keys.length
@@ -326,7 +244,7 @@ function viewDevice(d) {
         const s = READINGS[k] || { label: k, unit: '' };
         const lv = level(k, v[k]);
         const tag = histOk ? 'button' : 'div';
-        return `<${tag} class="reading" ${histOk ? `data-go="#/home/${h.id}/dev/${esc(encodeURIComponent(d.id))}/h/${esc(encodeURIComponent(k))}"` : ''}>
+        return `<${tag} class="reading" ${histOk ? `data-go="#/dev/${esc(encodeURIComponent(d.id))}/h/${esc(encodeURIComponent(k))}"` : ''}>
           <div class="k">${lv ? `<span class="lv ${lv}" data-lv="${id}:${esc(k)}"></span>` : ''}${esc(s.label)}</div>
           <div class="v"><span data-r="${id}:${esc(k)}">${fmt(k, v[k])}</span><small>${s.unit}</small></div></${tag}>`;
       }).join('')}</div>
@@ -337,12 +255,6 @@ function viewDevice(d) {
   <div class="panel"><p class="small muted" style="margin-top:0">Thiết bị đang mất kết nối Internet. Ở gần thiết bị thì đọc số đo qua Bluetooth; lệnh điều khiển cũng sẽ được đề nghị gửi qua Bluetooth.</p>
     <button data-bleread>Đọc số đo qua Bluetooth</button><div class="result" data-result></div><div id="blestate"></div></div>`}
 
-  ${can(MANAGE) ? `<h2>Cài đặt thiết bị</h2>
-  <form class="panel" id="devset">
-    <label for="dname">Tên</label><input id="dname" maxlength="64" value="${esc(d.name)}" placeholder="${esc(MODELS[d.model] || '')}">
-    <label for="droom">Phòng</label><select id="droom"><option value="">Chưa xếp phòng</option>${h.rooms.map((r) => `<option value="${esc(r.id)}"${r.id === d.room_id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
-    <div class="actions row"><button class="primary">Lưu</button>${can(PEOPLE) ? '<button type="button" class="danger" data-release>Gỡ khỏi nhà</button>' : ''}</div>
-  </form>` : ''}
   <p class="small muted" style="margin-top:20px">Mã thiết bị ${id}${d.fw ? ` · phiên bản ${esc(d.fw)}` : ''}</p>
   </div><div>
 
@@ -408,20 +320,6 @@ function viewDevice(d) {
     if (pronto && /^[0-9a-f]{4}( [0-9a-f]{4})+$/i.test(pronto.trim())) addIr(d, pronto.trim());
     else if (pronto) toast('Mã Pronto gồm các nhóm 4 chữ số hex, cách nhau bằng dấu cách.');
   };
-  const set = document.getElementById('devset');
-  if (set) set.onsubmit = async (ev) => {
-    ev.preventDefault();
-    const roomVal = document.getElementById('droom').value;
-    const r = await api('PATCH', `/v1/homes/${h.id}/devices/${encodeURIComponent(d.id)}`, {
-      name: document.getElementById('dname').value.trim(), room_id: roomVal ? Number(roomVal) : null,
-    });
-    if (r.status !== 204) return toast(errOf(r));
-    await ensureHome(h.id, true);
-    toast('Đã lưu thiết bị.');
-    viewDevice(findDev(d.id) || d);
-  };
-  const rel = $app.querySelector('[data-release]');
-  if (rel) rel.onclick = () => releaseDevice(d);
   const bleRead = $app.querySelector('[data-bleread]');
   if (bleRead) bleRead.onclick = async () => {
     const out = resultIn(bleRead);
@@ -447,7 +345,7 @@ function say(el, msg, cls = '') {
 }
 
 // Mã hồng ngoại đã học lưu trên máy chủ, dùng chung cho mọi thành viên của nhà.
-const onDevice = (d) => location.hash === `#/home/${S.home?.id}/dev/${encodeURIComponent(d.id)}`;
+const onDevice = (d) => location.hash === `#/dev/${encodeURIComponent(d.id)}`;
 async function loadIr(d) {
   const r = await api('GET', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(d.id)}/ir-codes`).catch(() => null);
   S.ir[d.id] = r?.status === 200 ? r.body.codes || [] : [];
@@ -523,16 +421,18 @@ async function releaseDevice(d) {
   const r = await api('DELETE', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(d.id)}`);
   if (r.status !== 200) return toast(errOf(r));
   await ensureHome(S.home.id, true);
-  $app.innerHTML = `${bar('Đã gỡ thiết bị', `#/home/${S.home.id}`)}
+  $app.innerHTML = `${bar('Đã gỡ thiết bị', true)}
   <div class="panel stack"><p>Mã nhận mới của ${esc(d.id)} (chỉ hiện một lần). Ghi lại để giao cho người dùng sau:</p>
-  <div class="code">${esc(r.body.claim_code)}</div></div>`;
+  <div class="code">${esc(r.body.claim_code)}</div>
+  <div class="row"><button data-copy="${esc(r.body.claim_code)}">${I.copy} Chép mã</button><button class="primary" id="sharecode">${I.share} Gửi mã</button></div></div>`;
+  document.getElementById('sharecode').onclick = () => share(`Mã nhận thiết bị iNIX ${d.id}: ${r.body.claim_code}`, 'Mã nhận thiết bị');
 }
 
 // ---------- lịch sử ----------
 
 async function viewHistory(d, key, hours = 24) {
   const s = READINGS[key] || { label: key, unit: '' };
-  $app.innerHTML = `${bar(s.label, `#/home/${S.home.id}/dev/${encodeURIComponent(d.id)}`)}
+  $app.innerHTML = `${bar(s.label, `#/dev/${encodeURIComponent(d.id)}`)}
   <p class="muted">${esc(devName(d))}</p>
   <div class="tabs" role="tablist">${[[24, '24 giờ'], [168, '7 ngày'], [720, '30 ngày']].map(([h, l]) => `<button role="tab" aria-selected="${h === hours}" data-hours="${h}">${l}</button>`).join('')}</div>
   <div class="panel" id="chart"><p class="muted">Đang tải…</p></div>`;
@@ -565,19 +465,18 @@ function chart(points, key, hours) {
     <path class="area" d="${area}"/><path class="line" d="${line}"/>
     <text x="${P.l}" y="${H - 6}">${tf.format(t0 * 1000)}</text><text x="${W - P.r}" y="${H - 6}" text-anchor="end">${tf.format(t1 * 1000)}</text>
   </svg>
-  <div class="stats"><span>Thấp nhất<b>${nf.format(Math.min(...vs))} ${unit}</b></span><span>Trung bình<b>${nf.format(avg)} ${unit}</b></span><span>Cao nhất<b>${nf.format(Math.max(...vs))} ${unit}</b></span></div>`;
+  <div class="chartstats"><span>Thấp nhất<b>${nf.format(Math.min(...vs))} ${unit}</b></span><span>Trung bình<b>${nf.format(avg)} ${unit}</b></span><span>Cao nhất<b>${nf.format(Math.max(...vs))} ${unit}</b></span></div>`;
 }
 
 // ---------- thành viên ----------
 
 function viewMembers() {
   const h = S.home;
-  if (!can(PEOPLE)) return go(`#/home/${h.id}`);
+  if (!can(PEOPLE)) return go('#/more');
   const members = h.members || [];
   const roles = ['member', 'guest', 'installer'].concat(h.role === 'owner' ? ['admin'] : []);
   $app.innerHTML = `
-  ${bar(h.name, '#/homes', liveBadge())}
-  ${homeTabs('members')}
+  ${bar('Thành viên', true, '', h.name)}
   <h2>Thành viên</h2>
   <ul class="list">${members.map((m) => `<li><div class="grow"><h3>${esc(m.name || m.email || phoneText(m.phone))}</h3>
     <span class="tag">${ROLES[m.role] || esc(m.role)}${m.name ? ` · ${esc(m.email || phoneText(m.phone))}` : ''}${m.expires ? ` · hết hạn ${new Date(m.expires * 1000).toLocaleDateString('vi-VN')}` : ''}</span></div>
@@ -600,8 +499,11 @@ function viewMembers() {
     const r = await api('POST', `/v1/homes/${h.id}/members`, body);
     if (r.status !== 201) return toast(errOf(r));
     await ensureHome(h.id, true);
-    toast('Đã thêm thành viên.');
+    haptic('success');
     viewMembers();
+    if (await ask('Đã thêm thành viên. Gửi lời nhắn báo cho người đó (Zalo, tin nhắn…)?', { ok: 'Gửi lời nhắn' })) {
+      share(`Mình đã thêm bạn vào nhà "${h.name}" trên app iNIX. Mở app iNIX và đăng nhập bằng ${body.email || body.phone} để điều khiển thiết bị trong nhà.`, 'Lời mời iNIX');
+    }
   };
   $app.querySelectorAll('[data-remove]').forEach((b) => (b.onclick = async () => {
     const m = members.find((x) => String(x.id) === b.dataset.remove);
@@ -655,80 +557,6 @@ async function scanQR() {
 
 const isPhone = () => /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 
-function viewClaim() {
-  const h = S.home;
-  if (!can(MANAGE)) return go(`#/home/${h.id}`);
-  $app.innerHTML = `
-  ${bar('Thêm thiết bị', `#/home/${h.id}`)}
-  <form id="claim" class="panel">
-    ${isPhone() && T.barcodeScanner ? '<button type="button" class="primary" id="scan" style="width:100%">Quét mã QR trên nhãn</button><p class="small muted" style="margin:10px 0 0">Hoặc nhập tay hai mã in trên nhãn:</p>' : '<p class="small muted" style="margin:0">Nhập mã thiết bị và mã in trên nhãn:</p>'}
-    <label for="cid">Mã thiết bị</label><input id="cid" required autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="ix…" pattern="[iI][xX][a-zA-Z0-9]{12}">
-    <label for="ccode">Mã trên nhãn</label><input id="ccode" required autocapitalize="none" autocomplete="off" spellcheck="false" minlength="10" maxlength="10">
-    <details class="small" style="margin-top:10px"><summary>Mua lại thiết bị đã qua sử dụng?</summary>
-      <label for="ctransfer">Mã nhận từ chủ cũ</label><input id="ctransfer" autocapitalize="none" autocomplete="off" spellcheck="false" minlength="10" maxlength="10">
-      <p class="muted">Nạp Wi-Fi vẫn dùng mã trên nhãn.</p></details>
-    <label for="cname">Tên thiết bị</label><input id="cname" placeholder="Ví dụ: Cảm biến phòng khách">
-    <label for="croom">Phòng</label><select id="croom"><option value="">Chưa xếp phòng</option>${h.rooms.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select>
-    ${isPhone() ? `
-    <h2>Wi-Fi cho thiết bị mới</h2>
-    <p class="small muted">Thiết bị mới cần được nạp Wi-Fi qua Bluetooth trước. Bật thiết bị và để điện thoại ở gần. Bỏ trống nếu thiết bị đã có mạng.</p>
-    <label for="ssid">Tên mạng Wi-Fi</label><input id="ssid" autocomplete="off">
-    <label for="wpass">Mật khẩu Wi-Fi</label><input id="wpass" type="password" autocomplete="off">` : ''}
-    <div class="actions"><button class="primary" style="width:100%">Thêm vào ${esc(h.name)}</button></div>
-    <div class="result" data-result></div>
-  </form>`;
-  const fill = (text) => {
-    const l = parseLabel(text);
-    if (!l) return toast('Mã QR này không phải nhãn thiết bị iNIX.');
-    document.getElementById('cid').value = l.id;
-    document.getElementById('ccode').value = l.code;
-    document.getElementById('cname').focus();
-  };
-  const scan = document.getElementById('scan');
-  if (scan) scan.onclick = async () => {
-    try {
-      const text = await scanQR();
-      if (text) fill(text);
-    } catch (e) {
-      toast(`Không quét được: ${msgOf(e)}`);
-    }
-  };
-  document.getElementById('cid').addEventListener('paste', (ev) => {
-    const l = parseLabel(ev.clipboardData.getData('text'));
-    if (l) { ev.preventDefault(); fill(ev.clipboardData.getData('text')); }
-  });
-  document.getElementById('claim').onsubmit = async (ev) => {
-    ev.preventDefault();
-    const out = ev.target.querySelector('[data-result]');
-    const btn = ev.target.querySelector('.actions button');
-    const device_id = document.getElementById('cid').value.trim().toLowerCase();
-    const setup = document.getElementById('ccode').value.trim().toLowerCase();
-    const claim_code = document.getElementById('ctransfer').value.trim().toLowerCase() || setup;
-    const ssid = document.getElementById('ssid')?.value.trim();
-    btn.disabled = true;
-    try {
-      if (ssid) {
-        say(out, 'Đang nạp Wi-Fi qua Bluetooth…');
-        await invoke('ble_provision', { device: device_id, setupCode: setup, ssid, password: document.getElementById('wpass').value });
-        say(out, 'Thiết bị đã vào mạng Wi-Fi. Đang thêm vào nhà…');
-      }
-      const room = document.getElementById('croom').value;
-      const r = await api('POST', `/v1/homes/${h.id}/devices/claim`, {
-        device_id, claim_code, name: document.getElementById('cname').value.trim(), room_id: room ? Number(room) : null,
-      });
-      if (r.status !== 201) throw new Error(errOf(r));
-      await ensureHome(h.id, true);
-      invoke('keys_sync', { home: h.id }).catch(() => {});
-      toast('Đã thêm thiết bị vào nhà.');
-      go(`#/home/${h.id}`);
-    } catch (e) {
-      say(out, msgOf(e), 'err');
-    } finally {
-      btn.disabled = false;
-    }
-  };
-}
-
 // ---------- sự kiện trực tiếp ----------
 
 function patchDevice(id) {
@@ -755,61 +583,55 @@ function onEvent(e) {
   if (e.type === 'stream') {
     // Nối lại sau khi đứt: số đo và trạng thái trong lúc đứt có thể đã cũ, tải lại cả nhà.
     if (e.state === 'open' && S.stream === 'lost' && S.home) {
-      ensureHome(S.home.id, true).then(() => /^#\/home\/\d+(\/dev\/[^/]+)?$/.test(location.hash) && route()).catch(() => {});
+      ensureHome(S.home.id, true).then(() => isLive() && route()).catch(() => {});
     }
     S.stream = e.state === 'open' ? 'open' : e.state === 'lost' ? 'lost' : 'off';
     document.querySelectorAll('[data-live]').forEach((el) => (el.outerHTML = liveBadge()));
     if (e.state === 'closed' && e.status === 404) {
       toast('Bạn không còn là thành viên của nhà này.');
       S.home = null;
-      go('#/homes');
+      S.homes = null;
+      nav('#/', { replace: true });
     }
     return;
   }
   const d = findDev(e.device);
   // Trang nhà/thiết bị đang mở (không có hộp thoại): vẽ lại khi bố cục đổi; còn lại vá số tại chỗ.
-  const live = /^#\/home\/\d+(\/dev\/[^/]+)?$/.test(location.hash) && !document.querySelector('.modal');
+  const live = isLive();
   if (e.type === 'state' && d) {
     const wasSmoke = smoke(d), wasOnline = d.online;
     const fresh = Object.keys(e.v).some((k) => !(k in (d.reported || {})));
     d.reported = { ...d.reported, ...e.v };
     d.online = true;
     d.last_seen = e.ts;
+    if (smoke(d) && !wasSmoke) raiseAlert('smoke', 'Phát hiện khói', `${devName(d)}${d.room_id ? ` · ${roomName(d.room_id)}` : ''}`);
     if (live && (fresh || !wasOnline || smoke(d) !== wasSmoke)) route(); else patchDevice(d.id);
   } else if (e.type === 'status' && d) {
     d.online = e.online;
-    if (!e.online) d.last_seen = Date.now() / 1000;
+    if (!e.online) {
+      d.last_seen = Date.now() / 1000;
+      raiseAlert('offline', 'Thiết bị mất kết nối', devName(d));
+    }
     if (live) route(); else patchDevice(d.id);
   } else if (e.type === 'ack') {
     S.acks.set(e.command, e);
     if (S.acks.size > 50) S.acks.delete(S.acks.keys().next().value);
     S.waiters.get(e.command)?.(e);
     S.waiters.delete(e.command);
+  } else if (e.type === 'thing') {
+    const t = findThing(e.id);
+    if (!t) return;
+    t.state = { ...t.state, ...e.state };
+    if ('online' in e) t.online = e.online;
+    thingChanged(t);
+  } else if (e.type === 'alert') {
+    const t = findThing(e.thing);
+    const what = { smoke: ['smoke', 'Phát hiện khói'], leak: ['leak', 'Phát hiện rò nước'], open: ['door', 'Cửa vừa mở'], motion: ['door', 'Có chuyển động'] }[e.event] || ['door', 'Cảnh báo an ninh'];
+    raiseAlert(what[0], what[1], t ? `${t.name} · ${roomName(t.room_id)}` : '');
+  } else if (e.type === 'update') {
+    onUpdate(e);
   } else if (e.type === 'event' && d && e.event?.type === 'ir_learned' && S.learning?.device === d.id && Date.now() < S.learning.until) {
     S.learning = null;
     addIr(d, e.event.pronto);
   }
 }
-
-// ---------- khởi động ----------
-
-document.addEventListener('click', (ev) => {
-  const el = ev.target.closest('[data-go]');
-  if (el) go(el.dataset.go);
-});
-
-window.addEventListener('hashchange', () => {
-  if (scanning) T.barcodeScanner.cancel(); // nút Back khi đang quét: tắt camera
-  route();
-});
-
-(async () => {
-  const s = await invoke('session');
-  S.logged = s.logged_in;
-  S.locked = s.locked;
-  S.config = s;
-  S.server = s.server;
-  await T.event.listen('cloud-event', (e) => onEvent(e.payload));
-  if (!location.hash || location.hash === '#/login') location.hash = S.logged ? '#/homes' : '#/login';
-  route();
-})();
