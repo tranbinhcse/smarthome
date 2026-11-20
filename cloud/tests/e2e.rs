@@ -397,7 +397,7 @@ async fn isolation_sweep_over_every_home_route() {
     for r in HOME_ROUTES {
         assert!(r.path.starts_with("/v1/homes/{home}"), "{}", r.path);
         assert!(!r.roles.is_empty(), "route {} không khai báo vai trò", r.path);
-        let path = r.path.replace("{home}", &home.to_string()).replace("{device}", &dev).replace("{user}", "1").replace("{cmd}", "1").replace("{code}", "1");
+        let path = r.path.replace("{home}", &home.to_string()).replace("{device}", &dev).replace("{user}", "1").replace("{cmd}", "1").replace("{code}", "1").replace("{scene}", "1");
 
         let (s, _) = t.call(r.method, &path, None, json!({})).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "{} {path} không đăng nhập", r.method);
@@ -656,4 +656,105 @@ async fn upgrades_database_created_by_older_version() {
     assert_eq!(t.claim(&owner, home, &dev, &code).await.0, StatusCode::CREATED);
     let (s, v) = t.call("GET", &format!("/v1/homes/{home}/devices/{dev}/local-key"), Some(&owner), Value::Null).await;
     assert_eq!(s, StatusCode::OK, "{v}");
+}
+
+// ---------- kịch bản, tài khoản do nhân viên tạo, dữ liệu thử ----------
+
+#[tokio::test]
+async fn scenes_send_steps_and_report_offline_boards() {
+    let t = setup().await;
+    let (_, owner) = t.user("chu@nha.vn").await;
+    let home = t.home(&owner).await;
+    let (on, on_secret, on_code) = t.device("full").await;
+    let (off, _, off_code) = t.device("sensor").await;
+    t.claim(&owner, home, &on, &on_code).await;
+    t.claim(&owner, home, &off, &off_code).await;
+    let (_client, mut rx) = t.board(&on, &on_secret).await.unwrap();
+    recv(&mut rx, &format!("v1/d/{on}/key")).await;
+
+    let path = format!("/v1/homes/{home}/scenes");
+    let steps = json!([{"device": on, "do": "ac", "args": {"code": "off"}}, {"device": off, "do": "buzzer"}]);
+    let (s, v) = t.call("POST", &path, Some(&owner), json!({"name": "Ra khỏi nhà", "icon": "door", "steps": steps})).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let scene = v["id"].as_i64().unwrap();
+    let (_, v) = t.call("GET", &path, Some(&owner), Value::Null).await;
+    assert_eq!(v["scenes"][0]["steps"][1]["args"], json!({}), "args trống được chuẩn hoá");
+
+    // Thiết bị nhà khác, hoặc bước thiếu `do`, bị từ chối khi lưu.
+    let bad_steps = json!({"name": "x", "steps": [{"device": "ixkhongcotrongnha", "do": "ac"}]});
+    assert_eq!(t.call("POST", &path, Some(&owner), bad_steps).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.call("POST", &path, Some(&owner), json!({"name": "x", "steps": [{"device": on}]})).await.0, StatusCode::BAD_REQUEST);
+
+    let (s, v) = t.call("POST", &format!("{path}/{scene}/run"), Some(&owner), Value::Null).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let got = recv(&mut rx, &format!("v1/d/{on}/cmd")).await;
+    assert_eq!((got["do"].as_str(), got["args"]["code"].as_str()), (Some("ac"), Some("off")));
+    assert_eq!(v["results"][0]["command"], got["id"]);
+    assert!(v["results"][1]["error"].as_str().unwrap().contains("mất kết nối"), "{v}");
+
+    let (s, _) = t.call("PATCH", &format!("{path}/{scene}"), Some(&owner), json!({"name": "Đi vắng"})).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(t.call("GET", &path, Some(&owner), Value::Null).await.1["scenes"][0]["name"], "Đi vắng");
+    assert_eq!(t.call("DELETE", &format!("{path}/{scene}"), Some(&owner), Value::Null).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(t.call("GET", &path, Some(&owner), Value::Null).await.1["scenes"], json!([]));
+}
+
+#[tokio::test]
+async fn staff_create_accounts_with_email_or_phone() {
+    let t = setup().await;
+    let add = async |body: Value, token: &str| t.call("POST", "/v1/admin/users", Some(token), body).await;
+    let (s, _) = add(json!({"email": "a@b.vn", "password": "matkhau123"}), "sai-token").await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, v) = add(json!({"email": "Moi@Nha.vn", "password": "matkhau123", "name": "Người mới"}), ADMIN).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, _) = t.call("POST", "/v1/auth/login", None, json!({"email": "moi@nha.vn", "password": "matkhau123"})).await;
+    assert_eq!(s, StatusCode::OK, "đăng nhập được bằng tài khoản nhân viên tạo");
+    assert_eq!(add(json!({"email": "moi@nha.vn", "password": "matkhau123"}), ADMIN).await.0, StatusCode::CONFLICT);
+    assert_eq!(add(json!({"email": "x@nha.vn"}), ADMIN).await.0, StatusCode::BAD_REQUEST, "email cần mật khẩu");
+    let (s, v) = add(json!({"phone": "0933 333 333", "name": "Khách SĐT"}), ADMIN).await;
+    assert_eq!((s, v["phone"].as_str()), (StatusCode::CREATED, Some("+84933333333")));
+}
+
+#[tokio::test]
+async fn seed_data_works_for_every_role() {
+    let t = setup().await;
+    let data = inix_cloud::seed::run(&t.app).await.unwrap();
+    let pass = data["password"].as_str().unwrap();
+    let login = async |email: &str| {
+        let (s, v) = t.call("POST", "/v1/auth/login", None, json!({"email": email, "password": pass})).await;
+        assert_eq!(s, StatusCode::OK, "{email}: {v}");
+        v["token"].as_str().unwrap().to_string()
+    };
+    let chu = login("chu@inix.test").await;
+    let (_, v) = t.call("GET", "/v1/homes", Some(&chu), Value::Null).await;
+    assert_eq!(v["homes"].as_array().unwrap().len(), 2);
+    let h1 = data["homes"][0]["id"].as_i64().unwrap();
+    let (_, v) = t.call("GET", &format!("/v1/homes/{h1}/state"), Some(&chu), Value::Null).await;
+    assert_eq!(v["devices"].as_array().unwrap().len(), 4);
+    assert!(v["devices"][0]["reported"]["co2"].as_f64().is_some(), "có số đo gần nhất");
+    let dev = data["devices"][1]["id"].as_str().unwrap();
+    let (_, v) = t.call("GET", &format!("/v1/homes/{h1}/history?device={dev}&key=co2&hours=168"), Some(&chu), Value::Null).await;
+    assert!(v["points"].as_array().unwrap().len() > 400, "7 ngày lịch sử");
+    assert_eq!(t.call("GET", &format!("/v1/homes/{h1}/scenes"), Some(&chu), Value::Null).await.1["scenes"].as_array().unwrap().len(), 3);
+    let full = data["devices"][0]["id"].as_str().unwrap();
+    let (_, v) = t.call("GET", &format!("/v1/homes/{h1}/devices/{full}/ir-codes"), Some(&chu), Value::Null).await;
+    assert_eq!(v["codes"].as_array().unwrap().len(), 3);
+
+    let khach = login("khach@inix.test").await;
+    assert_eq!(t.call("GET", &format!("/v1/homes/{h1}/history?device={dev}&key=co2"), Some(&khach), Value::Null).await.0, StatusCode::FORBIDDEN);
+    let tho = login("tho@inix.test").await;
+    assert_eq!(t.call("POST", &format!("/v1/homes/{h1}/rooms"), Some(&tho), json!({"name": "Kho"})).await.0, StatusCode::CREATED);
+    let khac = login("khac@inix.test").await;
+    assert_eq!(t.call("GET", &format!("/v1/homes/{h1}/state"), Some(&khac), Value::Null).await.0, StatusCode::NOT_FOUND);
+
+    // Bo chưa nhận: nhận bằng mã trên nhãn vào căn hộ.
+    let h2 = data["homes"][1]["id"].as_i64().unwrap();
+    let u = &data["unclaimed"];
+    let (s, v) = t.claim(&chu, h2, u["id"].as_str().unwrap(), u["setup_code"].as_str().unwrap()).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert_eq!(u["qr"].as_str().unwrap(), format!("{}:{}", u["id"].as_str().unwrap(), u["setup_code"].as_str().unwrap()));
+
+    // Bo giả lập dùng được secret trong dữ liệu thử.
+    let d0 = &data["devices"][0];
+    assert!(t.board(d0["id"].as_str().unwrap(), d0["secret"].as_str().unwrap()).await.is_ok());
 }
