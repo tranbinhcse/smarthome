@@ -437,6 +437,7 @@ h2 .tag { font-weight: 400; }
 .progress { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin: 10px 0; }
 .progress i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
 .profile { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; margin-top: 4px; }
+.profile + .list { margin-top: 14px; } /* màn Khác: thẻ tài khoản và Trợ lý không dính nhau */
 .profile .ico { color: var(--muted); }
 .accent-ico { color: var(--accent); }
 .swatch.mini { width: 18px; height: 18px; min-height: 18px; border: 0; box-shadow: none; display: inline-block; }

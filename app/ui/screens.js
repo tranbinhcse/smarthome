@@ -1265,7 +1265,8 @@ function viewMore() {
     ${li('#/more/tuya', 'link', 'Tuya / Smart Life', 'Đưa thiết bị từ app khác sang')}
     <li class="go" id="server"><span class="lead">${I.server}</span><div class="grow"><h3>Máy chủ</h3><span class="tag">${esc(S.server)}</span></div><span class="chev">${I.chev}</span></li></ul>
   <div class="actions"><button class="danger wide" id="out">${I.logout} Đăng xuất</button></div>
-  <p class="small muted center" style="margin-top:16px">iNIX 0.1.0</p>`;
+  <p class="small muted center" style="margin-top:16px" id="ver">iNIX</p>`;
+  Promise.resolve().then(() => invoke('plugin:app|version')).then((v) => { const el = document.getElementById('ver'); if (el) el.textContent = `iNIX ${v}`; }).catch(() => {});
   document.getElementById('out').onclick = signOut;
   document.getElementById('server').onclick = async () => {
     const url = await ask('Địa chỉ máy chủ iNIX. Đổi máy chủ sẽ đăng xuất.', { input: true, value: S.server, ok: 'Lưu' });
