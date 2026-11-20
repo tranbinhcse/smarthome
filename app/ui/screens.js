@@ -73,6 +73,7 @@ async function viewHome() {
       <span class="avatar" aria-hidden="true">${esc(myName().slice(0, 1).toUpperCase())}</span>
       <div class="grow"><span>${greeting()},</span><b>${esc(myName())}</b></div>
       ${liveBadge()}
+      <button class="iconbtn" data-go="#/ai" aria-label="Trợ lý iNIX">${I.spark}</button>
       <button class="iconbtn" id="addmenu" aria-label="Thêm">${I.plus}</button>
       <button class="iconbtn" data-go="#/alerts" aria-label="Thông báo${unread ? `, ${unread} tin mới` : ''}">${I.bell}${haz.length || unread ? '<i class="pip"></i>' : ''}</button>
     </header>
@@ -1251,6 +1252,7 @@ function viewMore() {
   $app.innerHTML = `${bar('Khác', false)}
   <button class="profile panel" data-go="#/account"><span class="avatar big">${esc(myName().slice(0, 1).toUpperCase())}</span>
     <div class="grow"><h3>${esc(me.name || myName())}</h3><span class="tag">${esc(me.email || phoneText(me.phone) || 'Tài khoản')}</span></div>${I.chev}</button>
+  <ul class="list">${li('#/ai', 'spark', 'Trợ lý iNIX', 'Điều khiển và hỏi về nhà bằng lời')}</ul>
   <h2>Nhà</h2><ul class="list">
     ${li('#/more/homes', 'home', 'Nhà của tôi', esc(`${S.home.name} · ${ROLES[S.home.role] || S.home.role}`))}
     ${can(PEOPLE) ? li('#/more/members', 'users', 'Thành viên', `${(S.home.members || []).length} người`) : ''}

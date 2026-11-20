@@ -80,6 +80,8 @@ const PATHS = {
   battery: '<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',
   pin: '<path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
   log: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 3v4M17 5h4M5 17v3M3.5 18.5h3"/>',
+  send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   next: '<path d="M5 4.5l10 7.5-10 7.5z"/><path d="M19 5v14"/>',
   prev: '<path d="M19 4.5L9 12l10 7.5z"/><path d="M5 5v14"/>',
@@ -232,7 +234,7 @@ $tabbar.onclick = (e) => {
 };
 function tabOf(hash) {
   const p = hash.replace(/^#\/?/, '').split('/')[0];
-  return { '': '#/', rooms: '#/rooms', auto: '#/auto', more: '#/more', account: '#/more', alerts: '#/' }[p] || (['devices', 'dev', 'thing'].includes(p) ? '#/devices' : null);
+  return { '': '#/', ai: '#/', rooms: '#/rooms', auto: '#/auto', more: '#/more', account: '#/more', alerts: '#/' }[p] || (['devices', 'dev', 'thing'].includes(p) ? '#/devices' : null);
 }
 const tabAnim = (to) => (ROOTS.indexOf(to) > ROOTS.indexOf(tabOf(location.hash)) ? 'in-left' : 'in-right');
 function shell(tabs) {
@@ -301,6 +303,7 @@ async function route() {
     shell(true);
     const [a, b, c, d] = p;
     if (!a) return await viewHome();
+    if (a === 'ai') return await viewAI();
     if (a === 'rooms') {
       if (b === 'new') return await viewRoom(null);
       if (b && c === 'edit') return await viewRoom(Number(b));

@@ -71,7 +71,8 @@ Máy chủ thử và bo giả lập: xem `cloud/README.md` (PostgreSQL tạm d�
 
 ```bash
 cd src-tauri && cargo test
-node tests/ui-escape.js ui   # dữ liệu máy chủ độc (id, loại phòng/thiết bị, tên trong thẻ cảnh báo) không chèn được mã
+node tests/ui-escape.js ui   # dữ liệu máy chủ độc (id, loại phòng/thiết bị, tên trong thẻ cảnh báo, nhạc) không chèn được mã
+node tests/ai-intent.js ui   # Trợ lý hiểu đúng lệnh tiếng Việt (mọi từ chỉ loại thiết bị)
 ```
 
 - `ble/srp.rs`: vector RFC 5054 phụ lục B (k, x, v, u, A, S); verifier khớp mảng `sec2_verifier` trong ví dụ
@@ -149,6 +150,10 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 - Nhạc theo phòng (`music.js`, hợp đồng đề xuất ở ghi chú chung §9: `GET …/music`, `POST …/music/{phòng} {do}`,
   `GET …/music/{phòng}/art`, SSE `music`): thẻ nhạc ở Trang chủ (phòng đang phát + chip phòng khác), chi tiết phòng,
   bộ điều khiển; trình phát dạng tấm (bìa, tiến độ, trước/phát/tiếp, âm lượng từng phòng). Máy chủ trả 404 thì ẩn hết.
+- Trợ lý iNIX (`ai.js`, nút ✦ ở đầu Trang chủ và mục Khác): gửi `POST …/assistant {text, history}` (đề xuất §10); máy chủ
+  chưa có thì tự hiểu lệnh tiếng Việt trên máy: bật/tắt, mở/đóng theo tên thiết bị, loại, phòng, "tất cả"; đặt nhiệt độ máy
+  lạnh; mở/khoá cửa (vẫn hỏi Face ID); chạy kịch bản; hỏi nhiệt độ, độ ẩm, không khí, thiết bị đang bật. Mic: nút đọc chính
+  tả của bàn phím iOS/Android. Phép thử: `node tests/ai-intent.js ui` (quét mọi từ chỉ loại + câu thường gặp).
 - Thao tác nhanh: Trang chủ (màn rộng: đầu cột phải) và chi tiết phòng (kịch bản có điều khiển thiết bị trong phòng).
 - Cảnh báo nổi bật (thẻ đỏ nhấp nháy, kèm lời khuyên): rò gas, khói, rò nước luôn hiện; cửa mở và chuyển động chỉ khi đang
   bật an ninh; CO₂ cao là nhắc nhở màu vàng. Hiện ở Trang chủ, chi tiết phòng, bảng điều khiển; ô phòng có viền đỏ.

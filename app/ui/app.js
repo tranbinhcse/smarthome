@@ -53,6 +53,8 @@ const S = {
   acks: new Map(), // lệnh id → ack đã tới qua SSE
   waiters: new Map(), // lệnh id → hàm chờ ack
   ir: {}, // thiết bị → mã hồng ngoại đã lưu
+  chat: [], // hội thoại với Trợ lý (chỉ trong phiên)
+  aiServer: undefined, // máy chủ có trợ lý AI: true/false, undefined chưa biết
   music: null, // nhạc theo phòng: null chưa tải, false máy chủ chưa hỗ trợ, {zones}
   scenes: null, // kịch bản của nhà đang mở
   support: {}, // route máy chủ đã có: things…
@@ -171,7 +173,7 @@ async function ensureHome(id, force) {
     throw new Error(h.status === 404 ? 'Bạn không còn là thành viên của nhà này.' : errOf(h));
   }
   const changed = S.home?.id !== id;
-  if (changed) Object.assign(S, { scenes: null, autos: null, weather: undefined, notes: null, discover: null, homeCat: 'all', music: null });
+  if (changed) Object.assign(S, { scenes: null, autos: null, weather: undefined, notes: null, discover: null, homeCat: 'all', music: null, chat: [] });
   S.home = { ...h.body, rooms: (h.body.rooms || []).map((r) => ({ ...r, id: idNum(r.id), floor: idNum(r.floor) ?? 1, kind: ROOM_KINDS[r.kind] ? r.kind : null })).filter((r) => r.id != null) };
   S.devices = (st.body.devices || []).filter((d) => DEV_ID.test(d.id)).map((d) => ({ ...d, room_id: idNum(d.room_id) }));
   S.support.things = th?.status === 200;
