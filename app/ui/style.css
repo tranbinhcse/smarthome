@@ -59,6 +59,7 @@ button.primary { background: var(--brand); color: var(--brand-ink); border-color
 button.danger { color: var(--bad); }
 button.link { border: 0; background: none; color: var(--brand); padding: 6px 0; min-height: 0; }
 button:disabled { opacity: .55; cursor: default; }
+.alt button:disabled { opacity: .6; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, var(--brand) 55%, transparent); outline-offset: 2px; }
 label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
 input, select, textarea { font: inherit; width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); min-height: 44px; }
@@ -109,6 +110,23 @@ form .actions { margin-top: 16px; }
 .minis b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .alarm { background: var(--bad); color: #fff; border-radius: 10px; padding: 8px 12px; font-weight: 600; margin: 8px 0; }
 .offline-note { font-size: 14px; color: var(--muted); margin-top: 6px; }
+
+/* trang nhà, kịch bản */
+.roomhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.roomhead h2 { margin-bottom: 10px; }
+.scene .head { display: flex; align-items: center; gap: 10px; color: var(--brand); }
+.scene .head h3 { color: var(--ink); font-size: 18px; }
+.scene .steps { margin: 10px 0 14px; padding-left: 18px; color: var(--muted); font-size: 14px; }
+.scene .steps li + li { margin-top: 4px; }
+.ico { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.iconpick { min-height: 48px; padding: 8px 12px; color: var(--muted); }
+.iconpick[aria-pressed="true"] { border-color: var(--brand); color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); }
+.step .row { justify-content: space-between; }
+.step .row > * { flex: 0 0 auto; }
+.soon { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-left: 6px; font-weight: 400; }
+
+/* máy tính bảng: chi tiết thiết bị hai cột */
+@media (min-width: 900px) { .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; align-items: start; } }
 
 /* chi tiết thiết bị */
 .readings { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }

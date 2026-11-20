@@ -32,6 +32,11 @@ const ORDER = Object.keys(READINGS);
 const AC_MODES = [['mode_cool', 'Làm mát'], ['mode_heat', 'Sưởi'], ['mode_dry', 'Hút ẩm'], ['mode_fan', 'Quạt'], ['mode_auto', 'Tự động']];
 const AC_FANS = [['fan_1', 'Gió 1'], ['fan_2', 'Gió 2'], ['fan_3', 'Gió 3'], ['fan_auto', 'Gió tự động']];
 const AC_EXTRA = [['swing', 'Đảo gió'], ['sleep', 'Ngủ'], ['turbo', 'Làm lạnh nhanh']];
+const AC_CODES = [['on', 'Bật'], ['off', 'Tắt']]
+  .concat(Array.from({ length: 15 }, (_, i) => [`temp_${i + 16}`, `${i + 16}°C`]), AC_MODES, AC_FANS, AC_EXTRA);
+const acLabel = (c) => (AC_CODES.find(([k]) => k === c) || [c, c ?? '–'])[1];
+// Trạng thái bo báo lại sau lệnh (không phải số đo): lệnh máy lạnh gần nhất, âm lượng loa.
+const STATE_KEYS = ['may_lanh', 'am_luong'];
 
 // ---------- trạng thái ----------
 
@@ -47,6 +52,7 @@ const S = {
   acks: new Map(), // lệnh id → ack đã tới qua SSE
   waiters: new Map(), // lệnh id → hàm chờ ack
   ir: {}, // thiết bị → mã hồng ngoại đã lưu
+  scenes: null, // kịch bản của nhà đang mở
   learning: null, // {device, until}
   temp: 24,
 };
@@ -98,6 +104,8 @@ const msgOf = (e) => (typeof e === 'string' ? e : e?.message || JSON.stringify(e
 
 function fmt(key, v) {
   if (v === undefined || v === null) return '–';
+  if (key === 'may_lanh') return esc(acLabel(String(v)));
+  if (key === 'am_luong') return `${nf.format(v)}%`;
   if (key === 'khoi') return v === true || v >= 0.5 ? 'Có khói' : 'Bình thường';
   if (key === 'uptime') {
     const h = Math.floor(v / 3600);
@@ -151,7 +159,8 @@ async function route() {
     await ensureHome(home);
     if (parts[2] === 'members') return viewMembers();
     if (parts[2] === 'claim') return viewClaim();
-    if (parts[2] === 'room') return viewRoom();
+    if (parts[2] === 'room') return viewRoom(parts[3] ? Number(parts[3]) : null);
+    if (parts[2] === 'scenes') return parts[3] ? viewSceneEdit(parts[3]) : viewScenes();
     if (parts[2] === 'dev') {
       const dev = findDev(decodeURIComponent(parts[3]));
       if (!dev) return go(`#/home/${home}`);
@@ -172,6 +181,7 @@ async function ensureHome(id, force) {
     throw new Error(h.status === 404 ? 'Bạn không còn là thành viên của nhà này.' : errOf(h));
   }
   const changed = S.home?.id !== id;
+  if (changed) S.scenes = null;
   S.home = h.body;
   S.devices = st.body.devices || [];
   if (changed) {
@@ -234,38 +244,61 @@ function deviceCard(d) {
   </button>`;
 }
 
-function viewHome(tab) {
+// Ba tab của một nhà; "Thành viên" chỉ cho chủ nhà và quản trị.
+function homeTabs(active) {
+  const h = S.home;
+  const tabs = [['devices', 'Thiết bị', `#/home/${h.id}`], ['scenes', 'Kịch bản', `#/home/${h.id}/scenes`]];
+  if (can(PEOPLE)) tabs.push(['members', 'Thành viên', `#/home/${h.id}/members`]);
+  return `<div class="tabs" role="tablist">${tabs.map(([k, l, href]) => `<button role="tab" aria-selected="${k === active}"${k === active ? '' : ` data-go="${href}"`}>${l}</button>`).join('')}</div>`;
+}
+
+function viewHome() {
   const h = S.home;
   const rooms = [...h.rooms, { id: null, name: 'Chưa xếp phòng' }];
   const groups = rooms
     .map((r) => ({ r, devs: S.devices.filter((d) => (d.room_id ?? null) === r.id) }))
-    .filter((g) => g.devs.length);
+    .filter((g) => g.devs.length || g.r.id !== null);
   $app.innerHTML = `
   ${bar(h.name, '#/homes', liveBadge())}
-  ${can(PEOPLE) ? `<div class="tabs" role="tablist"><button role="tab" aria-selected="true">Thiết bị</button><button role="tab" aria-selected="false" data-go="#/home/${h.id}/members">Thành viên</button></div>` : ''}
-  ${groups.length
-    ? groups.map((g) => `<h2>${esc(g.r.name)}${g.r.floor ? ` <span class="tag">tầng ${esc(g.r.floor)}</span>` : ''}</h2><div class="grid">${g.devs.map(deviceCard).join('')}</div>`).join('')
+  ${homeTabs('devices')}
+  ${S.devices.length || h.rooms.length
+    ? groups.map((g) => `<div class="roomhead"><h2>${esc(g.r.name)}${g.r.floor ? ` <span class="tag">tầng ${esc(g.r.floor)}</span>` : ''}</h2>
+        ${can(MANAGE) && g.r.id !== null ? `<button class="link small" data-go="#/home/${h.id}/room/${esc(g.r.id)}">Sửa phòng</button>` : ''}</div>
+        ${g.devs.length ? `<div class="grid">${g.devs.map(deviceCard).join('')}</div>` : '<p class="small muted">Chưa có thiết bị trong phòng này.</p>'}`).join('')
     : '<p class="empty">Nhà chưa có thiết bị. Thêm thiết bị bằng mã QR trên nhãn.</p>'}
-  ${can(MANAGE) ? `<h2>Thêm</h2><div class="row"><button class="primary" data-go="#/home/${h.id}/claim">Thêm thiết bị</button><button data-go="#/home/${h.id}/room">Thêm phòng</button></div>` : ''}
-  ${h.rooms.length ? `<p class="small muted" style="margin-top:16px">Phòng: ${h.rooms.map((r) => esc(r.name)).join(', ')}</p>` : ''}`;
+  ${can(MANAGE) ? `<div class="row" style="margin-top:24px"><button class="primary" data-go="#/home/${h.id}/claim">Thêm thiết bị</button><button data-go="#/home/${h.id}/room">Thêm phòng</button></div>` : ''}`;
 }
 
-function viewRoom() {
+function viewRoom(id) {
   const h = S.home;
+  if (!can(MANAGE)) return go(`#/home/${h.id}`);
+  const room = id ? h.rooms.find((r) => r.id === id) : null;
+  if (id && !room) return go(`#/home/${h.id}`);
   $app.innerHTML = `
-  ${bar('Thêm phòng', `#/home/${h.id}`)}
+  ${bar(room ? 'Sửa phòng' : 'Thêm phòng', `#/home/${h.id}`)}
   <form id="room" class="panel">
-    <label for="rname">Tên phòng</label><input id="rname" required placeholder="Ví dụ: Phòng khách">
-    <label for="floor">Tầng</label><input id="floor" type="number" value="1" min="-5" max="100" inputmode="numeric">
-    <div class="actions"><button class="primary">Thêm phòng</button></div>
+    <label for="rname">Tên phòng</label><input id="rname" required maxlength="64" placeholder="Ví dụ: Phòng khách" value="${esc(room?.name ?? '')}">
+    <label for="floor">Tầng</label><input id="floor" type="number" value="${esc(room?.floor ?? 1)}" min="-5" max="100" inputmode="numeric">
+    <div class="actions row"><button class="primary">${room ? 'Lưu' : 'Thêm phòng'}</button>${room ? '<button type="button" class="danger" id="rdel">Xoá phòng</button>' : ''}</div>
   </form>`;
+  const done = async (msg) => {
+    await ensureHome(h.id, true);
+    toast(msg);
+    go(`#/home/${h.id}`);
+  };
   document.getElementById('room').onsubmit = async (ev) => {
     ev.preventDefault();
-    const r = await api('POST', `/v1/homes/${h.id}/rooms`, { name: document.getElementById('rname').value.trim(), floor: Number(document.getElementById('floor').value) || 1 });
-    if (r.status !== 201) return toast(errOf(r));
-    await ensureHome(h.id, true);
-    toast('Đã thêm phòng.');
-    go(`#/home/${h.id}`);
+    const body = { name: document.getElementById('rname').value.trim(), floor: Number(document.getElementById('floor').value) || 1 };
+    const r = room ? await api('PATCH', `/v1/homes/${h.id}/rooms/${room.id}`, body) : await api('POST', `/v1/homes/${h.id}/rooms`, body);
+    if (![201, 204].includes(r.status)) return toast(errOf(r));
+    done(room ? 'Đã lưu phòng.' : 'Đã thêm phòng.');
+  };
+  const del = document.getElementById('rdel');
+  if (del) del.onclick = async () => {
+    if (!(await ask(`Xoá phòng "${room.name}"? Thiết bị trong phòng chuyển sang "Chưa xếp phòng".`, { ok: 'Xoá phòng' }))) return;
+    const r = await api('DELETE', `/v1/homes/${h.id}/rooms/${room.id}`);
+    if (r.status !== 204) return toast(errOf(r));
+    done('Đã xoá phòng.');
   };
 }
 
@@ -274,29 +307,48 @@ function viewRoom() {
 function viewDevice(d) {
   const h = S.home;
   const v = d.reported || {};
-  const keys = ORDER.filter((k) => v[k] !== undefined).concat(Object.keys(v).filter((k) => !READINGS[k]));
+  const keys = ORDER.filter((k) => v[k] !== undefined).concat(Object.keys(v).filter((k) => !READINGS[k] && !STATE_KEYS.includes(k)));
   const histOk = can(HISTORY);
   const codes = S.ir[d.id] || [];
   if (!S.ir[d.id]) loadIr(d);
+  const t = /^temp_(\d+)$/.exec(v.may_lanh || '');
+  if (t) S.temp = Number(t[1]);
+  const id = esc(d.id);
+  const room = h.rooms.find((r) => r.id === d.room_id);
   $app.innerHTML = `
   ${bar(devName(d), `#/home/${h.id}`, liveBadge())}
-  <p class="muted"><span class="dot ${d.online ? 'on' : 'off'}" data-online="${esc(d.id)}" style="display:inline-block"></span>
-    ${MODELS[d.model] || ''} · <span data-status="${esc(d.id)}">${d.online ? 'Đang kết nối' : offline(d)}</span></p>
+  <p class="muted"><span class="dot ${d.online ? 'on' : 'off'}" data-online="${id}" style="display:inline-block"></span>
+    ${MODELS[d.model] || ''}${room ? ` · ${esc(room.name)}` : ''} · <span data-status="${id}">${d.online ? 'Đang kết nối' : offline(d)}</span></p>
   ${smoke(d) ? '<div class="alarm">Phát hiện khói</div>' : ''}
+  <div class="cols"><div>
   ${keys.length
     ? `<div class="readings">${keys.map((k) => {
         const s = READINGS[k] || { label: k, unit: '' };
         const lv = level(k, v[k]);
         const tag = histOk ? 'button' : 'div';
         return `<${tag} class="reading" ${histOk ? `data-go="#/home/${h.id}/dev/${esc(encodeURIComponent(d.id))}/h/${esc(encodeURIComponent(k))}"` : ''}>
-          <div class="k">${lv ? `<span class="lv ${lv}" data-lv="${esc(d.id)}:${esc(k)}"></span>` : ''}${esc(s.label)}</div>
-          <div class="v"><span data-r="${esc(d.id)}:${esc(k)}">${fmt(k, v[k])}</span><small>${s.unit}</small></div></${tag}>`;
+          <div class="k">${lv ? `<span class="lv ${lv}" data-lv="${id}:${esc(k)}"></span>` : ''}${esc(s.label)}</div>
+          <div class="v"><span data-r="${id}:${esc(k)}">${fmt(k, v[k])}</span><small>${s.unit}</small></div></${tag}>`;
       }).join('')}</div>
       ${histOk ? '<p class="small muted" style="margin-top:8px">Chạm vào một số đo để xem lịch sử.</p>' : ''}`
     : '<p class="muted">Chưa có số đo.</p>'}
 
+  ${d.online ? '' : `<h2>Bluetooth</h2>
+  <div class="panel"><p class="small muted" style="margin-top:0">Thiết bị đang mất kết nối Internet. Ở gần thiết bị thì đọc số đo qua Bluetooth; lệnh điều khiển cũng sẽ được đề nghị gửi qua Bluetooth.</p>
+    <button data-bleread>Đọc số đo qua Bluetooth</button><div class="result" data-result></div><div id="blestate"></div></div>`}
+
+  ${can(MANAGE) ? `<h2>Cài đặt thiết bị</h2>
+  <form class="panel" id="devset">
+    <label for="dname">Tên</label><input id="dname" maxlength="64" value="${esc(d.name)}" placeholder="${esc(MODELS[d.model] || '')}">
+    <label for="droom">Phòng</label><select id="droom"><option value="">Chưa xếp phòng</option>${h.rooms.map((r) => `<option value="${esc(r.id)}"${r.id === d.room_id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+    <div class="actions row"><button class="primary">Lưu</button>${can(PEOPLE) ? '<button type="button" class="danger" data-release>Gỡ khỏi nhà</button>' : ''}</div>
+  </form>` : ''}
+  <p class="small muted" style="margin-top:20px">Mã thiết bị ${id}${d.fw ? ` · phiên bản ${esc(d.fw)}` : ''}</p>
+  </div><div>
+
   <h2>Máy lạnh</h2>
   <div class="panel">
+    <p class="small muted" style="margin-top:0">Lệnh gần nhất: <b data-r="${id}:may_lanh">${fmt('may_lanh', v.may_lanh)}</b></p>
     <div class="ac"><button data-temp="-1" aria-label="Giảm nhiệt độ">−</button><div class="temp"><span id="temp">${S.temp}</span><small>°C</small></div><button data-temp="1" aria-label="Tăng nhiệt độ">+</button></div>
     <div class="row"><button class="primary" data-cmd="ac" data-code="on">Bật</button><button data-cmd="ac" data-code="off">Tắt</button><button data-cmd="ac" data-code="temp">Đặt ${S.temp}°C</button></div>
     <p class="small muted" style="margin:14px 0 6px">Chế độ</p>
@@ -309,7 +361,8 @@ function viewDevice(d) {
   <h2>Còi báo</h2>
   <div class="panel"><div class="row"><button data-cmd="buzzer" data-on="1">Kêu 5 giây</button><button data-cmd="buzzer" data-on="0">Tắt còi</button></div><div class="result" data-result></div></div>
 
-  ${d.model === 'full' ? `<h2>Âm lượng loa</h2><div class="panel"><input type="range" min="0" max="100" value="50" id="vol" aria-label="Âm lượng"><div class="result" data-result></div></div>` : ''}
+  ${d.model === 'full' ? `<h2>Âm lượng loa</h2><div class="panel"><p class="small muted" style="margin-top:0">Hiện tại: <b data-r="${id}:am_luong">${fmt('am_luong', v.am_luong)}</b></p>
+    <input type="range" min="0" max="100" value="${esc(v.am_luong ?? 50)}" id="vol" aria-label="Âm lượng"><div class="result" data-result></div></div>` : ''}
 
   <h2>Điều khiển hồng ngoại</h2>
   <div class="panel">
@@ -317,10 +370,7 @@ function viewDevice(d) {
     ${can(MANAGE) ? `<div class="row"><button data-learn>${S.learning?.device === d.id ? 'Đang chờ mã…' : 'Học mã mới'}</button><button data-paste>Dán mã Pronto</button></div>` : ''}
     <div class="result" data-result></div>
   </div>
-
-  ${d.online ? '' : `<p class="offline-note">Thiết bị đang mất kết nối Internet. Lệnh sẽ được đề nghị gửi qua Bluetooth khi bạn ở gần.</p>`}
-  ${can(PEOPLE) ? `<h2>Quản lý</h2><button class="danger" data-release>Gỡ thiết bị khỏi nhà</button>` : ''}
-  <p class="small muted" style="margin-top:20px">Mã thiết bị ${esc(d.id)}${d.fw ? ` · phiên bản ${esc(d.fw)}` : ''}</p>`;
+  </div></div>`;
 
   const resultIn = (el) => el.closest('.panel').querySelector('[data-result]');
   $app.querySelectorAll('[data-temp]').forEach((b) => (b.onclick = () => {
@@ -358,8 +408,36 @@ function viewDevice(d) {
     if (pronto && /^[0-9a-f]{4}( [0-9a-f]{4})+$/i.test(pronto.trim())) addIr(d, pronto.trim());
     else if (pronto) toast('Mã Pronto gồm các nhóm 4 chữ số hex, cách nhau bằng dấu cách.');
   };
+  const set = document.getElementById('devset');
+  if (set) set.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const roomVal = document.getElementById('droom').value;
+    const r = await api('PATCH', `/v1/homes/${h.id}/devices/${encodeURIComponent(d.id)}`, {
+      name: document.getElementById('dname').value.trim(), room_id: roomVal ? Number(roomVal) : null,
+    });
+    if (r.status !== 204) return toast(errOf(r));
+    await ensureHome(h.id, true);
+    toast('Đã lưu thiết bị.');
+    viewDevice(findDev(d.id) || d);
+  };
   const rel = $app.querySelector('[data-release]');
   if (rel) rel.onclick = () => releaseDevice(d);
+  const bleRead = $app.querySelector('[data-bleread]');
+  if (bleRead) bleRead.onclick = async () => {
+    const out = resultIn(bleRead);
+    bleRead.disabled = true;
+    say(out, 'Đang tìm thiết bị qua Bluetooth…');
+    try {
+      const r = await invoke('ble_read', { device: d.id });
+      const st = r.state || {};
+      say(out, 'Đã đọc qua Bluetooth.', 'ok');
+      document.getElementById('blestate').innerHTML = `<ul class="list" style="margin-top:10px">${Object.keys(st).map((k) => `<li><div class="grow">${esc(READINGS[k]?.label || k)}</div><b>${fmt(k, st[k])}</b><span class="tag">${READINGS[k]?.unit || ''}</span></li>`).join('')}</ul>`;
+    } catch (e) {
+      say(out, `Không đọc được qua Bluetooth: ${msgOf(e)}`, 'err');
+    } finally {
+      bleRead.disabled = false;
+    }
+  };
 }
 
 function say(el, msg, cls = '') {
@@ -498,8 +576,8 @@ function viewMembers() {
   const members = h.members || [];
   const roles = ['member', 'guest', 'installer'].concat(h.role === 'owner' ? ['admin'] : []);
   $app.innerHTML = `
-  ${bar(h.name, '#/homes')}
-  <div class="tabs" role="tablist"><button role="tab" aria-selected="false" data-go="#/home/${h.id}">Thiết bị</button><button role="tab" aria-selected="true">Thành viên</button></div>
+  ${bar(h.name, '#/homes', liveBadge())}
+  ${homeTabs('members')}
   <h2>Thành viên</h2>
   <ul class="list">${members.map((m) => `<li><div class="grow"><h3>${esc(m.name || m.email || phoneText(m.phone))}</h3>
     <span class="tag">${ROLES[m.role] || esc(m.role)}${m.name ? ` · ${esc(m.email || phoneText(m.phone))}` : ''}${m.expires ? ` · hết hạn ${new Date(m.expires * 1000).toLocaleDateString('vi-VN')}` : ''}</span></div>

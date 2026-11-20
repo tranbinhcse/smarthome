@@ -2,6 +2,8 @@
 // lệnh `auth` của lõi Rust cất token, chỉ trả phần còn lại của phản hồi.
 
 const PROVIDERS = { zalo: 'Zalo', google: 'Google', apple: 'Apple' };
+// Đăng nhập qua Zalo/Google/Apple chờ cấu hình nhà cung cấp (client ID, trang chuyển tiếp): hiện mờ, ghi "sắp có".
+const SSO_READY = false;
 const isApple = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
 const lastId = () => { try { return localStorage.getItem('last-id') || ''; } catch { return ''; } };
 const keepId = (id) => { try { localStorage.setItem('last-id', id); } catch {} };
@@ -67,9 +69,7 @@ function viewLogin(mode = 'phone', phone = '') {
     <div class="tabs" role="tablist"><button role="tab" data-mode="phone" aria-selected="${tab === 'phone'}">Số điện thoại</button><button role="tab" data-mode="email" aria-selected="${tab === 'email'}">Email</button></div>
     <form id="auth">${forms[mode]}</form>
     <div class="alt">
-      <button data-oauth="zalo">Tiếp tục với Zalo</button>
-      <button data-oauth="google">Tiếp tục với Google</button>
-      ${isApple() ? '<button data-oauth="apple">Tiếp tục với Apple</button>' : ''}
+      ${Object.keys(PROVIDERS).filter((p) => p !== 'apple' || isApple()).map((p) => `<button data-oauth="${p}"${SSO_READY ? '' : ' disabled'}>Tiếp tục với ${PROVIDERS[p]}${SSO_READY ? '' : '<span class="soon">sắp có</span>'}</button>`).join('')}
       <button id="passkey">Đăng nhập bằng passkey</button>
     </div>
     <p class="switch small muted">Máy chủ: <button class="link small" id="server">${esc(S.server)}</button></p>
@@ -201,7 +201,7 @@ async function viewAccount() {
     <li><div class="grow"><h3>Email</h3><span class="tag">${id.email ? `${esc(id.email)}${id.password ? ' · có mật khẩu' : ''}` : 'Chưa có'}</span></div></li>
     <li><div class="grow"><h3>Số điện thoại</h3><span class="tag">${esc(phoneText(id.phone) || 'Chưa có')}</span></div><button class="link" id="phone">${id.phone ? 'Đổi số' : 'Thêm số'}</button></li>
     ${providers.map((p) => `<li><div class="grow"><h3>${PROVIDERS[p]}</h3><span class="tag">${linked(p) ? `Đã gắn${linked(p).email ? ` · ${esc(linked(p).email)}` : ''}` : 'Chưa gắn'}</span></div>
-      ${linked(p) ? `<button class="link danger" data-unlink="${p}">Gỡ</button>` : `<button class="link" data-link="${p}">Gắn</button>`}</li>`).join('')}
+      ${linked(p) ? `<button class="link danger" data-unlink="${p}">Gỡ</button>` : SSO_READY ? `<button class="link" data-link="${p}">Gắn</button>` : '<span class="soon">sắp có</span>'}</li>`).join('')}
   </ul>
   <h2>Passkey</h2>
   <p class="small muted">Đăng nhập bằng Face ID, vân tay hoặc khoá màn hình thay cho mật khẩu.</p>
