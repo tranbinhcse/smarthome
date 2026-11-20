@@ -770,6 +770,17 @@ async fn rooms_can_be_renamed_and_removed_within_their_home() {
     let (dev, _, code) = t.device("sensor").await;
     t.call("POST", &format!("/v1/homes/{home_a}/devices/claim"), Some(&a), json!({"device_id": dev, "claim_code": code, "room_id": room})).await;
 
+    // Chuyển phòng bo: không gửi room_id thì giữ, gửi null thì về chưa xếp phòng.
+    let dev_path = format!("/v1/homes/{home_a}/devices/{dev}");
+    let room_of = async || t.call("GET", &format!("/v1/homes/{home_a}/state"), Some(&a), Value::Null).await.1["devices"][0]["room_id"].clone();
+    assert_eq!(t.call("PATCH", &dev_path, Some(&a), json!({"name": "Bo khách"})).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(room_of().await, json!(room), "không gửi room_id thì giữ phòng");
+    assert_eq!(t.call("PATCH", &dev_path, Some(&a), json!({"room_id": null})).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(room_of().await, Value::Null, "room_id null thì về chưa xếp phòng");
+    assert_eq!(t.call("PATCH", &dev_path, Some(&a), json!({"room_id": "phòng khách"})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.call("PATCH", &dev_path, Some(&a), json!({"room_id": room})).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(room_of().await, json!(room));
+
     let path = format!("/v1/homes/{home_a}/rooms/{room}");
     assert_eq!(t.call("PATCH", &path, Some(&a), json!({"name": "Phòng sinh hoạt", "floor": 2})).await.0, StatusCode::NO_CONTENT);
     let (_, v) = t.call("GET", &format!("/v1/homes/{home_a}"), Some(&a), Value::Null).await;

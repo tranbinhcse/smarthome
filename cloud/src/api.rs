@@ -625,8 +625,12 @@ async fn device_edit(
     if let Some(name) = b["name"].as_str() {
         sqlx::query("UPDATE devices SET name = $2 WHERE id = $1").bind(device).bind(name).execute(&app.db).await?;
     }
-    if !b["room_id"].is_null() {
-        let room = room_of(&app, c.home, b["room_id"].as_i64()).await?;
+    // Có khoá room_id: số = chuyển phòng, null = về "chưa xếp phòng". Không có khoá: giữ nguyên.
+    if let Some(r) = b.get("room_id") {
+        if !r.is_null() && r.as_i64().is_none() {
+            return Err(bad("room_id phải là số hoặc null"));
+        }
+        let room = room_of(&app, c.home, r.as_i64()).await?;
         sqlx::query("UPDATE devices SET room_id = $2 WHERE id = $1").bind(device).bind(room).execute(&app.db).await?;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
