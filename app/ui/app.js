@@ -574,8 +574,6 @@ function onEvent(e) {
     onMusic(e);
   } else if (e.type === 'learned') {
     onLearned(e);
-  } else if (e.type === 'found') {
-    onFound(e);
   } else if (e.type === 'update') {
     onUpdate(e);
   }
