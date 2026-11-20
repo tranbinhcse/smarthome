@@ -1,7 +1,14 @@
 {
   "identifier": "ios",
-  "description": "Đăng nhập bằng Apple (chỉ iOS).",
-  "platforms": ["iOS"],
-  "windows": ["main"],
-  "permissions": ["siwa:default"]
+  "description": "Đăng nhập bằng Apple; thông báo đẩy APNs (chỉ iOS).",
+  "platforms": [
+    "iOS"
+  ],
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "siwa:default",
+    "mobile-push:default"
+  ]
 }

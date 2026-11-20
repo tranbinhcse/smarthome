@@ -2335,6 +2335,7 @@ dependencies = [
  "tauri-plugin-geolocation",
  "tauri-plugin-google-auth",
  "tauri-plugin-haptics",
+ "tauri-plugin-mobile-push",
  "tauri-plugin-notification",
  "tauri-plugin-passkey",
  "tauri-plugin-siwa",
@@ -5211,6 +5212,20 @@ name = "tauri-plugin-haptics"
 version = "2.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4ab6c843ce8255031547e6332c348ad8f2fbcb703f17b52a1a0dfacc5ad0e00"
+dependencies = [
+ "log",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "tauri-plugin-mobile-push"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ab15008b7d1b350e7021d8afe434b17d670cb54e9ff1baa0e4b55392d265aa3"
 dependencies = [
  "log",
  "serde",

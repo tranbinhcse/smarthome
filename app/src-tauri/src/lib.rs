@@ -511,7 +511,7 @@ pub fn run() {
     }
     #[cfg(target_os = "ios")]
     {
-        builder = builder.plugin(tauri_plugin_siwa::init());
+        builder = builder.plugin(tauri_plugin_siwa::init()).plugin(tauri_plugin_mobile_push::init());
     }
     builder = builder.plugin(tauri_plugin_notification::init());
     builder

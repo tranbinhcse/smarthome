@@ -70,19 +70,21 @@ async function viewHome() {
   const lost = all.filter((i) => !i.online).length;
   const askNotify = isPhone() && pref('notify-ask', '') !== 'done';
   $app.innerHTML = `
-  <header class="greet">
-    <span class="avatar" aria-hidden="true">${esc(myName().slice(0, 1).toUpperCase())}</span>
-    <div class="grow"><span>${greeting()},</span><b>${esc(myName())}</b></div>
-    ${liveBadge()}
-    <button class="iconbtn" id="addmenu" aria-label="Thêm">${I.plus}</button>
-    <button class="iconbtn" data-go="#/alerts" aria-label="Thông báo${unread ? `, ${unread} tin mới` : ''}">${I.bell}${fire.length || unread ? '<i class="pip"></i>' : ''}</button>
-  </header>
-  <button class="homesel" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
+  <section class="homehero" style="background-image:url(img/home.jpg)">
+    <header class="greet">
+      <span class="avatar" aria-hidden="true">${esc(myName().slice(0, 1).toUpperCase())}</span>
+      <div class="grow"><span>${greeting()},</span><b>${esc(myName())}</b></div>
+      ${liveBadge()}
+      <button class="iconbtn" id="addmenu" aria-label="Thêm">${I.plus}</button>
+      <button class="iconbtn" data-go="#/alerts" aria-label="Thông báo${unread ? `, ${unread} tin mới` : ''}">${I.bell}${fire.length || unread ? '<i class="pip"></i>' : ''}</button>
+    </header>
+    <button class="homesel" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
+    <button class="hero-env" data-go="#/more/env" aria-label="Môi trường trong nhà">
+      <p>Trong nhà${weather ? ` · ngoài trời ${deg(weather.temp)}` : ''}</p>
+      <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div>
+    </button>
+  </section>
   ${fire.map((d) => `<div class="alarm" data-go="#/dev/${esc(encodeURIComponent(d.id))}">${I.flame} Phát hiện khói: ${esc(devName(d))}${d.room_id ? ` · ${esc(roomName(d.room_id))}` : ''}</div>`).join('')}
-  <button class="hero" style="background-image:url(img/home.jpg)" data-go="#/more/env" aria-label="Môi trường trong nhà">
-    <div class="txt"><p>Trong nhà${weather ? ` · ngoài trời ${deg(weather.temp)}` : ''}</p>
-      <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div></div>
-  </button>
   ${airCards(env, weather)}
   ${lost ? `<button class="notice" data-go="#/devices/offline">${I.alert}<span>${lost} thiết bị mất kết nối</span>${I.chev}</button>` : ''}
   ${askNotify ? `<div class="panel ask"><span class="lead">${I.bell}</span><div class="grow"><h3>Nhận cảnh báo ngay trên máy</h3><span class="tag">Khói, rò nước, cửa mở khi vắng nhà.</span></div>

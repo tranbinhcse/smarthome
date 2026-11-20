@@ -151,8 +151,35 @@ async function raiseAlert(kind, title, body) {
     if (await invoke('plugin:notification|is_permission_granted')) await invoke('plugin:notification|notify', { options: { title, body } });
   } catch {}
 }
+// Thông báo đẩy (iOS, APNs): xin quyền, lấy mã thiết bị, gửi máy chủ; mã đổi thì gửi lại.
+const pushReady = () => isApple() && isPhone() && !!T.core.addPluginListener;
+async function registerPush(ask) {
+  if (!pushReady() || !S.logged) return;
+  try {
+    if (ask) {
+      const p = await invoke('plugin:mobile-push|request_permission');
+      if (!p?.granted) return;
+    } else if (!(await invoke('plugin:notification|is_permission_granted'))) return;
+    const { token } = await invoke('plugin:mobile-push|get_token');
+    if (!token || pref('push-token', '') === token) return;
+    const r = await api('POST', '/v1/me/push-tokens', { platform: 'ios', token });
+    if ([200, 201, 204].includes(r.status)) setPref('push-token', token);
+  } catch {}
+}
+async function unregisterPush() {
+  const token = pref('push-token', '');
+  if (!token) return;
+  await api('DELETE', '/v1/me/push-tokens', { platform: 'ios', token }).catch(() => {});
+  setPref('push-token', '');
+}
+if (pushReady()) {
+  T.core.addPluginListener('mobile-push', 'notification-tapped', () => { if (S.logged && !S.locked) nav('#/alerts'); }).catch(() => {});
+  T.core.addPluginListener('mobile-push', 'token-received', () => registerPush(false)).catch(() => {});
+}
+
 async function notifyPermission() {
   try {
+    if (pushReady()) { await registerPush(true); }
     if (await invoke('plugin:notification|is_permission_granted')) return 'granted';
     return await invoke('plugin:notification|request_permission');
   } catch {
@@ -249,6 +276,7 @@ function isLive() {
 async function route() {
   const p = seg();
   S.swipe = null;
+  document.body.classList.toggle('homepage', !p.length);
   try {
     if (S.locked) { shell(false); return viewLock(); }
     if (!S.logged || p[0] === 'login') { shell(false); return viewLogin(); }
@@ -319,6 +347,7 @@ async function ensureCurrent() {
   const saved = Number(pref('home', 0));
   await ensureHome((S.homes.find((h) => h.id === saved) || S.homes[0]).id);
   checkPresence();
+  registerPush(false);
   return true;
 }
 async function switchHome(id) {
@@ -334,15 +363,77 @@ async function switchHome(id) {
 
 // ---------- cử chỉ ----------
 
-// Vuốt ngang: trang chạy theo ngón tay; thả qua ~1/4 màn (hoặc vuốt nhanh) thì trượt hẳn sang trang kề
-// (tab kề, phòng kề, tab trong trang), không thì bật về. Vuốt từ mép trái = quay lại.
+// Vuốt ngang kiểu lật trang: lúc bắt đầu vuốt, trang hiện tại được chụp thành lớp tĩnh (ghost) và trang đích được dựng
+// ngay phía sau; hai trang chạy cạnh nhau theo ngón tay. Thả qua ~1/4 màn (hoặc vuốt nhanh) thì trượt hẳn, không thì
+// bật về và dựng lại trang cũ. Đầu trang (tiêu đề, lời chào, tab con) đứng yên. Vuốt từ mép trái = quay lại.
 // Kéo xuống ở đầu trang → tải lại dữ liệu nhà.
 let touch = null;
+let pager = null;
 const $ptr = document.getElementById('ptr');
+const HEAD = '.top, .greet, .homesel, .utabs, .seg, .search';
 const swipeTo = (s, dx) => (s.x < 28 && dx > 0 && !ROOTS.includes(location.hash || '#/') ? 'back' : dx < 0 ? S.swipe?.left : S.swipe?.right);
+async function goReplace(h) {
+  history.replaceState(null, '', h);
+  stack[stack.length - 1] = h;
+  await route();
+}
+const nextRoute = () => new Promise((ok) => {
+  const h = () => { removeEventListener('hashchange', h); setTimeout(() => lastRoute.then(ok), 0); };
+  addEventListener('hashchange', h);
+});
+function pagerStart(to, dir) {
+  const ghost = $app.cloneNode(true);
+  ghost.removeAttribute('id');
+  ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  ghost.classList.remove('in-left', 'in-right', 'dragging', 'settle', 'paging');
+  ghost.classList.add('ghost');
+  ghost.setAttribute('aria-hidden', 'true');
+  const r = $app.getBoundingClientRect();
+  Object.assign(ghost.style, { top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, margin: '0', maxWidth: 'none' });
+  document.body.append(ghost);
+  const p = { ghost, to, dir, from: location.hash || '#/', y: window.scrollY };
+  pager = p;
+  $app.classList.add('paging');
+  $app.style.visibility = 'hidden'; // trang cũ còn trong main tới khi trang đích dựng xong: không cho lộ hai bản
+  pagerMove(0);
+  p.ready = (async () => {
+    try {
+      if (to === 'back') { const w = nextRoute(); history.back(); await w; } else await goReplace(to);
+      window.scrollTo(0, 0);
+    } finally {
+      $app.style.visibility = '';
+    }
+  })();
+}
+function pagerMove(dx) {
+  const W = window.innerWidth;
+  pager.ghost.style.setProperty('--gx', `${dx}px`);
+  $app.style.setProperty('--ax', `${dx + (pager.dir < 0 ? W : -W)}px`);
+}
+async function pagerEnd(commit) {
+  const p = pager;
+  const W = window.innerWidth;
+  await p.ready;
+  p.ghost.classList.add('settle');
+  $app.classList.add('settle');
+  p.ghost.style.setProperty('--gx', commit ? `${p.dir * W}px` : '0px');
+  $app.style.setProperty('--ax', commit ? '0px' : `${p.dir < 0 ? W : -W}px`);
+  await new Promise((ok) => setTimeout(ok, 230));
+  if (!commit) {
+    $app.style.visibility = 'hidden';
+    if (p.to === 'back') { const w = nextRoute(); history.forward(); await w; } else await goReplace(p.from);
+    window.scrollTo(0, p.y);
+    $app.style.visibility = '';
+  }
+  $app.classList.remove('paging', 'settle');
+  $app.style.removeProperty('--ax');
+  p.ghost.remove();
+  if (pager === p) pager = null;
+  if (commit) { $app.classList.add('head-in'); setTimeout(() => $app.classList.remove('head-in'), 260); }
+}
 document.addEventListener('touchstart', (e) => {
   const t = e.touches[0];
-  if (e.touches.length !== 1 || scanning || document.querySelector('.modal')) return (touch = null);
+  if (pager || e.touches.length !== 1 || scanning || document.querySelector('.modal')) return (touch = null);
   const free = !e.target.closest('input, select, textarea, .hscroll, .noswipe, [type="range"]');
   touch = { x: t.clientX, y: t.clientY, at: Date.now(), free, axis: null, dx: 0, dy: 0,
     top: window.scrollY <= 0 && $app.scrollTop <= 0 && !document.body.classList.contains('bare') };
@@ -363,10 +454,18 @@ document.addEventListener('touchmove', (e) => {
   }
   if (touch.axis !== 'x' || !touch.free) return;
   e.preventDefault(); // đã vuốt ngang: không cho trang cuộn dọc theo
-  const to = swipeTo(touch, touch.dx);
-  $app.classList.add('dragging');
-  $app.classList.remove('settle');
-  $app.style.setProperty('--dx', `${to ? touch.dx : touch.dx * 0.2}px`);
+  if (!touch.to) {
+    touch.to = swipeTo(touch, touch.dx) || 'none';
+    if (touch.to !== 'none') pagerStart(touch.to, touch.dx < 0 ? -1 : 1);
+  }
+  if (touch.to === 'none') {
+    // Không có trang kề: kéo co giãn nhẹ rồi bật về.
+    $app.classList.add('dragging');
+    $app.style.setProperty('--dx', `${touch.dx * 0.2}px`);
+  } else if (pager) {
+    // Không cho kéo ngược quá chỗ cũ.
+    pagerMove(pager.dir < 0 ? Math.min(0, touch.dx) : Math.max(0, touch.dx));
+  }
 }, { passive: false });
 document.addEventListener('touchend', () => {
   if (!touch) return;
@@ -378,25 +477,19 @@ document.addEventListener('touchend', () => {
     return;
   }
   if (s.axis !== 'x' || !s.free) return;
-  const to = swipeTo(s, s.dx);
-  const fast = Math.abs(s.dx) / Math.max(1, Date.now() - s.at) > 0.5;
-  $app.classList.add('settle');
-  if (!to || (Math.abs(s.dx) < window.innerWidth * 0.25 && !fast)) {
+  if (s.to === 'none' || !pager) {
+    $app.classList.add('settle');
     $app.style.setProperty('--dx', '0px');
     setTimeout(() => $app.classList.remove('dragging', 'settle'), 220);
     return;
   }
-  haptic('select');
-  const dir = s.dx < 0 ? -1 : 1;
-  $app.style.setProperty('--dx', `${dir * window.innerWidth}px`);
-  setTimeout(() => {
-    $app.classList.remove('dragging', 'settle');
-    $app.style.setProperty('--dx', '0px');
-    if (to === 'back') back();
-    else nav(to, { replace: true, anim: dir < 0 ? 'in-left' : 'in-right' });
-  }, 170);
+  const fast = Math.abs(s.dx) / Math.max(1, Date.now() - s.at) > 0.5;
+  const commit = Math.sign(s.dx) === pager.dir && (Math.abs(s.dx) > window.innerWidth * 0.25 || fast);
+  if (commit) haptic('select');
+  pagerEnd(commit);
 });
 document.addEventListener('touchcancel', () => {
+  if (pager && touch?.axis === 'x') pagerEnd(false);
   touch = null;
   $app.classList.remove('dragging', 'settle');
   $app.style.setProperty('--dx', '0px');
@@ -434,13 +527,14 @@ document.addEventListener('click', (ev) => {
   nav(el.dataset.go, { anim: 'in-left' });
 });
 
+let lastRoute = Promise.resolve();
 window.addEventListener('hashchange', () => {
   if (scanning) T.barcodeScanner.cancel(); // nút Back khi đang quét: tắt camera
   const h = location.hash;
   if (replacing) { stack[stack.length - 1] = h; replacing = false; }
   else if (stack[stack.length - 2] === h) stack.pop();
   else stack.push(h);
-  route();
+  lastRoute = route();
 });
 
 // Bàn phím (desktop, iPad có bàn phím): Esc đóng hộp thoại hoặc quay lại, Ctrl/⌘+R hoặc F5 tải lại dữ liệu,
@@ -466,6 +560,9 @@ document.addEventListener('wheel', (e) => {
   e.preventDefault();
   strip.scrollLeft += e.deltaY;
 }, { passive: false });
+
+// Trang chủ: ảnh nhà phủ cả vùng thanh trạng thái; cuộn xuống thì vùng đó lấy lại nền để chữ không lẫn.
+addEventListener('scroll', () => document.body.classList.toggle('scrolled', window.scrollY > 40), { passive: true });
 
 // Quay lại app sau khi để nền: luồng sự kiện có thể đã đứt, số đo cũ → tải lại.
 document.addEventListener('visibilitychange', () => {

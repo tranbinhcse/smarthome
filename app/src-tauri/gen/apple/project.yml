@@ -66,6 +66,7 @@ targets:
     entitlements:
       path: inix-app_iOS/inix-app_iOS.entitlements
       properties:
+        aps-environment: development
         com.apple.developer.applesignin: [Default]
         com.apple.developer.associated-domains: ["webcredentials:inix.vn"]
     scheme:

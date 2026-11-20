@@ -322,6 +322,7 @@ async function viewAccount() {
 async function signOut() {
   if (!(await ask('Đăng xuất khỏi iNIX trên máy này?', { ok: 'Đăng xuất' }))) return;
   stopEvents();
+  await unregisterPush();
   await invoke('logout');
   Object.assign(S, { logged: false, homes: null, home: null, me: null, things: [], autos: null, scenes: null });
   nav('#/login', { replace: true });

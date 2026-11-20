@@ -687,3 +687,34 @@ button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9
 .aq.fair .aq-s { color: var(--fair); } .aq.fair .aq-bar { background: var(--fair); }
 .aq.bad .aq-s { color: var(--bad); } .aq.bad .aq-bar { background: var(--bad); }
 @media (max-width: 359px) { .aq { flex-basis: 124px; } .aq b { font-size: 22px; } }
+
+/* Trang chủ: ảnh nhà tràn phần đầu, phủ cả lời chào, tên nhà, nút + và chuông */
+.homehero { position: relative; display: flex; flex-direction: column; color: #fff; background: #1c1c1f center/cover no-repeat;
+  margin: calc(-1 * env(safe-area-inset-top)) -16px 14px; padding: calc(env(safe-area-inset-top) + 6px) 16px 18px; min-height: calc(330px + env(safe-area-inset-top)); }
+.homehero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / .62) 0%, rgb(0 0 0 / .18) 34%, rgb(0 0 0 / .12) 55%, rgb(0 0 0 / .78) 100%); }
+.homehero > * { position: relative; z-index: 1; }
+.homehero .greet { padding-top: 10px; }
+.homehero .greet .grow span { color: rgb(255 255 255 / .82); }
+.homehero .greet .grow b { color: #fff; }
+.homehero .avatar { background: rgb(255 255 255 / .16); color: #fff; border-color: rgb(255 255 255 / .45); }
+.homehero .iconbtn { background: rgb(0 0 0 / .32); border-color: rgb(255 255 255 / .2); color: #fff; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.homehero .pip { border-color: transparent; }
+.homehero .homesel, .homehero .homesel h1 { color: #fff; }
+.homehero .homesel .ico { color: rgb(255 255 255 / .8); }
+.homehero .hero-env { margin-top: auto; border: 0; background: none; padding: 0; min-height: 0; text-align: left; color: #fff; }
+.homehero .hero-env p { margin: 0 0 6px; color: rgb(255 255 255 / .85); }
+body.homepage:not(.scrolled)::before { background: transparent; }
+@media (max-width: 359px) { .homehero { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; min-height: calc(290px + env(safe-area-inset-top)); } }
+@media (min-width: 768px) {
+  .homehero { margin: 16px 0 14px; padding: 14px 18px 20px; border-radius: 26px; overflow: hidden; min-height: 320px; }
+}
+
+/* Lật trang theo ngón tay: lớp chụp trang cũ (ghost) và trang mới chạy cạnh nhau; đầu trang đứng yên. */
+main.ghost { position: fixed; z-index: 5; margin: 0; pointer-events: none; background: transparent; }
+main.ghost > :not(.top):not(.greet):not(.homesel):not(.utabs):not(.seg):not(.search) { transform: translate3d(var(--gx, 0px), 0, 0); }
+main.paging > :not(.top):not(.greet):not(.homesel):not(.utabs):not(.seg):not(.search) { transform: translate3d(var(--ax, 0px), 0, 0); }
+main.paging > :is(.top, .greet, .homesel, .utabs, .seg, .search) { visibility: hidden; }
+main.ghost.settle > *, main.paging.settle > * { transition: transform .22s cubic-bezier(.2, .9, .3, 1); }
+main.head-in > :is(.top, .greet, .homesel, .utabs, .seg, .search) { animation: head-in .2s ease-out; }
+@keyframes head-in { from { opacity: 0; } }
+/* Trang chủ: ảnh nhà là nội dung (trượt theo), lời chào nằm trong ảnh nên trượt cùng ảnh. */
