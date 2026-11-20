@@ -1072,7 +1072,7 @@ async function viewSecurity() {
     <p><b>${sec ? (sec.armed ? 'Đang bật an ninh' : 'Đã tắt an ninh') : 'Chế độ an ninh sắp có'}</b></p>
     <p class="small muted">${sec ? (sec.armed ? 'Cửa mở, chuyển động sẽ báo ngay về máy.' : 'Chạm để bật khi ra khỏi nhà.') : 'Khi máy chủ hỗ trợ, bật một chạm khi ra khỏi nhà; cửa mở hay có chuyển động sẽ báo ngay.'}</p></div>
   ${locks.length ? `<h2>Khoá và cổng</h2><ul class="list">${locks.map((t) => row(itemOf(t))).join('')}</ul>` : ''}
-  ${cams.length ? `<h2>Camera</h2><div class="grid">${cams.map((t) => `<button class="camcard" data-go="#/thing/${esc(t.id)}" data-cam="${esc(t.id)}">${I.cam}<span>${esc(t.name)}</span><small>${esc(roomName(t.room_id))}</small></button>`).join('')}</div>` : ''}
+  ${cams.length ? `<h2>Camera</h2><div class="grid cams">${cams.map((t) => `<button class="camcard" data-go="#/thing/${esc(t.id)}" data-cam="${esc(t.id)}">${I.cam}<span>${esc(t.name)}</span><small>${esc(roomName(t.room_id))}</small></button>`).join('')}</div>` : ''}
   <h2>Cảm biến</h2><ul class="list">${sensors.map((t) => row(itemOf(t))).concat(S.devices.map((d) => row(itemOfDev(d)))).join('') || '<li class="muted">Chưa có cảm biến.</li>'}</ul>
   ${sec?.recent?.length ? `<h2>Gần đây</h2><ul class="list">${sec.recent.map((e) => `<li><span class="lead">${I[{ motion: 'motion', open: 'door', smoke: 'flame', leak: 'drop' }[e.event] || 'bell']}</span>
     <div class="grow"><h3>${esc(e.name || srcName(e))}: ${esc(EVENTS[e.event] || e.event)}</h3><span class="tag">${esc(ago(num(e.ts, 0)))}</span></div></li>`).join('')}</ul>` : ''}`;

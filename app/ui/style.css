@@ -508,5 +508,13 @@ button.soft { background: var(--accent-soft); color: var(--accent); border-color
 .seg.four button { font-size: 14px; padding: 6px 2px; }
 h3.wrap { white-space: normal; overflow: visible; font-weight: 500; font-size: 15px; }
 .greet .live { font-size: 0; gap: 0; }
-.greet .grow { min-width: 0; }
+.greet .grow { flex: 1; min-width: 0; }
 .greet .grow b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid.cams { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1024px) { .grid.cams { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.camcard.shot { align-content: end; justify-items: start; text-align: left; gap: 0; padding: 10px 12px; }
+.camcard span { font-size: 14px; font-weight: 600; line-height: 1.25; }
+.camcard small { font-size: 12px; }
+.kpi > span { padding-right: 44px; }
+.list .grow .row.between h3 { white-space: normal; overflow: visible; display: block; }
+.profile .grow { flex: 1; min-width: 0; }
