@@ -16,6 +16,12 @@ Giao diện không giữ token và không thấy khoá Bluetooth: mọi lời g�
 (chỉ `/v1/…`, không `/v1/auth`, `/v1/admin`, `local-key`). Token và khoá Bluetooth nằm trong Keychain (iOS, macOS) hoặc
 Keystore (Android) qua `keyring-core`.
 
+## Hệ điều hành hỗ trợ
+
+**iOS 17.4** và **Android 9 (API 28)** trở lên (chủ nhà chốt 20/11/2026, đúng mức passkey cần). Khai báo ở
+`tauri.conf.json` (`bundle.iOS.minimumSystemVersion`, `bundle.android.minSdkVersion`), `gen/apple/project.yml`
+(`deploymentTarget`) và `gen/android/app/build.gradle.kts` (`minSdk`); app không có nhánh riêng cho máy cũ hơn.
+
 ## Chạy
 
 Cần Node, Rust; iOS cần Xcode + `xcodegen` + runtime giả lập khớp SDK của Xcode; Android cần SDK, NDK, JDK 17+.
@@ -87,7 +93,6 @@ Cấu hình lúc dịch (biến môi trường, không ghi vào kho):
   `inix.vn` cần `/.well-known/apple-app-site-association` (`webcredentials`) và `/.well-known/assetlinks.json`
   (`get_login_creds`, SHA-256 khoá ký); máy chủ phải thêm origin `android:apk-key-hash:…` vào `INIX_RP_ORIGINS`.
 
-Passkey kéo mức tối thiểu lên **iOS 17.4** và **Android 9 (API 28)**.
 
 ## Hợp đồng với firmware
 
