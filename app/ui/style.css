@@ -627,9 +627,11 @@ button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9
   .list > li.go:hover, .sheet-item:hover { background: var(--surface-2); }
   button.tile-art:hover .glow { box-shadow: 0 0 0 6px var(--accent-soft); }
   button:not(:disabled):hover { filter: brightness(1.08); }
-  .hscroll { scrollbar-width: thin; }
-  .hscroll::-webkit-scrollbar { display: block; height: 6px; }
-  .hscroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+  /* Dải trượt ngang không hiện thanh cuộn (bánh xe chuột/touchpad vẫn cuộn được); thanh cuộn dọc của trang mảnh, trong suốt. */
+  html { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 40%, transparent); border-radius: 4px; }
+  .hscroll::-webkit-scrollbar { display: none; }
 }
 
 /* Máy gập Android mở như cuốn sách (hai màn trái/phải, bản lề dọc): nội dung chảy sang trang phải,
@@ -806,3 +808,16 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
 .envhero.good { --lv: var(--good); } .envhero.fair { --lv: var(--fair); } .envhero.bad { --lv: var(--bad); }
 .gauge .g-knob { fill: var(--surface); stroke: var(--lv, var(--accent)); stroke-width: 4; filter: drop-shadow(0 1px 3px rgb(0 0 0 / .25)); }
 .gauge svg { width: 250px; height: 163px; }
+
+/* Lật trang tại chỗ: trang kề nằm sát cạnh, chạy cùng ngón tay */
+#homecat, #ptiles { position: relative; }
+.pg-nb { position: absolute; top: 0; width: 100%; }
+.pg-drag { transition: none; will-change: transform; }
+.pg-settle { transition: transform .22s cubic-bezier(.2, .9, .3, 1); }
+
+/* Biểu tượng thời tiết có màu riêng */
+.sky-sun { --sky: #f59e0b; } .sky-moon { --sky: #818cf8; } .sky-partly { --sky: #f59e0b; } .sky-cloud { --sky: #94a3b8; }
+.sky-rain { --sky: #3b82f6; } .sky-storm { --sky: #a855f7; } .sky-fog { --sky: #94a3b8; }
+.aq-ic[class*="sky-"] { color: var(--sky); background: color-mix(in srgb, var(--sky) 18%, transparent); }
+.lead[class*="sky-"] { color: var(--sky); background: color-mix(in srgb, var(--sky) 16%, transparent); }
+.pweather span[class*="sky-"] .ico { color: var(--sky); }

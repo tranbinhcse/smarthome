@@ -101,6 +101,15 @@ async function viewHome() {
   <div class="hscroll rooms-strip">${h.rooms.map(roomCard).join('')}</div>` : ''}
   </div></div>`;
   document.getElementById('homesel').onclick = pickHome;
+  S.pager = {
+    el: document.getElementById('homecat'), keys: cats.map(([k]) => k), cur: () => S.homeCat,
+    html: (k) => catBody(k, cats),
+    commit: (k) => {
+      S.homeCat = k;
+      $app.querySelectorAll('[data-cat]').forEach((x) => x.setAttribute('aria-selected', x.dataset.cat === k));
+      $app.querySelector(`[data-cat="${k}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    },
+  };
   document.getElementById('addmenu').onclick = addMenu;
   // Đổi nhóm: chỉ phần ô thiết bị đổi và trượt nhẹ theo hướng nhóm; ảnh nhà, thẻ không khí, vị trí cuộn giữ nguyên.
   $app.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => {
@@ -185,18 +194,31 @@ function aqCard(key, value, href) {
     <span class="aq-k">${esc(label)}</span>
     <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" data-spark="${esc(key)}" aria-hidden="true"></svg></button>`;
 }
-// AQI ngoài trời: thang màu 0–200 với vạch vị trí hiện tại.
-function aqiCard(aqi, href) {
+// Thời tiết ngoài trời: máy chủ gửi `condition` (clear, partly_cloudy, cloudy, rain, thunderstorm, fog) khi có; chưa có thì
+// chỉ phân biệt ngày/đêm theo giờ (không đoán mưa từ độ ẩm).
+const SKY = { clear: ['sun', 'Nắng'], partly_cloudy: ['partly', 'Ít mây'], cloudy: ['cloud', 'Nhiều mây'], rain: ['rain', 'Mưa'],
+  drizzle: ['rain', 'Mưa nhỏ'], thunderstorm: ['storm', 'Dông'], fog: ['fog', 'Sương mù'] };
+function sky(weather) {
+  const h = new Date().getHours();
+  const day = weather?.is_day ?? (h >= 6 && h < 18);
+  const c = SKY[weather?.condition] || SKY.clear;
+  if (!day && (c[0] === 'sun' || c[0] === 'partly')) return ['moon', c[0] === 'sun' ? 'Trời quang' : 'Ít mây'];
+  return c;
+}
+// Thẻ ngoài trời: biểu tượng thời tiết, nhiệt độ ở góc, AQI và thang màu 0–200 với vạch vị trí hiện tại.
+function aqiCard(aqi, href, weather) {
   const lv = aqi <= 50 ? 'good' : aqi <= 100 ? 'fair' : 'bad';
-  return `<button class="aq ${lv}" data-go="${esc(href)}" aria-label="${esc(`Ngoài trời, chỉ số AQI ${aqi}, ${AQ_WORD[lv]}`)}">
-    <span class="aq-top"><span class="aq-ic">${I.sun}</span><b>${esc(nf.format(aqi))}</b></span>
-    <span class="aq-k">Ngoài trời (AQI)</span>
+  const [ic, word] = sky(weather);
+  const t = num(weather?.temp);
+  return `<button class="aq ${lv} outdoor-card" data-go="${esc(href)}" aria-label="${esc(`Ngoài trời ${word}${t != null ? `, ${deg(t)}` : ''}, chỉ số AQI ${aqi}, ${AQ_WORD[lv]}`)}">
+    <span class="aq-top"><span class="aq-ic sky-${ic}">${I[ic]}</span><b>${t != null ? esc(deg(t)) : esc(nf.format(aqi))}</b></span>
+    <span class="aq-k">${esc(word)} · AQI ${esc(nf.format(aqi))}</span>
     <span class="aq-scale"><i style="left:${Math.min(100, Math.max(0, aqi / 2))}%"></i></span></button>`;
 }
 function airCards(env, weather) {
   const cards = Object.keys(AQ_SHORT).filter((k) => env[k] != null).map((k) => aqCard(k, env[k], '#/more/env'));
   const aqi = num(weather?.aqi);
-  if (aqi != null) cards.push(aqiCard(aqi, '#/more/env'));
+  if (aqi != null) cards.push(aqiCard(aqi, '#/more/env', weather));
   return cards.length ? `<div class="row between"><h2>Không khí</h2><button class="link" data-go="#/more/env">Chi tiết</button></div><div class="hscroll aqs">${cards.join('')}</div>` : '';
 }
 
@@ -828,7 +850,7 @@ async function viewAuto(tab) {
   const plus = { scenes: '#/auto/scene/new', schedule: '#/auto/rule/new/time', rules: '#/auto/rule/new/sensor' }[tabs[i][0]];
   const head = `${bar('Tự động', false, can(MANAGE) ? `<button class="iconbtn accent" data-go="${plus}" aria-label="Thêm">${I.plus}</button>` : '')}
   <div class="seg" role="tablist">${tabs.map(([k, l], j) => `<button role="tab" aria-selected="${j === i}" data-swap="${href(k)}" data-anim="${j > i ? 'in-left' : 'in-right'}">${l}</button>`).join('')}</div>`;
-  const swipe = { left: tabs[i + 1] ? href(tabs[i + 1][0]) : '#/more', right: tabs[i - 1] ? href(tabs[i - 1][0]) : '#/rooms' };
+  const swipe = { left: tabs[i + 1] && href(tabs[i + 1][0]), right: tabs[i - 1] && href(tabs[i - 1][0]) };
   if (i === 0) {
     const scenes = S.scenes || (await loadScenes());
     const draw = (cat) => { $app.innerHTML = head + scenesBody(scenes, cat); bindScenes(scenes, draw); };
@@ -1143,7 +1165,7 @@ async function viewEnv() {
   $app.innerHTML = `${bar('Môi trường', true, liveBadge(), S.home.name)}
   <div class="panel center envhero ${lvl}">${main ? gauge(main[1] / READINGS[main[0]].max, nf.format(Math.round(main[1])), `${READINGS[main[0]].label} ${READINGS[main[0]].unit}`, READINGS[main[0]].lv.map((x) => x / READINGS[main[0]].max)) : gauge(0, '–', 'Chưa có số đo')}
     <h2 style="margin:0">${esc(airWord(env))}</h2><p class="small muted">Trung bình các bộ cảm biến đang kết nối.</p></div>
-  ${weather ? `<div class="panel row outdoor"><span class="lead">${I.sun}</span><div class="grow"><h3>Ngoài trời ${deg(weather.temp)}</h3><span class="tag">Độ ẩm ${nf.format(weather.humidity)}%${weather.pm25 != null ? ` · PM2.5 ${nf.format(weather.pm25)}` : ''}${weather.aqi != null ? ` · AQI ${nf.format(weather.aqi)}` : ''}</span></div></div>` : ''}
+  ${weather ? `<div class="panel row outdoor"><span class="lead sky-${sky(weather)[0]}">${I[sky(weather)[0]]}</span><div class="grow"><h3>Ngoài trời ${deg(weather.temp)} · ${esc(sky(weather)[1])}</h3><span class="tag">Độ ẩm ${nf.format(weather.humidity)}%${weather.pm25 != null ? ` · PM2.5 ${nf.format(weather.pm25)}` : ''}${weather.aqi != null ? ` · AQI ${nf.format(weather.aqi)}` : ''}</span></div></div>` : ''}
   <h2>Trong nhà</h2>
   <div class="aqgrid">${Object.keys(env).map((k) => {
     const d = firstWith(k);
@@ -1348,7 +1370,7 @@ async function viewPanel() {
     <button class="pweather" data-go-panel="#/more/env">
       <span>${I.thermo}<b>${deg(env.nhiet_do)}</b><small>Trong nhà</small></span>
       <span>${I.drop}<b>${env.do_am == null ? '–' : `${Math.round(env.do_am)}%`}</b><small>Độ ẩm</small></span>
-      ${weather ? `<span>${I.sun}<b>${deg(weather.temp)}</b><small>Ngoài trời</small></span>` : ''}
+      ${weather ? `<span class="sky-${sky(weather)[0]}">${I[sky(weather)[0]]}<b>${deg(weather.temp)}</b><small>${esc(sky(weather)[1])}</small></span>` : ''}
     </button>
     ${airCards(env, weather).replace(/<div class="row between">.*?<\/div>/s, '')}
     ${fire.map((d) => `<div class="alarm">${I.flame} Phát hiện khói: ${esc(devName(d))}</div>`).join('')}
@@ -1368,6 +1390,15 @@ async function viewPanel() {
     document.getElementById('ptime').textContent = n.time;
     document.getElementById('pdate').textContent = n.date;
   }, 15000);
+  const roomTiles = (k) => { const list = k === 'fav' ? items().filter((i) => isFav(i.key)) : items().filter((i) => i.room === k); return list.length ? tiles(list) : '<p class="empty">Chưa có thiết bị ở đây.</p>'; };
+  S.pager = {
+    el: document.getElementById('ptiles'), keys: ['fav'].concat(h.rooms.map((r) => r.id)), cur: () => S.panelRoom ?? 'fav', html: roomTiles,
+    commit: (k) => {
+      S.panelRoom = k;
+      $app.querySelectorAll('[data-proom]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.proom === String(k))));
+      $app.querySelector(`[data-proom="${k}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    },
+  };
   $app.querySelectorAll('[data-proom]').forEach((b) => (b.onclick = () => {
     const next = b.dataset.proom === 'fav' ? 'fav' : Number(b.dataset.proom);
     if (next === (S.panelRoom ?? 'fav')) return;

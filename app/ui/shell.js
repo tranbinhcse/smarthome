@@ -69,6 +69,10 @@ const PATHS = {
   sofa: '<path d="M4 18v2M20 18v2M2 11a2 2 0 0 1 4 0v3h12v-3a2 2 0 0 1 4 0v7H2z"/><path d="M5 9V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
+  rain: '<path d="M7 15.5a4.5 4.5 0 1 1 .8-8.9A6 6 0 0 1 19.2 8a3.8 3.8 0 0 1-.7 7.5z"/><path d="M8 18.5l-1 2.5M12 18.5l-1 2.5M16 18.5l-1 2.5"/>',
+  storm: '<path d="M7 15.5a4.5 4.5 0 1 1 .8-8.9A6 6 0 0 1 19.2 8a3.8 3.8 0 0 1-.7 7.5"/><path d="M13 11.5l-3 5h4l-3 5"/>',
+  partly: '<path d="M8 2.5V4M3.5 7.5H5M4.8 4.3l1 1M11.2 4.3l-1 1"/><path d="M5.2 10.4A3.5 3.5 0 0 1 11.4 6.9"/><path d="M8.5 20.5a4 4 0 1 1 .7-7.9A5 5 0 0 1 18.8 14.3a3 3 0 0 1-.8 6.2z"/>',
+  fog: '<path d="M4 9h16M3 13h18M5 17h14"/>',
   cloud: '<path d="M7 18.5a4.5 4.5 0 1 1 .8-8.9A6 6 0 0 1 19.2 11 3.8 3.8 0 0 1 18.5 18.5z"/>',
   dust: '<circle cx="6" cy="7" r="1.6"/><circle cx="13" cy="5" r="1.1"/><circle cx="18.5" cy="9" r="1.7"/><circle cx="9.5" cy="12.5" r="1.3"/><circle cx="16" cy="15.5" r="1.1"/><circle cx="6.5" cy="18" r="1.1"/><circle cx="13" cy="19.5" r="1.6"/>',
   remote: '<rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="7" r="1.5"/><path d="M10 12h.01M14 12h.01M10 15h.01M14 15h.01M10 18h.01M14 18h.01"/>',
@@ -278,6 +282,7 @@ function isLive() {
 async function route() {
   const p = seg();
   S.swipe = null;
+  S.pager = null;
   document.body.classList.toggle('homepage', !p.length);
   try {
     if (S.locked) { shell(false); return await viewLock(); }
@@ -327,8 +332,7 @@ async function route() {
     toast(msgOf(e));
   } finally {
     // Tab gốc: vuốt ngang sang tab kề bên (bỏ nút "+").
-    const i = ROOTS.indexOf(location.hash || '#/');
-    if (i >= 0 && !S.swipe) S.swipe = { left: ROOTS[i + 1], right: ROOTS[i - 1] };
+
     if (S.home) { camThumbs(); fillSparks(); }
     if (nextAnim) {
       $app.classList.remove('in-left', 'in-right');
@@ -435,11 +439,50 @@ async function pagerEnd(commit) {
   if (pager === p) pager = null;
   if (commit) { $app.classList.add('head-in'); setTimeout(() => $app.classList.remove('head-in'), 260); }
 }
+// Lật trang tại chỗ (kiểu Smart Life): màn khai báo S.pager = {el, keys, cur(), html(key), commit(key)}; vuốt trên el thì
+// trang kề (nhóm/phòng bên cạnh) được dựng sẵn sát cạnh, hai trang chạy theo ngón tay; thả qua ~1/4 thì sang hẳn.
+const GAP = 16;
+function ipStart(dir) {
+  const p = S.pager;
+  const j = p.keys.indexOf(p.cur()) + (dir < 0 ? 1 : -1);
+  const key = j >= 0 && j < p.keys.length ? p.keys[j] : null;
+  const st = { el: p.el, key, dir, nb: null };
+  if (key != null) {
+    st.nb = document.createElement('div');
+    st.nb.className = 'pg-nb';
+    st.nb.style.left = dir < 0 ? `calc(100% + ${GAP}px)` : `calc(-100% - ${GAP}px)`;
+    st.nb.innerHTML = p.html(key);
+    p.el.append(st.nb);
+    camThumbs();
+  }
+  p.el.classList.add('pg-drag');
+  return st;
+}
+function ipMove(st, dx) {
+  const d = st.key == null ? dx * 0.2 : st.dir < 0 ? Math.min(0, dx) : Math.max(0, dx);
+  st.el.style.transform = `translate3d(${d}px, 0, 0)`;
+}
+function ipEnd(st, commit) {
+  const w = st.el.offsetWidth + GAP;
+  st.el.classList.remove('pg-drag');
+  st.el.classList.add('pg-settle');
+  st.el.style.transform = commit ? `translate3d(${st.dir * w}px, 0, 0)` : '';
+  setTimeout(() => {
+    st.el.classList.remove('pg-settle');
+    if (commit) {
+      st.el.style.transform = '';
+      st.el.innerHTML = S.pager.html(st.key);
+      S.pager.commit(st.key);
+      camThumbs();
+    } else st.nb?.remove();
+  }, 230);
+}
 document.addEventListener('touchstart', (e) => {
   const t = e.touches[0];
   if (pager || e.touches.length !== 1 || scanning || document.querySelector('.modal')) return (touch = null);
   const free = !e.target.closest('input, select, textarea, .hscroll, .noswipe, [type="range"]');
   touch = { x: t.clientX, y: t.clientY, at: Date.now(), free, axis: null, dx: 0, dy: 0,
+    inPager: !!(S.pager?.el?.isConnected && S.pager.el.contains(e.target)),
     top: window.scrollY <= 0 && $app.scrollTop <= 0 && !document.body.classList.contains('bare') };
 }, { passive: true });
 document.addEventListener('touchmove', (e) => {
@@ -458,6 +501,10 @@ document.addEventListener('touchmove', (e) => {
   }
   if (touch.axis !== 'x' || !touch.free) return;
   e.preventDefault(); // đã vuốt ngang: không cho trang cuộn dọc theo
+  if (touch.inPager && !(touch.x < 28 && touch.dx > 0 && !ROOTS.includes(location.hash || '#/'))) {
+    if (!touch.ip) touch.ip = ipStart(touch.dx < 0 ? -1 : 1);
+    return ipMove(touch.ip, touch.dx);
+  }
   if (!touch.to) {
     touch.to = swipeTo(touch, touch.dx) || 'none';
     if (touch.to !== 'none') pagerStart(touch.to, touch.dx < 0 ? -1 : 1);
@@ -481,6 +528,12 @@ document.addEventListener('touchend', () => {
     return;
   }
   if (s.axis !== 'x' || !s.free) return;
+  if (s.ip) {
+    const fast = Math.abs(s.dx) / Math.max(1, Date.now() - s.at) > 0.5;
+    const commit = s.ip.key != null && Math.sign(s.dx) === s.ip.dir && (Math.abs(s.dx) > window.innerWidth * 0.25 || fast);
+    if (commit) haptic('select');
+    return ipEnd(s.ip, commit);
+  }
   if (s.to === 'none' || !pager) {
     $app.classList.add('settle');
     $app.style.setProperty('--dx', '0px');
@@ -493,6 +546,7 @@ document.addEventListener('touchend', () => {
   pagerEnd(commit);
 });
 document.addEventListener('touchcancel', () => {
+  if (touch?.ip) ipEnd(touch.ip, false);
   if (pager && touch?.axis === 'x') pagerEnd(false);
   touch = null;
   $app.classList.remove('dragging', 'settle');
