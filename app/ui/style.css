@@ -618,7 +618,7 @@ button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9
 @media (min-width: 1280px) {
   main { max-width: 1400px; }
   /* Trang lưới thiết bị (trang chủ, Thiết bị, chi tiết phòng) giãn hết bề ngang cửa sổ, số cột tự tăng theo màn. */
-  main:has(.home-cols, #devlist, > .tiles) { max-width: none; }
+  main:has(.home-cols, #devlist, > .tiles, > .roomgrid) { max-width: none; }
   .tiles { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
   .grid.cams { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
@@ -794,8 +794,14 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
 /* Phòng: lưới 2 cột trên điện thoại, chữ tách dòng cho vừa thẻ hẹp */
 .roomgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (min-width: 640px) { .roomgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 1100px) { .roomgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .roomgrid .room { min-height: 0; aspect-ratio: 4 / 5; }
+/* Máy tính bảng, máy tính: ô ngang 4:3, số cột tự tăng theo bề ngang (không còn ảnh dọc cao quá khổ). */
+@media (min-width: 768px) {
+  .roomgrid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+  .roomgrid .room { aspect-ratio: 4 / 3; }
+  .roomgrid .room .txt { padding: 14px 16px; }
+  .roomgrid .room .txt h3 { font-size: 17px; }
+}
 .room .txt span { display: block; line-height: 1.35; }
 .room .txt span.on { color: var(--accent); font-weight: 600; }
 .room .txt h3 { line-height: 1.2; margin-bottom: 2px; }
