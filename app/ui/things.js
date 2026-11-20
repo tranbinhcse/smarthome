@@ -190,10 +190,13 @@ function hazards(room) {
     const h = HAZ[t.kind];
     return { key: `t:${t.id}`, title: h[1], icon: h[2], lv: 'bad', where: t.name, room: t.room_id, tip: h[4] };
   });
+  // Bo nào cũng có cảm biến: thẻ ghi đúng thứ đã đo, không ghi tên bo (bo phòng khách tên "Bộ phát nhạc…" mà báo CO₂ thì khó hiểu).
   for (const d of S.devices || []) {
-    const it = { key: `d:${d.id}`, where: devName(d), room: d.room_id };
-    if (smoke(d)) out.push({ ...it, title: 'Phát hiện khói', icon: 'flame', lv: 'bad', tip: HAZ.smoke_sensor[4] });
-    else if (d.online && level('co2', d.reported?.co2) === 'bad') out.push({ ...it, title: 'CO₂ trong phòng cao', icon: 'wind', lv: 'fair', tip: 'Mở cửa hoặc bật quạt cho thoáng khí.' });
+    const it = { key: `d:${d.id}`, room: d.room_id };
+    if (smoke(d)) out.push({ ...it, where: 'Cảm biến khói', title: 'Phát hiện khói', icon: 'flame', lv: 'bad', tip: HAZ.smoke_sensor[4] });
+    else if (d.online && level('co2', d.reported?.co2) === 'bad') {
+      out.push({ ...it, where: `Cảm biến không khí · ${nf.format(Math.round(num(d.reported.co2, 0)))} ppm`, title: 'CO₂ trong phòng cao', icon: 'wind', lv: 'fair', tip: 'Mở cửa hoặc bật quạt cho thoáng khí.' });
+    }
   }
   return (room === undefined ? out : out.filter((x) => x.room === room)).sort((a, b) => (a.lv === 'bad' ? 0 : 1) - (b.lv === 'bad' ? 0 : 1));
 }
