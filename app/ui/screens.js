@@ -908,27 +908,36 @@ async function viewTuya() {
     };
     return;
   }
-  const r = await api('GET', '/v1/me/tuya/devices').catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+  const r = await api('GET', `/v1/me/tuya/devices?home=${S.home.id}`).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
   const failed = r.status !== 200;
   const list = failed ? [] : Array.isArray(r.body) ? r.body : r.body?.devices || [];
   $app.innerHTML = `${head}
-  <p class="muted">Chọn thiết bị muốn đưa vào ${esc(S.home.name)}.</p>
-  <ul class="list">${list.map((d) => `<li><span class="lead">${I[KINDS[d.kind]?.icon || 'plug']}</span><div class="grow"><h3>${esc(d.name)}</h3><span class="tag">${esc([KINDS[d.kind]?.label || d.kind, LINKS[d.link], d.room_hint].filter(Boolean).join(' · '))}</span></div>
-    ${d.imported ? '<span class="tag">Đã thêm</span>' : `<input type="checkbox" class="pick" data-tuya="${esc(d.id)}" checked aria-label="Chọn ${esc(d.name)}">`}</li>`).join('') || `<li class="muted">${failed ? `Chưa tải được danh sách thiết bị từ Smart Life: ${esc(errOf(r))}` : 'Tài khoản Smart Life chưa có thiết bị nào.'}</li>`}</ul>
-  ${can(MANAGE) ? `<label for="troom">Xếp vào phòng (để trống: theo gợi ý)</label>${roomSelect('troom', null)}
-    <div class="actions"><button class="primary wide" id="import">Thêm thiết bị đã chọn</button></div>` : '<p class="small muted">Chủ nhà, quản trị hoặc thợ lắp mới thêm được thiết bị.</p>'}
+  <p class="muted">Chọn thiết bị và phòng muốn đưa vào ${esc(S.home.name)}. Máy chủ điều khiển qua Smart Life, không cần bộ điều khiển iNIX.</p>
+  <ul class="list tlist">${list.map((d) => {
+    // Phòng gợi ý của máy chủ (tên phòng iNIX có trong tên thiết bị); phải là phòng của nhà này.
+    const sug = S.home.rooms.some((x) => x.id === idNum(d.room_id)) ? idNum(d.room_id) : null;
+    const pick = !d.imported && can(MANAGE) ? `<select class="troom" data-troom="${esc(d.id)}" aria-label="Phòng của ${esc(d.name)}"><option value="">Chưa xếp phòng</option>${S.home.rooms.map((x) => `<option value="${esc(x.id)}"${x.id === sug ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : '';
+    return `<li><span class="lead">${I[KINDS[d.kind]?.icon || 'plug']}</span><div class="grow"><h3>${esc(d.name)}</h3>
+      <span class="tag">${esc([KINDS[d.kind]?.label || d.kind, d.online === false ? 'mất kết nối' : ''].filter(Boolean).join(' · '))}</span>${pick}</div>
+      ${d.imported ? '<span class="tag">Đã thêm</span>' : can(MANAGE) ? `<input type="checkbox" class="pick" data-tuya="${esc(d.id)}" checked aria-label="Chọn ${esc(d.name)}">` : ''}</li>`;
+  }).join('') || `<li class="muted">${failed ? `Chưa tải được danh sách thiết bị từ Smart Life: ${esc(errOf(r))}` : 'Tài khoản Smart Life chưa có thiết bị nào.'}</li>`}</ul>
+  ${can(MANAGE) ? (list.some((d) => !d.imported) ? '<div class="actions"><button class="primary wide" id="import">Thêm thiết bị đã chọn</button></div>' : '') : '<p class="small muted">Chủ nhà, quản trị hoặc thợ lắp mới thêm được thiết bị.</p>'}
   <p class="center"><button class="link danger" id="unlink">Gỡ liên kết Smart Life</button></p>`;
   const imp = document.getElementById('import');
   if (imp) imp.onclick = async () => {
-    const ids = [...$app.querySelectorAll('[data-tuya]:checked')].map((x) => x.dataset.tuya);
-    if (!ids.length) return toast('Chọn ít nhất một thiết bị.');
-    const room = document.getElementById('troom').value;
-    // Điều khiển qua API Smart Life của máy chủ (đám mây Tuya), không cần bo trong nhà.
-    const p = await api('POST', `/v1/homes/${S.home.id}/tuya/import`, { ids, ...(room ? { room_id: Number(room) } : {}) });
+    // Mỗi thiết bị một phòng; máy chủ điều khiển qua API Smart Life (link "cloud"), không cần bo trong nhà.
+    const items = [...$app.querySelectorAll('[data-tuya]:checked')].map((x) => {
+      const sel = [...$app.querySelectorAll('[data-troom]')].find((s) => s.dataset.troom === x.dataset.tuya);
+      return { id: x.dataset.tuya, room_id: sel?.value ? Number(sel.value) : null };
+    });
+    if (!items.length) return toast('Chọn ít nhất một thiết bị.');
+    imp.disabled = true;
+    const p = await api('POST', `/v1/homes/${S.home.id}/tuya/import`, { items }).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+    imp.disabled = false;
     if (![200, 201].includes(p.status)) return toast(errOf(p));
     await ensureHome(S.home.id, true);
     haptic('success');
-    toast(`Đã thêm ${ids.length} thiết bị.`);
+    toast(`Đã thêm ${(p.body?.things || items).length} thiết bị.`);
     nav('#/devices', { replace: true });
   };
   document.getElementById('unlink').onclick = async () => {

@@ -88,6 +88,10 @@ label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 5px
 .pf-prev { flex: 0 0 auto; width: 132px; aspect-ratio: 16 / 10; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2) center / cover no-repeat; }
 .pf-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 /* Mã QR đăng nhập Smart Life: nền trắng để app quét được cả ở chế độ tối. */
+.tlist .troom { margin-top: 6px; width: 100%; min-height: 38px; padding: 6px 10px; font-size: 14px; }
+.tlist > li { align-items: flex-start; }
+.tlist .grow { flex: 1; min-width: 0; }
+.tlist input.pick { flex: none; width: 24px; height: 24px; min-height: 0; margin: 4px 0 0; padding: 0; accent-color: var(--accent); }
 .tsteps { margin: 6px 0 4px; padding-left: 22px; display: grid; gap: 6px; }
 .tqr img { display: block; width: min(260px, 70vw); aspect-ratio: 1; margin: 4px auto 12px; padding: 10px; border-radius: 16px; background: #fff; image-rendering: pixelated; }
 input, select, textarea { font: inherit; width: 100%; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); min-height: 48px; }
