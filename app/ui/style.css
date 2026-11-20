@@ -1018,3 +1018,21 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
    điện thoại không cuộn nên không cắt. */
 :root[data-light="1"] .hscroll { padding-top: 6px; padding-bottom: 18px; margin-top: -2px; margin-bottom: -10px; }
 @media (max-width: 999px) { .quick.hscroll { overflow: visible; } }
+
+/* Hình nền ảnh (cả sáng và tối): ảnh phủ toàn màn, mờ nhẹ, lớp phủ theo chế độ để chữ rõ; thẻ hơi trong. */
+[data-bg="img-dalat"] { --photo: url(img/bg-dalat.jpg); }
+[data-bg="img-beach"] { --photo: url(img/bg-beach.jpg); }
+[data-bg="img-terrace"] { --photo: url(img/bg-terrace.jpg); }
+[data-bg="img-villa"] { --photo: url(img/bg-villa.jpg); }
+[data-bg="img-home"] { --photo: url(img/home.jpg); }
+[data-bg^="img-"] { --bgl: #f4f2ee; --art: none; }
+:root[data-bg^="img-"] body::after { content: ""; position: fixed; inset: -24px; z-index: -1; pointer-events: none;
+  background: linear-gradient(rgb(14 14 16 / .5), rgb(14 14 16 / .72)), var(--photo) center / cover no-repeat; filter: blur(5px) saturate(1.1); }
+:root[data-light="1"][data-bg^="img-"] body::after { background: linear-gradient(rgb(250 248 244 / .5), rgb(250 248 244 / .72)), var(--photo) center / cover no-repeat; }
+:root[data-bg^="img-"]:not([data-light="1"]) { --surface: rgb(28 28 31 / .74); --surface-2: rgb(255 255 255 / .07); --line: rgb(255 255 255 / .09); }
+:root[data-bg^="img-"]:not([data-light="1"]) #tabbar { background: rgb(18 18 20 / .7); -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); }
+:root[data-bg^="img-"] body::before { background: color-mix(in srgb, var(--bg) 55%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+:root[data-bg^="img-"] body.homepage:not(.scrolled)::before { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.bgprev[data-bg^="img-"] { background: var(--photo) center / cover no-repeat; }
+/* Chế độ sáng: chữ liên kết màu nhấn đậm hơn để đọc rõ trên nền màu/ảnh. */
+:root[data-light="1"] .link { color: color-mix(in srgb, var(--accent) 70%, #000); }

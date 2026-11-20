@@ -134,7 +134,9 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   nhóm thiết bị (lật tại chỗ); không lật cả trang (đổi phòng bằng nút ‹ ›). Vuốt từ mép trái để quay lại. Kéo xuống ở đầu
   trang để tải lại.
 - Khác → Giao diện: màu chủ đạo (6 màu + tự chọn), chế độ Theo máy/Tối/Sáng, nền chế độ sáng kiểu thư thái (Nắng sớm mặc định,
-  Biển, Vườn, Hoàng hôn, Trơn: màu dịu + quầng sáng mờ, thẻ hơi trong có bóng mềm); lưu trên máy, thanh trạng thái đổi theo.
+  Biển, Vườn, Hoàng hôn, Trơn: màu dịu + quầng sáng mờ, thẻ hơi trong có bóng mềm) và hình nền ảnh cho cả sáng/tối (Đà Lạt,
+  Biển chiều, Ruộng bậc thang, Nhà bên hồ: ảnh tạo bằng AI, `img/bg-*.jpg`; Nhà phố: `img/home.jpg`), ảnh mờ nhẹ dưới lớp phủ
+  để chữ rõ; lưu trên máy, thanh trạng thái đổi theo.
 - Tận dụng máy: rung phản hồi (`tauri-plugin-haptics`), Face ID/vân tay trước khi mở khoá cửa, mở cổng, tắt an ninh
   (lệnh `confirm`), thông báo của hệ điều hành cho khói/rò nước/cửa mở (`tauri-plugin-notification`), bảng chia sẻ để
   gửi lời mời và mã nhận thiết bị, quét Bluetooth tìm bo mới (lệnh `ble_scan`), ô giờ/ngày của máy, tự điền mã OTP.

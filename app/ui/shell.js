@@ -100,8 +100,10 @@ const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 // Màu nhấn người dùng chọn; chữ trên nền nhấn tự chọn đen/trắng theo độ sáng của màu.
 const ACCENTS = [['#ff6b1a', 'Cam'], ['#22d36b', 'Xanh lá'], ['#14b8a6', 'Xanh ngọc'], ['#3b82f6', 'Xanh dương'], ['#a855f7', 'Tím'], ['#f43f5e', 'Hồng']];
 const MODES = [['auto', 'Theo máy'], ['dark', 'Tối'], ['light', 'Sáng']];
-// Nền của chế độ sáng (kiểu thư thái): nền màu dịu + vài quầng sáng mờ; "Trơn" là nền xám phẳng cũ.
+// Hình nền. Màu (chỉ chế độ sáng, kiểu thư thái): nền dịu + vài quầng sáng mờ; "Trơn" là nền xám phẳng cũ.
+// Ảnh (cả sáng và tối): phong cảnh, nhà cửa, phủ một lớp mờ để chữ vẫn rõ.
 const LIGHT_BGS = [['sun', 'Nắng sớm'], ['sea', 'Biển'], ['leaf', 'Vườn'], ['dusk', 'Hoàng hôn'], ['plain', 'Trơn']];
+const PHOTO_BGS = [['img-dalat', 'Đà Lạt'], ['img-beach', 'Biển chiều'], ['img-terrace', 'Ruộng bậc thang'], ['img-villa', 'Nhà bên hồ'], ['img-home', 'Nhà phố']];
 function inkFor(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#0b0f0d' : '#ffffff';
