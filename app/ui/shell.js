@@ -307,7 +307,7 @@ async function ensureCurrent() {
   if (S.home) return true;
   if (!S.homes) {
     const r = await api('GET', '/v1/homes');
-    S.homes = r.body?.homes || [];
+    S.homes = cleanHomes(r.body?.homes);
   }
   if (!S.me) api('GET', '/v1/me').then((r) => { if (r.status === 200) S.me = r.body; }).catch(() => {});
   if (!S.homes.length) return false;

@@ -94,7 +94,7 @@ function toggleOf(t) {
   const k = kindOf(t);
   if (t.online === false) return '';
   if (k.on || ['curtain', 'gate', 'door_lock'].includes(t.kind)) {
-    return `<button class="switch" role="switch" aria-checked="${isOn(t)}" data-toggle="${t.id}" aria-label="${esc(t.name)}: ${esc(thingStatus(t))}"></button>`;
+    return `<button class="switch" role="switch" aria-checked="${isOn(t)}" data-toggle="${esc(t.id)}" aria-label="${esc(t.name)}: ${esc(thingStatus(t))}"></button>`;
   }
   return '';
 }
@@ -107,14 +107,14 @@ function tile(it) {
     const art = t.kind === 'ac' && s.temp != null
       ? ring(s.temp, '°', s.on ? (T_AC_MODES.find((m) => m[0] === s.mode) || [, 'Đang chạy'])[1] : 'Đang tắt', s.on ? (s.temp - 16) / 14 : 0)
       : `<span class="glow">${I[kindOf(t).icon]}</span>`;
-    return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}" data-go="${it.href}" data-tile="${it.key}">${head}
+    return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}" data-go="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
       <div class="tile-art">${art}</div><div class="tile-foot"><span>${esc(thingStatus(t))}</span>${toggleOf(t)}</div></div>`;
   }
   const d = it.d, v = d.reported || {};
   const art = d.online && v.nhiet_do != null
     ? ring(nf.format(v.nhiet_do), '°', v.do_am != null ? `Độ ẩm ${nf.format(v.do_am)}%` : 'Nhiệt độ', (v.nhiet_do - 10) / 30)
     : `<span class="glow">${I.chip}</span>`;
-  return `<div class="tile${smoke(d) ? ' alarm-tile' : ''}${d.online ? '' : ' lost'}" data-go="${it.href}" data-tile="${it.key}">${head}
+  return `<div class="tile${smoke(d) ? ' alarm-tile' : ''}${d.online ? '' : ' lost'}" data-go="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
     <div class="tile-art">${art}</div><div class="tile-foot"><span>${smoke(d) ? 'Phát hiện khói' : esc(d.online ? airWord(v) : offline(d))}</span></div></div>`;
 }
 const tiles = (list) => `<div class="tiles">${list.map(tile).join('')}</div>`;
@@ -173,7 +173,7 @@ function thingChanged(t) {
     return;
   }
   document.querySelectorAll(`[data-tile="t:${t.id}"]`).forEach((el) => (el.outerHTML = tile(itemOf(t))));
-  document.querySelectorAll(`[data-toggle="${t.id}"]`).forEach((el) => el.setAttribute('aria-checked', isOn(t)));
+  document.querySelectorAll(`[data-toggle="${esc(t.id)}"]`).forEach((el) => el.setAttribute('aria-checked', isOn(t)));
   document.querySelectorAll(`[data-ts="${t.id}"]`).forEach((el) => (el.textContent = thingStatus(t)));
 }
 
@@ -231,7 +231,7 @@ async function viewThing(t, tab) {
   if (tab === 'schedule') return viewSchedule(head, { thing: t.id }, (a) => mentions(a, 'thing', t.id));
   if (tab === 'usage') return viewUsage(head, t);
   if (tab === 'settings') return viewThingSettings(head, t);
-  $app.innerHTML = `${head}<div data-thing="${t.id}" class="thing">${t.online === false ? '<p class="notice">Thiết bị đang mất kết nối; lệnh sẽ không tới được.</p>' : ''}${thingControl(t)}</div>`;
+  $app.innerHTML = `${head}<div data-thing="${esc(t.id)}" class="thing">${t.online === false ? '<p class="notice">Thiết bị đang mất kết nối; lệnh sẽ không tới được.</p>' : ''}${thingControl(t)}</div>`;
 }
 
 // Số từ máy chủ ép về số trước khi chèn vào trang.

@@ -69,6 +69,10 @@ const S = {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const go = (hash) => nav(hash);
+// Dữ liệu máy chủ được chèn vào thuộc tính HTML (data-go, data-tile…): id phải là số nguyên, mã bo chỉ chữ và số.
+const idNum = (v) => (v != null && v !== '' && Number.isSafeInteger(Number(v)) ? Number(v) : null);
+const DEV_ID = /^[a-z0-9]{1,32}$/i;
+const cleanHomes = (list) => (list || []).map((h) => ({ ...h, id: idNum(h.id) })).filter((h) => h.id != null);
 const can = (roles) => S.home && roles.includes(S.home.role);
 
 // Hộp thoại tự dựng: hộp thoại gốc của trình duyệt không hiện trên WKWebView của iOS.
@@ -168,10 +172,12 @@ async function ensureHome(id, force) {
   }
   const changed = S.home?.id !== id;
   if (changed) Object.assign(S, { scenes: null, autos: null, weather: undefined, homeCat: 'all' });
-  S.home = h.body;
-  S.devices = st.body.devices || [];
+  S.home = { ...h.body, rooms: (h.body.rooms || []).map((r) => ({ ...r, id: idNum(r.id), floor: idNum(r.floor) ?? 1 })).filter((r) => r.id != null) };
+  S.devices = (st.body.devices || []).filter((d) => DEV_ID.test(d.id)).map((d) => ({ ...d, room_id: idNum(d.room_id) }));
   S.support.things = th?.status === 200;
-  S.things = S.support.things ? th.body.things || [] : [];
+  S.things = (S.support.things ? th.body.things || [] : [])
+    .map((t) => ({ ...t, id: idNum(t.id), room_id: idNum(t.room_id), kind: KINDS[t.kind] ? t.kind : 'switch', via_device: DEV_ID.test(t.via_device) ? t.via_device : null }))
+    .filter((t) => t.id != null);
   if (changed) {
     S.stream = 'off';
     invoke('events_start', { home: id });
@@ -619,13 +625,13 @@ function onEvent(e) {
     S.waiters.get(e.command)?.(e);
     S.waiters.delete(e.command);
   } else if (e.type === 'thing') {
-    const t = findThing(e.id);
+    const t = findThing(idNum(e.id));
     if (!t) return;
     t.state = { ...t.state, ...e.state };
     if ('online' in e) t.online = e.online;
     thingChanged(t);
   } else if (e.type === 'alert') {
-    const t = findThing(e.thing);
+    const t = findThing(idNum(e.thing));
     const what = { smoke: ['smoke', 'Phát hiện khói'], leak: ['leak', 'Phát hiện rò nước'], open: ['door', 'Cửa vừa mở'], motion: ['door', 'Có chuyển động'] }[e.event] || ['door', 'Cảnh báo an ninh'];
     raiseAlert(what[0], what[1], t ? `${t.name} · ${roomName(t.room_id)}` : '');
   } else if (e.type === 'update') {

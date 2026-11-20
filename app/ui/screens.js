@@ -6,9 +6,11 @@ const option = (v, label, cur) => `<option value="${esc(v)}"${String(v) === Stri
 const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 });
 
 // Ảnh minh hoạ phòng: theo `kind` của phòng, chưa có thì đoán theo tên.
+const ROOM_IMGS = ['living', 'bedroom', 'kitchen', 'office', 'garden', 'bathroom'];
 function roomKind(r) {
-  if (r.kind) return { dining: 'kitchen', other: 'living' }[r.kind] || r.kind;
-  const n = r.name.toLowerCase();
+  const k = { dining: 'kitchen', other: 'living' }[r.kind] || r.kind;
+  if (ROOM_IMGS.includes(k)) return k;
+  const n = String(r.name || '').toLowerCase();
   return /ngủ/.test(n) ? 'bedroom' : /bếp|ăn/.test(n) ? 'kitchen' : /làm việc|văn phòng|đọc|học/.test(n) ? 'office'
     : /vườn|sân|ban công|cổng|hiên/.test(n) ? 'garden' : /tắm|vệ sinh|wc/.test(n) ? 'bathroom' : 'living';
 }
@@ -122,7 +124,7 @@ function roomCard(r) {
   const its = items().filter((i) => i.room === r.id);
   const on = its.filter((i) => i.t && isOn(i.t)).length;
   const t = envOf(S.devices.filter((d) => d.room_id === r.id)).nhiet_do;
-  return `<button class="room" style="background-image:url(${roomImg(r)})" data-go="#/rooms/${esc(r.id)}">
+  return `<button class="room" style="background-image:url(${esc(roomImg(r))})" data-go="#/rooms/${esc(r.id)}">
     <div class="txt"><h3>${esc(r.name)}</h3><span>${its.length} thiết bị${on ? ` · <b class="on">${on} đang bật</b>` : ''}${t != null ? ` · ${deg(t)}` : ''}</span></div></button>`;
 }
 
@@ -147,7 +149,7 @@ function viewRoomDetail(id) {
   S.swipe = { left: next && `#/rooms/${next.id}`, right: prev && `#/rooms/${prev.id}` };
   const chip = (ic, v, l) => (v == null ? '' : `<span>${I[ic]}<b>${v}</b><small>${l}</small></span>`);
   $app.innerHTML = `
-  <div class="roomhero" style="background-image:url(${roomImg(r)})">
+  <div class="roomhero" style="background-image:url(${esc(roomImg(r))})">
     ${bar(r.name, true, can(MANAGE) ? `<button class="iconbtn" data-go="#/rooms/${id}/edit" aria-label="Sửa phòng">${I.edit}</button>` : '', `Tầng ${r.floor}`)}
     <div class="roomenv">${chip('thermo', env.nhiet_do == null ? null : deg(env.nhiet_do), 'Nhiệt độ')}${chip('drop', env.do_am == null ? null : `${Math.round(env.do_am)}%`, 'Độ ẩm')}${chip('wind', env.co2 == null ? null : nf.format(Math.round(env.co2)), 'CO₂ ppm')}</div>
   </div>
@@ -172,7 +174,7 @@ function viewDevices(filter) {
     document.getElementById('devlist').innerHTML = list.length ? GROUPS.map(([g, l, ic]) => {
       const rows = list.filter((i) => i.group === g);
       return rows.length ? `<h2>${I[ic]} ${l} <span class="tag">${rows.length}</span></h2><ul class="list">${rows.map((i) => `
-        <li class="go" data-go="${i.href}"><span class="lead${i.online ? '' : ' off'}">${I[i.icon]}</span>
+        <li class="go" data-go="${esc(i.href)}"><span class="lead${i.online ? '' : ' off'}">${I[i.icon]}</span>
         <div class="grow"><h3>${esc(i.name)}</h3><span class="tag">${esc(roomName(i.room))} · <span ${i.t ? `data-ts="${i.t.id}"` : ''}>${esc(i.t ? thingStatus(i.t) : boardStatus(i.d))}</span></span></div>
         ${i.t ? toggleOf(i.t) : ''}<span class="chev">${I.chev}</span></li>`).join('')}</ul>` : '';
     }).join('') : `<p class="empty">${q ? 'Không thấy thiết bị nào khớp.' : f === 'offline' ? 'Mọi thiết bị đều đang kết nối.' : 'Chưa có thiết bị.'}</p>`;
@@ -736,7 +738,7 @@ async function viewSecurity() {
   const locks = S.things.filter((t) => ['door_lock', 'gate'].includes(t.kind));
   const cams = S.things.filter((t) => t.kind === 'camera');
   const sensors = S.things.filter((t) => ['door_sensor', 'motion_sensor', 'smoke_sensor', 'leak_sensor'].includes(t.kind));
-  const row = (i) => `<li class="go" data-go="${i.href}"><span class="lead${i.online ? '' : ' off'}">${I[i.icon]}</span><div class="grow"><h3>${esc(i.name)}</h3>
+  const row = (i) => `<li class="go" data-go="${esc(i.href)}"><span class="lead${i.online ? '' : ' off'}">${I[i.icon]}</span><div class="grow"><h3>${esc(i.name)}</h3>
     <span class="tag">${esc(roomName(i.room))} · <span ${i.t ? `data-ts="${i.t.id}"` : ''}>${esc(i.t ? thingStatus(i.t) : smoke(i.d) ? 'Phát hiện khói' : i.d.online ? 'Không có khói' : offline(i.d))}</span></span></div>${i.t ? toggleOf(i.t) : ''}<span class="chev">${I.chev}</span></li>`;
   $app.innerHTML = `${bar('An ninh', true, '', S.home.name)}
   <div class="stage${sec?.armed ? ' on' : ''}"><button class="bigbtn" id="arm" ${sec && can(HISTORY) ? '' : 'disabled'} aria-label="${sec?.armed ? 'Tắt' : 'Bật'} chế độ an ninh">${I.shield}</button>
@@ -799,7 +801,7 @@ function viewMore() {
 
 async function viewHomes() {
   const r = await api('GET', '/v1/homes');
-  S.homes = r.body?.homes || [];
+  S.homes = cleanHomes(r.body?.homes);
   $app.innerHTML = `${bar('Nhà của tôi', true)}
   <ul class="list">${S.homes.map((x) => `<li class="go" data-home="${x.id}"><span class="lead">${I.home}</span><div class="grow"><h3>${esc(x.name)}</h3><span class="tag">${ROLES[x.role] || esc(x.role)}</span></div>${x.id === S.home.id ? `<span class="accent-ico">${I.check}</span>` : ''}</li>`).join('')}</ul>
   <h2>Tạo nhà mới</h2>

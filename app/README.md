@@ -71,6 +71,7 @@ Máy chủ thử và bo giả lập: xem `cloud/README.md` (PostgreSQL tạm d�
 
 ```bash
 cd src-tauri && cargo test
+node tests/ui-escape.js ui   # dữ liệu máy chủ độc (id, loại phòng/thiết bị) không chèn được mã vào trang
 ```
 
 - `ble/srp.rs`: vector RFC 5054 phụ lục B (k, x, v, u, A, S); verifier khớp mảng `sec2_verifier` trong ví dụ
