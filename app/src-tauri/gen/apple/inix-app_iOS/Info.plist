@@ -26,6 +26,8 @@
 	<string>iNIX dùng máy ảnh để quét mã QR trên nhãn thiết bị.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>iNIX dùng Face ID để mở khoá app và đăng nhập bằng passkey.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>iNIX dùng vị trí để lưu toạ độ nhà và tự báo khi bạn về hoặc rời nhà (chạy tự động hoá theo vị trí).</string>
 	<key>NSLocalNetworkUsageDescription</key>

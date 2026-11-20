@@ -261,9 +261,13 @@ async function viewAccount() {
   ${s.biometric_available ? `<h2>Đăng nhập nhanh</h2>
   <label class="check"><input type="checkbox" id="bio" ${s.biometric ? 'checked' : ''}> Đăng nhập bằng ${bioName()} khi mở app</label>` : ''}
   <h2>Phiên đăng nhập</h2>
-  <button class="danger" id="out">Đăng xuất</button>`;
+  <button class="danger" id="out">Đăng xuất</button>
+  <h2>Xoá tài khoản</h2>
+  <p class="small muted">Xoá vĩnh viễn tài khoản và dữ liệu cá nhân. Nhà bạn là chủ sẽ bị xoá cùng thiết bị trong đó; nhà người khác mời bạn vẫn giữ.</p>
+  <button class="danger" id="delacc">Xoá tài khoản</button>`;
   const again = () => viewAccount().catch((e) => toast(msgOf(e)));
   document.getElementById('out').onclick = signOut;
+  document.getElementById('delacc').onclick = deleteAccount;
   const phoneBtn = document.getElementById('phone');
   phoneBtn.onclick = () => busy(phoneBtn, async () => {
     const phone = await ask('Số điện thoại mới', { input: true, ok: 'Gửi mã' });
@@ -325,6 +329,22 @@ async function signOut() {
   await unregisterPush();
   await invoke('logout');
   Object.assign(S, { logged: false, homes: null, home: null, me: null, things: [], autos: null, scenes: null });
+  nav('#/login', { replace: true });
+}
+
+// Xoá tài khoản ngay trong app (App Store 5.1.1(v)): gõ XOÁ để xác nhận, rồi Face ID / mã máy, rồi `DELETE /v1/me`.
+async function deleteAccount() {
+  const typed = await ask('Xoá vĩnh viễn tài khoản iNIX? Không khôi phục được. Gõ XOÁ để xác nhận.', { input: true, ok: 'Xoá tài khoản' });
+  if (typed == null) return;
+  if (fold(typed) !== 'xoa') return toast('Chưa xoá: cần gõ đúng chữ XOÁ.');
+  if (!(await confirmUser('Xoá tài khoản iNIX'))) return;
+  const r = await api('DELETE', '/v1/me').catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+  if (![200, 202, 204].includes(r.status)) return toast(unsupported(r) ? 'Máy chủ chưa nhận yêu cầu xoá tài khoản. Hãy liên hệ hỗ trợ iNIX.' : errOf(r));
+  stopEvents();
+  await invoke('logout');
+  Object.assign(S, { logged: false, homes: null, home: null, me: null, things: [], autos: null, scenes: null });
+  haptic('success');
+  toast('Đã xoá tài khoản.');
   nav('#/login', { replace: true });
 }
 
