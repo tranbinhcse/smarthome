@@ -743,6 +743,26 @@ body.homepage:not(.scrolled)::before { background: transparent; }
     --blur: linear-gradient(180deg, transparent, #000 45%, #000 62%, transparent);
     -webkit-backdrop-filter: blur(26px) saturate(1.7); backdrop-filter: blur(26px) saturate(1.7);
     -webkit-mask-image: var(--blur); mask-image: var(--blur); }
+  /* Chế độ sáng (theo hình mẫu của chủ dự án): ảnh sáng lệch phải, tan dần sang trái và xuống dưới; chữ màu đậm nằm trên
+     phần nền sáng bên trái; nút và cụm số đo là thẻ kính trắng đè lên ảnh. Trang chủ dùng ảnh nhà ban ngày. */
+  :root[data-light="1"] :is(.homehero, .roomhero) { --side: linear-gradient(90deg, transparent 0%, rgb(0 0 0 / .3) 26%, #000 60%); color: var(--ink); }
+  :root[data-light="1"] :is(.homehero, .roomhero)::before { background: linear-gradient(rgb(255 255 255 / .14), rgb(255 255 255 / .14)), var(--img) 70% 40% / cover no-repeat;
+    -webkit-mask-image: var(--side), var(--fade); -webkit-mask-composite: source-in;
+    mask-image: var(--side), var(--fade); mask-composite: intersect; }
+  :root[data-light="1"] .homehero::before { background: url(img/home-day.jpg) 72% 45% / cover no-repeat; }
+  :root[data-light="1"] :is(.homehero .homesel, .homehero .homesel h1, .roomhero .top h1) { color: var(--ink); }
+  :root[data-light="1"] .homehero .homesel .ico { color: var(--muted); }
+  :root[data-light="1"] .roomhero .top h1 { text-align: left; }
+  :root[data-light="1"] .roomhero .top .sub { color: var(--muted); }
+  :root[data-light="1"] :is(.homehero, .roomhero) :is(.iconbtn, .back) { background: rgb(255 255 255 / .7); border-color: rgb(255 255 255 / .85); color: var(--ink);
+    -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); }
+  :root[data-light="1"] :is(.homehero, .roomhero) .hero-env { align-self: flex-start; padding: 12px 16px; border-radius: 20px; text-shadow: none;
+    background: rgb(255 255 255 / .72); border: 1px solid rgb(255 255 255 / .9); box-shadow: 0 10px 28px rgb(20 20 22 / .08);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); }
+  :root[data-light="1"] :is(.homehero, .roomhero) .hero-stats { text-shadow: none; margin-top: 0; }
+  :root[data-light="1"] :is(.homehero, .roomhero) :is(.hero-stats b, .hero-stats .ico) { color: var(--ink); }
+  :root[data-light="1"] :is(.homehero, .roomhero) .hero-env p { color: var(--muted); }
+  :root[data-light="1"] :is(.homehero, .roomhero) .hero-env p + .hero-stats { margin-top: 2px; }
 }
 
 /* Trang chủ: ảnh nhà là nội dung (trượt theo), lời chào nằm trong ảnh nên trượt cùng ảnh. */
