@@ -91,9 +91,7 @@ async function viewHome() {
     <div class="row"><button class="link" id="nlater">Để sau</button><button class="primary" id="non">Bật</button></div></div>` : ''}
   </div><div class="home-b">
   <div class="cats hscroll" role="tablist">${cats.map(([k, l, ic]) => `<button class="cat" role="tab" aria-selected="${k === cat}" data-cat="${k}">${I[ic]}<span>${l}</span></button>`).join('')}</div>
-  <div class="row between"><h2>${cat === 'all' ? 'Thiết bị yêu thích' : esc(cats.find(([k]) => k === cat)[1])}</h2><button class="link" data-go="#/devices">Xem tất cả</button></div>
-  ${shown.length ? tiles(shown) : `<p class="empty">${all.length ? (cat === 'all' ? 'Chạm ⋮ trên một thiết bị để thêm vào yêu thích.' : 'Chưa có thiết bị nhóm này.') : 'Nhà chưa có thiết bị.'}
-    ${can(MANAGE) ? `<br><button class="link" data-go="#/devices/add">Thêm thiết bị</button>` : ''}</p>`}
+  <div id="homecat">${catBody(cat, cats)}</div>
   </div><div class="home-quick">
   <div class="row between"><h2>Thao tác nhanh</h2><button class="link" data-go="#/auto">Kịch bản</button></div>
   ${scenes.length ? `<div class="quick">${scenes.slice(0, 8).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>`
@@ -104,7 +102,17 @@ async function viewHome() {
   </div></div>`;
   document.getElementById('homesel').onclick = pickHome;
   document.getElementById('addmenu').onclick = addMenu;
-  $app.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { haptic('select'); S.homeCat = b.dataset.cat; viewHome(); }));
+  // Đổi nhóm: chỉ phần ô thiết bị đổi và trượt nhẹ theo hướng nhóm; ảnh nhà, thẻ không khí, vị trí cuộn giữ nguyên.
+  $app.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => {
+    if (b.dataset.cat === S.homeCat) return;
+    haptic('select');
+    const keys = cats.map(([k]) => k);
+    const dir = keys.indexOf(b.dataset.cat) > keys.indexOf(S.homeCat) ? 'swap-l' : 'swap-r';
+    S.homeCat = b.dataset.cat;
+    $app.querySelectorAll('[data-cat]').forEach((x) => x.setAttribute('aria-selected', x === b));
+    b.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    swapIn(document.getElementById('homecat'), catBody(S.homeCat, cats), dir);
+  }));
   $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = async () => {
     b.classList.add('ran');
     await runScene(scenes.find((x) => String(x.id) === b.dataset.quick), null, b);
@@ -234,6 +242,23 @@ function drawSpark(el, pts) {
     <circle cx="${xy[xy.length - 1][0]}" cy="${xy[xy.length - 1][1].toFixed(1)}" r="2.2"/>`;
 }
 
+function catBody(cat, cats) {
+  const all = items();
+  const shown = cat === 'all' ? all.filter((i) => isFav(i.key)) : all.filter((i) => i.group === cat);
+  return `<div class="row between"><h2>${cat === 'all' ? 'Thiết bị yêu thích' : esc((cats.find(([k]) => k === cat) || [, ''])[1])}</h2><button class="link" data-go="#/devices">Xem tất cả</button></div>
+  ${shown.length ? tiles(shown) : `<p class="empty">${all.length ? (cat === 'all' ? 'Chạm ⋮ trên một thiết bị để thêm vào yêu thích.' : 'Chưa có thiết bị nhóm này.') : 'Nhà chưa có thiết bị.'}
+    ${can(MANAGE) ? `<br><button class="link" data-go="#/devices/add">Thêm thiết bị</button>` : ''}</p>`}`;
+}
+// Thay nội dung một vùng và cho riêng vùng đó trượt vào (không vẽ lại cả trang).
+function swapIn(box, html, dir) {
+  if (!box) return;
+  box.innerHTML = html;
+  box.classList.remove('swap-l', 'swap-r');
+  void box.offsetWidth;
+  box.classList.add(dir);
+  camThumbs();
+}
+
 async function pickHome() {
   const k = await sheet('Nhà của bạn', (S.homes || []).map((x) => ({ key: x.id, label: x.name, icon: 'home', on: x.id === S.home.id }))
     .concat([{ key: 'manage', label: 'Quản lý nhà', icon: 'gear' }]));
@@ -317,12 +342,11 @@ function viewAdd() {
   ${bar('Thêm thiết bị', true)}
   <div class="seg" role="tablist"><button role="tab" aria-selected="${mode === 'auto'}" data-mode="auto">Tự động tìm</button><button role="tab" aria-selected="${mode === 'manual'}" data-mode="manual">Thêm thủ công</button></div>
   ${mode === 'auto' ? `
-    <div class="radar"><div class="core">${I.bt}</div></div>
-    <p class="center" id="scanmsg">Đang tìm thiết bị iNIX quanh đây qua Bluetooth…</p>
-    <p class="small muted center">Bật thiết bị và để điện thoại cách thiết bị dưới 2 mét.</p>
+    <div class="radar"><div class="core">${I.search}</div></div>
+    <p class="center" id="scanmsg">Đang dò thiết bị…</p>
+    <p class="small muted center">Điện thoại tìm bo iNIX mới qua Bluetooth; các bo iNIX trong nhà tìm thiết bị Wi-Fi, Bluetooth quanh chúng.</p>
     <ul class="list" id="found" hidden></ul>
-    <div class="actions stack"><button class="primary wide" data-go="#/devices/add/qr">${I.qr} Quét mã QR trên nhãn</button><button class="wide" id="rescan">${I.bt} Tìm lại</button></div>
-    ${hubSection()}`
+    <div class="actions stack"><button class="primary wide" data-go="#/devices/add/qr">${I.qr} Quét mã QR trên nhãn</button><button class="wide" id="rescan">${I.auto} Dò lại</button></div>`
   : `
     <h2>Thiết bị iNIX</h2>
     <div class="kinds"><button data-go="#/devices/add/qr">${I.chip}<span>Bộ cảm biến iNIX</span><small>Quét mã QR</small></button></div>
@@ -336,38 +360,9 @@ function viewAdd() {
     nav(`#/devices/add/${b.dataset.kind}`);
   }));
   if (mode === 'auto') {
-    document.getElementById('rescan').onclick = bleScan;
-    bleScan();
-    bindHub();
+    document.getElementById('rescan').onclick = scanAll;
+    if (S.scan?.here === location.hash && Date.now() - S.scan.at < 120000) drawScan(); else scanAll();
   }
-}
-
-async function bleScan() {
-  const here = location.hash;
-  const msg = document.getElementById('scanmsg');
-  const box = document.getElementById('found');
-  msg.textContent = 'Đang tìm thiết bị iNIX quanh đây qua Bluetooth…';
-  document.querySelector('.radar')?.classList.remove('idle');
-  let list;
-  try {
-    list = await invoke('ble_scan');
-  } catch (e) {
-    if (location.hash !== here) return;
-    msg.textContent = `Không tìm được: ${msgOf(e)}`;
-    document.querySelector('.radar')?.classList.add('idle');
-    return;
-  }
-  if (location.hash !== here || !document.getElementById('found')) return;
-  document.querySelector('.radar')?.classList.add('idle');
-  const mine = (name) => S.devices.find((d) => `iNIX-${d.id.slice(-4)}` === name);
-  msg.textContent = list.length ? `Thấy ${list.length} thiết bị.` : 'Chưa thấy thiết bị nào. Kiểm tra thiết bị đã bật, rồi tìm lại hoặc quét mã QR.';
-  if (list.length) haptic('success');
-  box.hidden = !list.length;
-  box.innerHTML = list.map(({ name, rssi }) => {
-    const d = mine(name);
-    return `<li class="go" ${d ? `data-go="#/dev/${esc(encodeURIComponent(d.id))}"` : 'data-go="#/devices/add/qr"'}><span class="lead">${I.chip}</span>
-      <div class="grow"><h3>${esc(d ? devName(d) : name)}</h3><span class="tag">${d ? 'Đã có trong nhà' : 'Thiết bị mới · quét mã QR để thêm'} · sóng ${rssi > -65 ? 'mạnh' : rssi > -80 ? 'khá' : 'yếu'}</span></div><span class="chev">${I.chev}</span></li>`;
-  }).join('');
 }
 
 // Ba bước: Quét mã → Kết nối (nạp Wi-Fi qua Bluetooth rồi nhận vào nhà) → Cấu hình (tên, phòng).
@@ -577,56 +572,72 @@ function viewAddThing(kind) {
   render();
 }
 
-// Dò thiết bị qua bo (máy chủ không thấy mạng nhà): POST …/discover, kết quả qua SSE "found" hoặc GET …/found.
-function hubSection() {
-  const list = hubs();
-  return `<h2>Tìm qua bo iNIX</h2>
-  <div class="panel"><p class="small muted" style="margin-top:0">Bo iNIX dò thiết bị Wi-Fi, Bluetooth, Zigbee, Matter trong nhà rồi đưa vào app.</p>
-    ${list.length ? `<div class="row"><select id="hub" aria-label="Bo dò">${list.map((d) => option(d.id, devName(d), S.discover?.board)).join('')}</select>
-      <select id="hlink" aria-label="Kênh">${['wifi', 'ble', 'zigbee', 'matter'].map((l) => option(l, LINKS[l], S.discover?.link || 'wifi')).join('')}</select></div>
-      <div class="actions"><button class="wide" id="hdisc">${I.search} Dò thiết bị</button></div><ul class="list" id="hfound" hidden></ul>`
-    : '<p class="small muted">Chưa có bo iNIX nào đang kết nối.</p>'}</div>`;
-}
-function bindHub() {
-  const b = document.getElementById('hdisc');
-  if (!b) return;
-  if (S.discover?.items) drawFound();
-  b.onclick = async () => {
-    const board = document.getElementById('hub').value, link = document.getElementById('hlink').value;
-    S.discover = { board, link, items: null };
-    const box = document.getElementById('hfound');
-    box.hidden = false;
-    box.innerHTML = '<li class="muted">Bo đang dò, khoảng 30 giây…</li>';
-    haptic('light');
-    const r = await api('POST', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(board)}/discover`, { link });
-    if (![200, 202].includes(r.status)) { box.innerHTML = `<li class="muted">${esc(r.status === 409 ? 'Bo đang mất kết nối.' : errOf(r))}</li>`; return; }
-    setTimeout(async () => {
-      if (S.discover?.board !== board || S.discover.items) return;
-      const f = await api('GET', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(board)}/found`).catch(() => null);
-      if (f?.status === 200 && f.body.link === link) onFound(f.body);
-    }, 8000);
-  };
+// Dò một lần cho tất cả: điện thoại tìm bo iNIX mới qua Bluetooth, đồng thời mọi bo đang kết nối tìm thiết bị Wi-Fi và
+// Bluetooth trong nhà (máy chủ không thấy mạng nhà; kết quả về qua SSE "found", hoặc GET …/found nếu luồng đứt).
+const SCAN_LINKS = ['wifi', 'ble'];
+function scanAll() {
+  const here = location.hash;
+  const boards = hubs();
+  const sc = { here, at: Date.now(), phone: [], phoneDone: false, items: [], pending: new Set(boards.flatMap((d) => SCAN_LINKS.map((l) => `${d.id}:${l}`))) };
+  S.scan = sc;
+  haptic('light');
+  drawScan();
+  invoke('ble_scan').then((list) => { sc.phone = Array.isArray(list) ? list : []; }).catch((e) => { sc.phoneErr = msgOf(e); })
+    .finally(() => { sc.phoneDone = true; drawScan(); });
+  for (const d of boards) {
+    for (const link of SCAN_LINKS) {
+      api('POST', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(d.id)}/discover`, { link })
+        .then((r) => { if (![200, 202].includes(r.status)) { sc.pending.delete(`${d.id}:${link}`); drawScan(); } })
+        .catch(() => { sc.pending.delete(`${d.id}:${link}`); drawScan(); });
+    }
+  }
+  // Luồng sự kiện đứt: hỏi thẳng kết quả gần nhất của từng bo; quá 35 giây thì chốt.
+  setTimeout(() => {
+    if (S.scan !== sc) return;
+    for (const d of boards) {
+      api('GET', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(d.id)}/found`).then((r) => r.status === 200 && onFound(r.body)).catch(() => {});
+    }
+  }, 12000);
+  setTimeout(() => { if (S.scan === sc) { sc.pending.clear(); drawScan(); } }, 35000);
 }
 function onFound(e) {
-  if (!S.discover || e.device !== S.discover.board || e.link !== S.discover.link) return;
-  S.discover.items = Array.isArray(e.items) ? e.items : [];
-  haptic(S.discover.items.length ? 'success' : 'warning');
-  drawFound();
+  const sc = S.scan;
+  const key = `${e?.device}:${e?.link}`;
+  if (!sc || !sc.pending.has(key)) return;
+  sc.pending.delete(key);
+  for (const it of Array.isArray(e.items) ? e.items : []) {
+    if (!sc.items.some((x) => x.uid === it.uid)) sc.items.push({ ...it, link: e.link, via: e.device });
+  }
+  drawScan();
 }
-function drawFound() {
-  const box = document.getElementById('hfound');
-  if (!box) return;
-  box.hidden = false;
+function drawScan() {
+  const sc = S.scan;
+  const box = document.getElementById('found');
+  if (!sc || !box || location.hash !== sc.here) return;
+  const busy = !sc.phoneDone || sc.pending.size > 0;
+  document.querySelector('.radar')?.classList.toggle('idle', !busy);
+  const mine = (name) => S.devices.find((d) => `iNIX-${d.id.slice(-4)}` === name);
   const known = new Set(S.things.map((t) => t.config?.uid).filter(Boolean));
-  box.innerHTML = S.discover.items.map((it, i) => `<li class="go" data-found="${i}"><span class="lead">${I[KINDS[it.kind]?.icon || 'plug']}</span>
-    <div class="grow"><h3>${esc(it.name || it.uid)}</h3><span class="tag">${esc([KINDS[it.kind]?.label, it.brand, it.host || it.mac].filter(Boolean).join(' · '))}${known.has(it.uid) ? ' · đã có trong nhà' : ''}</span></div><span class="chev">${I.chev}</span></li>`).join('')
-    || '<li class="muted">Không thấy thiết bị mới. Kiểm tra thiết bị đã bật và ở gần bo.</li>';
+  const phoneRows = sc.phone.map(({ name, rssi }) => {
+    const d = mine(name);
+    return `<li class="go" data-go="${d ? `#/dev/${esc(encodeURIComponent(d.id))}` : '#/devices/add/qr'}"><span class="lead">${I.chip}</span>
+      <div class="grow"><h3>${esc(d ? devName(d) : name)}</h3><span class="tag">${d ? 'Đã có trong nhà' : 'Bo iNIX mới · quét mã QR để thêm'} · sóng ${num(rssi, -100) > -65 ? 'mạnh' : num(rssi, -100) > -80 ? 'khá' : 'yếu'}</span></div><span class="chev">${I.chev}</span></li>`;
+  });
+  const hubRows = sc.items.map((it, i) => `<li class="go" data-found="${i}"><span class="lead">${I[KINDS[it.kind]?.icon || 'plug']}</span>
+    <div class="grow"><h3>${esc(it.name || it.uid)}</h3><span class="tag">${esc([KINDS[it.kind]?.label, LINKS[it.link], it.brand].filter(Boolean).join(' · '))}${known.has(it.uid) ? ' · đã có trong nhà' : ''}</span></div><span class="chev">${I.chev}</span></li>`);
+  const n = phoneRows.length + hubRows.length;
+  document.getElementById('scanmsg').textContent = busy
+    ? `Đang dò…${n ? ` đã thấy ${n} thiết bị` : ''}`
+    : n ? `Thấy ${n} thiết bị.` : (sc.phoneErr && !hubs().length ? `Không dò được: ${sc.phoneErr}` : 'Chưa thấy thiết bị mới. Kiểm tra thiết bị đã bật và ở gần, rồi dò lại hoặc quét mã QR.');
+  if (!busy && n && !sc.buzzed) { sc.buzzed = true; haptic('success'); }
+  box.hidden = !n;
+  box.innerHTML = phoneRows.concat(hubRows).join('');
   box.querySelectorAll('[data-found]').forEach((li) => (li.onclick = () => {
-    const it = S.discover.items[Number(li.dataset.found)];
+    const it = sc.items[Number(li.dataset.found)];
     const kind = KINDS[it.kind] ? it.kind : 'switch';
     const config = { protocol: it.protocol };
     for (const f of ['host', 'port', 'mac', 'uid', 'brand', 'model']) if (it[f] != null) config[f] = it[f];
-    S.addPrefill = { kind, name: it.name || '', link: S.discover.link, via_device: S.discover.board, config };
+    S.addPrefill = { kind, name: it.name || '', link: it.link, via_device: it.via, config };
     nav(`#/devices/add/${kind}`);
   }));
 }
@@ -1335,7 +1346,7 @@ async function viewPanel() {
   </aside>
   <section class="pmain">
     <div class="hscroll prooms">${[['fav', 'Yêu thích']].concat(h.rooms.map((r) => [r.id, r.name])).map(([k, l]) => `<button class="chip" aria-pressed="${k === room}" data-proom="${esc(k)}">${esc(l)}</button>`).join('')}</div>
-    ${shown.length ? tiles(shown) : '<p class="empty">Chưa có thiết bị ở đây.</p>'}
+    <div id="ptiles">${shown.length ? tiles(shown) : '<p class="empty">Chưa có thiết bị ở đây.</p>'}</div>
     ${scenes.length ? `<h2>Kịch bản</h2><div class="quick">${scenes.slice(0, 12).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>` : ''}
     ${cams.length ? `<h2>Camera</h2><div class="grid cams">${cams.map((t) => `<button class="camcard" data-cam="${esc(t.id)}" data-panelcam="t:${esc(t.id)}">${I.cam}<span>${esc(t.name)}</span><small>${esc(roomName(t.room_id))}</small></button>`).join('')}</div>` : ''}
   </section></div>`;
@@ -1346,7 +1357,17 @@ async function viewPanel() {
     document.getElementById('ptime').textContent = n.time;
     document.getElementById('pdate').textContent = n.date;
   }, 15000);
-  $app.querySelectorAll('[data-proom]').forEach((b) => (b.onclick = () => { haptic('select'); S.panelRoom = b.dataset.proom === 'fav' ? 'fav' : Number(b.dataset.proom); viewPanel(); }));
+  $app.querySelectorAll('[data-proom]').forEach((b) => (b.onclick = () => {
+    const next = b.dataset.proom === 'fav' ? 'fav' : Number(b.dataset.proom);
+    if (next === (S.panelRoom ?? 'fav')) return;
+    haptic('select');
+    const keys = ['fav'].concat(h.rooms.map((r) => r.id));
+    const dir = keys.indexOf(next) > keys.indexOf(S.panelRoom ?? 'fav') ? 'swap-l' : 'swap-r';
+    S.panelRoom = next;
+    $app.querySelectorAll('[data-proom]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    const list = next === 'fav' ? items().filter((i) => isFav(i.key)) : items().filter((i) => i.room === next);
+    swapIn(document.getElementById('ptiles'), list.length ? tiles(list) : '<p class="empty">Chưa có thiết bị ở đây.</p>', dir);
+  }));
   $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = () => runScene(scenes.find((x) => String(x.id) === b.dataset.quick), null, b)));
   $app.querySelectorAll('[data-panelcam]').forEach((b) => (b.onclick = () => openSheet(b.dataset.panelcam)));
   $app.querySelectorAll('[data-go-panel]').forEach((b) => (b.onclick = () => openEnvSheet()));

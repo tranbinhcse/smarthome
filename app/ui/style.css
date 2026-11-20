@@ -782,3 +782,9 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
   .pside > .aqs, .pside > .alarm, .pside > .parm, .pside > .pexit { grid-column: 1 / -1; }
   .pclock b { font-size: 56px; }
 }
+
+/* Đổi nhóm/phòng: chỉ vùng ô thiết bị trượt nhẹ vào. */
+@media (prefers-reduced-motion: no-preference) {
+  .swap-l { animation: in-left .22s cubic-bezier(.2, .9, .3, 1); }
+  .swap-r { animation: in-right .22s cubic-bezier(.2, .9, .3, 1); }
+}
