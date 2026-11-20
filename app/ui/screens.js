@@ -163,16 +163,75 @@ async function viewActivity(before) {
 
 // Thẻ chất lượng không khí (trung bình các bo đang kết nối) + AQI ngoài trời; chạm mở trang Môi trường.
 const AQ_SHORT = { co2: 'CO₂', pm25: 'Bụi mịn PM2.5', pm10: 'Bụi PM10', voc: 'Khí hữu cơ VOC', nox: 'Khí NOx' };
+const AQ_ICON = { co2: 'cloud', pm25: 'dust', pm10: 'dust', voc: 'leaf', nox: 'wind', nhiet_do: 'thermo', do_am: 'drop', lux: 'sun' };
 const AQ_WORD = { good: 'Tốt', fair: 'Trung bình', bad: 'Kém' };
+const AQ_LABEL = { ...AQ_SHORT, nhiet_do: 'Nhiệt độ', do_am: 'Độ ẩm', lux: 'Ánh sáng' };
+
+// Một thẻ số đo: biểu tượng, nhãn mức (viên màu), giá trị, biểu đồ 24 giờ ở đáy (vẽ sau khi tải lịch sử).
+function aqCard(key, value, href) {
+  const lv = level(key, value);
+  const v = key === 'nhiet_do' ? nf.format(Math.round(value * 10) / 10) : nf.format(Math.round(value));
+  return `<button class="aq ${lv || 'plain'}" data-go="${esc(href)}">
+    <span class="aq-top"><span class="aq-ic">${I[AQ_ICON[key] || 'wind']}</span>${lv ? `<span class="aq-pill">${AQ_WORD[lv]}</span>` : ''}</span>
+    <span class="aq-k">${esc(AQ_LABEL[key] || READINGS[key].label)}</span>
+    <b>${esc(v)}<small>${esc(READINGS[key].unit)}</small></b>
+    <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" data-spark="${esc(key)}" aria-hidden="true"></svg></button>`;
+}
+// AQI ngoài trời: thang màu 0–200 với vạch vị trí hiện tại.
+function aqiCard(aqi, href) {
+  const lv = aqi <= 50 ? 'good' : aqi <= 100 ? 'fair' : 'bad';
+  return `<button class="aq ${lv}" data-go="${esc(href)}">
+    <span class="aq-top"><span class="aq-ic">${I.sun}</span><span class="aq-pill">${AQ_WORD[lv]}</span></span>
+    <span class="aq-k">Ngoài trời (AQI)</span><b>${esc(nf.format(aqi))}</b>
+    <span class="aq-scale"><i style="left:${Math.min(100, Math.max(0, aqi / 2))}%"></i></span></button>`;
+}
 function airCards(env, weather) {
-  const card = (label, value, unit, lv, frac) => `<button class="aq ${lv}" data-go="#/more/env">
-    <span class="aq-k">${esc(label)}</span><b>${esc(value)}<small>${esc(unit)}</small></b><span class="aq-s">${AQ_WORD[lv] || ''}</span>
-    <i class="aq-bar" style="width:${Math.round(Math.max(4, Math.min(100, frac * 100)))}%"></i></button>`;
-  const cards = Object.keys(AQ_SHORT).filter((k) => env[k] != null)
-    .map((k) => card(AQ_SHORT[k], nf.format(Math.round(env[k])), READINGS[k].unit, level(k, env[k]), env[k] / READINGS[k].max));
+  const cards = Object.keys(AQ_SHORT).filter((k) => env[k] != null).map((k) => aqCard(k, env[k], '#/more/env'));
   const aqi = num(weather?.aqi);
-  if (aqi != null) cards.push(card('Ngoài trời (AQI)', nf.format(aqi), '', aqi <= 50 ? 'good' : aqi <= 100 ? 'fair' : 'bad', aqi / 200));
+  if (aqi != null) cards.push(aqiCard(aqi, '#/more/env'));
   return cards.length ? `<div class="row between"><h2>Không khí</h2><button class="link" data-go="#/more/env">Chi tiết</button></div><div class="hscroll aqs">${cards.join('')}</div>` : '';
+}
+
+// Biểu đồ 24 giờ cho các thẻ đang hiện: lịch sử của bo đầu tiên có số đo đó, gộp còn ~24 điểm, giữ 10 phút.
+const sparks = new Map();
+let sparkSeq = 0;
+async function fillSparks() {
+  if (!S.home || !can(HISTORY)) return;
+  const want = [...new Set([...document.querySelectorAll('svg[data-spark]:not(.done)')].map((el) => el.dataset.spark))];
+  await Promise.all(want.map(async (key) => {
+    let hit = sparks.get(key);
+    if (!hit || Date.now() - hit.at > 600000) {
+      const d = S.devices.find((x) => x.online && x.reported?.[key] != null) || S.devices.find((x) => x.reported?.[key] != null);
+      if (!d) return;
+      const r = await api('GET', `/v1/homes/${S.home.id}/history?device=${encodeURIComponent(d.id)}&key=${encodeURIComponent(key)}&hours=24`).catch(() => null);
+      const pts = (r?.status === 200 ? r.body.points || [] : []).map((p) => [num(p[0], 0), num(p[1])]).filter((p) => p[1] != null);
+      hit = { pts: downsample(pts, 24), at: Date.now() };
+      sparks.set(key, hit);
+    }
+    document.querySelectorAll(`svg[data-spark="${key}"]:not(.done)`).forEach((el) => drawSpark(el, hit.pts));
+  }));
+}
+function downsample(pts, n) {
+  if (pts.length <= n) return pts;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const part = pts.slice(Math.floor((i * pts.length) / n), Math.floor(((i + 1) * pts.length) / n));
+    out.push([part[0][0], part.reduce((a, p) => a + p[1], 0) / part.length]);
+  }
+  return out;
+}
+function drawSpark(el, pts) {
+  el.classList.add('done');
+  if (pts.length < 2) return;
+  const vs = pts.map((p) => p[1]);
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const xy = pts.map((p, i) => [(i / (pts.length - 1)) * 100, 27 - ((p[1] - lo) / (hi - lo)) * 22]);
+  const line = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+  const id = `sg${++sparkSeq}`;
+  el.innerHTML = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".3"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+    <path d="${line}L100,30L0,30Z" fill="url(#${id})"/><path d="${line}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <circle cx="${xy[xy.length - 1][0]}" cy="${xy[xy.length - 1][1].toFixed(1)}" r="2.2"/>`;
 }
 
 async function pickHome() {
@@ -1064,10 +1123,9 @@ async function viewEnv() {
     <h2 style="margin:0">${esc(airWord(env))}</h2><p class="small muted">Trung bình các bộ cảm biến đang kết nối.</p></div>
   ${weather ? `<div class="panel row outdoor"><span class="lead">${I.sun}</span><div class="grow"><h3>Ngoài trời ${deg(weather.temp)}</h3><span class="tag">Độ ẩm ${nf.format(weather.humidity)}%${weather.pm25 != null ? ` · PM2.5 ${nf.format(weather.pm25)}` : ''}${weather.aqi != null ? ` · AQI ${nf.format(weather.aqi)}` : ''}</span></div></div>` : ''}
   <h2>Trong nhà</h2>
-  <div class="readings">${Object.keys(env).map((k) => {
-    const d = firstWith(k), lv = level(k, env[k]);
-    return `<${d && can(HISTORY) ? `button data-go="#/dev/${esc(encodeURIComponent(d.id))}/h/${k}"` : 'div'} class="reading"><div class="k">${lv ? `<span class="lv ${lv}"></span>` : ''}${esc(READINGS[k].label)}</div>
-      <div class="v">${nf.format(Math.round(env[k] * 10) / 10)}<small>${READINGS[k].unit}</small></div></${d && can(HISTORY) ? 'button' : 'div'}>`;
+  <div class="aqgrid">${Object.keys(env).map((k) => {
+    const d = firstWith(k);
+    return aqCard(k, env[k], d && can(HISTORY) ? `#/dev/${encodeURIComponent(d.id)}/h/${k}` : '#/more/env');
   }).join('') || '<p class="muted">Chưa có số đo.</p>'}</div>
   ${S.home.rooms.length ? `<h2>Theo phòng</h2><ul class="list">${S.home.rooms.map((r) => {
     const e = envOf(S.devices.filter((d) => d.room_id === r.id));

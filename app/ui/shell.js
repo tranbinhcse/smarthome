@@ -69,6 +69,8 @@ const PATHS = {
   sofa: '<path d="M4 18v2M20 18v2M2 11a2 2 0 0 1 4 0v3h12v-3a2 2 0 0 1 4 0v7H2z"/><path d="M5 9V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
+  cloud: '<path d="M7 18.5a4.5 4.5 0 1 1 .8-8.9A6 6 0 0 1 19.2 11 3.8 3.8 0 0 1 18.5 18.5z"/>',
+  dust: '<circle cx="6" cy="7" r="1.6"/><circle cx="13" cy="5" r="1.1"/><circle cx="18.5" cy="9" r="1.7"/><circle cx="9.5" cy="12.5" r="1.3"/><circle cx="16" cy="15.5" r="1.1"/><circle cx="6.5" cy="18" r="1.1"/><circle cx="13" cy="19.5" r="1.6"/>',
   remote: '<rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="7" r="1.5"/><path d="M10 12h.01M14 12h.01M10 15h.01M14 15h.01M10 18h.01M14 18h.01"/>',
   garage: '<path d="M3 21V8l9-5 9 5v13"/><path d="M6 21V11h12v10M6 14h12M6 17h12"/>',
   battery: '<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',
@@ -278,19 +280,19 @@ async function route() {
   S.swipe = null;
   document.body.classList.toggle('homepage', !p.length);
   try {
-    if (S.locked) { shell(false); return viewLock(); }
-    if (!S.logged || p[0] === 'login') { shell(false); return viewLogin(); }
+    if (S.locked) { shell(false); return await viewLock(); }
+    if (!S.logged || p[0] === 'login') { shell(false); return await viewLogin(); }
     if (p[0] === 'account') { shell(true); return await viewAccount(); }
-    if (!(await ensureCurrent())) { shell(false); return viewWelcome(); }
+    if (!(await ensureCurrent())) { shell(false); return await viewWelcome(); }
     if (p[0] === 'panel') { shell(false); return await viewPanel(); }
     if (document.body.classList.contains('panelmode')) exitPanel();
     shell(true);
     const [a, b, c, d] = p;
-    if (!a) return viewHome();
+    if (!a) return await viewHome();
     if (a === 'rooms') {
-      if (b === 'new') return viewRoom(null);
-      if (b && c === 'edit') return viewRoom(Number(b));
-      return b ? viewRoomDetail(Number(b)) : viewRooms();
+      if (b === 'new') return await viewRoom(null);
+      if (b && c === 'edit') return await viewRoom(Number(b));
+      return await (b ? viewRoomDetail(Number(b)) : viewRooms());
     }
     if (a === 'auto') {
       if (b === 'scene') return await viewSceneEdit(c);
@@ -299,17 +301,17 @@ async function route() {
     }
     if (a === 'alerts') return await viewAlerts();
     if (a === 'devices') {
-      if (b === 'add') return c === 'qr' ? viewAddQR() : c ? viewAddThing(c) : viewAdd();
-      return viewDevices(b);
+      if (b === 'add') return await (c === 'qr' ? viewAddQR() : c ? viewAddThing(c) : viewAdd());
+      return await viewDevices(b);
     }
     if (a === 'dev') {
       const dev = findDev(b);
       if (!dev) return nav('#/devices', { replace: true });
       if (c === 'h') return await viewHistory(dev, d);
-      if (c === 'settings') return viewDeviceSettings(dev);
-      if (c === 'schedule') return viewDeviceSchedule(dev);
+      if (c === 'settings') return await viewDeviceSettings(dev);
+      if (c === 'schedule') return await viewDeviceSchedule(dev);
       if (c === 'update') return await viewUpdate(dev);
-      return viewDevice(dev);
+      return await viewDevice(dev);
     }
     if (a === 'thing') {
       const t = findThing(Number(b));
@@ -318,7 +320,7 @@ async function route() {
     }
     if (a === 'more') {
       const v = { members: viewMembers, homes: viewHomes, env: viewEnv, security: viewSecurity, energy: viewEnergy, theme: viewTheme, notify: viewNotify, tuya: viewTuya, activity: viewActivity, place: viewPlace }[b];
-      return v ? await v() : viewMore();
+      return v ? await v() : await viewMore();
     }
     nav('#/', { replace: true });
   } catch (e) {
@@ -327,7 +329,7 @@ async function route() {
     // Tab gốc: vuốt ngang sang tab kề bên (bỏ nút "+").
     const i = ROOTS.indexOf(location.hash || '#/');
     if (i >= 0 && !S.swipe) S.swipe = { left: ROOTS[i + 1], right: ROOTS[i - 1] };
-    if (S.home) camThumbs();
+    if (S.home) { camThumbs(); fillSparks(); }
     if (nextAnim) {
       $app.classList.remove('in-left', 'in-right');
       void $app.offsetWidth;
