@@ -110,7 +110,7 @@ function thingStatus(t) {
     case 'energy_meter': return `${nf.format(num(s.power_w, 0))} W${s.voltage != null ? ` · ${nf.format(num(s.voltage, 0))} V` : ''}`;
     case 'solar': return `${nf.format(num(s.pv_w, 0))} W · hôm nay ${nf.format(num(s.today_kwh, 0))} kWh`;
     case 'battery': return `${num(s.soc, 0)}% · ${num(s.power_w, 0) < 0 ? 'đang sạc' : num(s.power_w, 0) > 0 ? 'đang cấp điện' : 'nghỉ'}`;
-    case 'camera': return s.on === false ? 'Đang tắt' : s.motion ? 'Có chuyển động' : 'Đang hoạt động';
+    case 'camera': return s.on === false ? 'Tắt ghi hình' : s.motion ? 'Có chuyển động' : 'Đang ghi hình';
     case 'remote': return LINKS[t.link] || 'Remote';
     default: return on();
   }
@@ -131,7 +131,8 @@ function ring(value, unit, label, frac) {
     <div><b>${esc(value)}<small>${unit}</small></b><span>${esc(label)}</span></div></div>`;
 }
 
-const canToggle = (t) => t.online !== false && mayControl(t) && (kindOf(t).on || ['curtain', ...LOCKS].includes(t.kind));
+// Camera không bật/tắt bằng chạm ô (chạm là xem hình); tắt ghi hình nằm trong chi tiết.
+const canToggle = (t) => t.kind !== 'camera' && t.online !== false && mayControl(t) && (kindOf(t).on || ['curtain', ...LOCKS].includes(t.kind));
 
 function toggleOf(t) {
   if (t.online === false || !mayControl(t)) return '';
@@ -143,6 +144,7 @@ function toggleOf(t) {
 
 function thingArt(t) {
   const s = t.state || {};
+  if (t.kind === 'camera') return `<span class="camthumb" data-cam="${esc(t.id)}">${s.on === false ? I.eye : I.cam}</span>`;
   if (t.kind === 'ac' && s.temp != null) return ring(num(s.temp), '°', s.on ? (T_AC_MODES.find((m) => m[0] === s.mode) || [, 'Đang chạy'])[1] : 'Đang tắt', s.on ? (num(s.temp, 16) - 16) / 14 : 0);
   if (t.kind === 'climate_sensor') return ring(nf.format(num(s.temp, 0)), '°', `Độ ẩm ${nf.format(num(s.humidity, 0))}%`, (num(s.temp, 10) - 10) / 30);
   if (t.kind === 'battery') return ring(num(s.soc, 0), '%', num(s.power_w, 0) < 0 ? 'Đang sạc' : 'Đang cấp', num(s.soc, 0) / 100);
@@ -157,16 +159,16 @@ function tile(it) {
     // Chạm biểu tượng giữa ô để bật/tắt (ô đổi màu theo trạng thái); xem chi tiết qua menu ⋮.
     // Ô không bật/tắt được (cảm biến, đồng hồ, mất kết nối, khoá với khách) thì chạm ô là mở chi tiết.
     const art = canToggle(t)
-      ? `<button class="tile-art tap" data-toggle="${esc(t.id)}" aria-pressed="${isOn(t)}" aria-label="${esc(t.name)}: ${esc(thingStatus(t))}. Chạm để ${isOn(t) ? 'tắt' : 'bật'}">${thingArt(t)}</button>`
+      ? `<button class="tile-art tap" data-tap aria-pressed="${isOn(t)}" aria-label="${esc(t.name)}: ${esc(thingStatus(t))}. Chạm để ${isOn(t) ? 'tắt' : 'bật'}, chạm hai lần để xem chi tiết">${thingArt(t)}</button>`
       : `<div class="tile-art">${thingArt(t)}</div>`;
-    return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}"${canToggle(t) ? '' : ` data-go="${esc(it.href)}"`} data-tile="${esc(it.key)}">${head}
+    return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}${canToggle(t) ? '' : ' opens'}" data-href="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
       ${art}<div class="tile-foot"><span>${esc(thingStatus(t))}</span></div></div>`;
   }
   const d = it.d, v = d.reported || {};
   const art = d.online && v.nhiet_do != null
     ? ring(nf.format(v.nhiet_do), '°', v.do_am != null ? `Độ ẩm ${nf.format(v.do_am)}%` : 'Nhiệt độ', (v.nhiet_do - 10) / 30)
     : `<span class="glow">${I.chip}</span>`;
-  return `<div class="tile${smoke(d) ? ' alarm-tile' : ''}${d.online ? '' : ' lost'}" data-go="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
+  return `<div class="tile opens${smoke(d) ? ' alarm-tile' : ''}${d.online ? '' : ' lost'}" data-href="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
     <div class="tile-art">${art}</div><div class="tile-foot"><span>${smoke(d) ? 'Phát hiện khói' : esc(d.online ? airWord(v) : offline(d))}</span></div></div>`;
 }
 const tiles = (list) => `<div class="tiles">${list.map(tile).join('')}</div>`;
@@ -239,6 +241,7 @@ function toggleThing(t) {
 
 // Trạng thái đổi (bấm hoặc sự kiện sống): trang của chính nó thì vẽ lại, nơi khác thay ô tại chỗ.
 function thingChanged(t) {
+  if (document.querySelector(`.dsheet[data-thing="${t.id}"]`)) drawSheet();
   if (location.hash.startsWith(`#/thing/${t.id}`)) {
     if (isLive()) route();
     return;
@@ -253,17 +256,35 @@ async function itemMenu(key) {
   const fav = isFav(key);
   const base = type === 't' ? `#/thing/${id}` : `#/dev/${encodeURIComponent(id)}`;
   const k = await sheet(type === 't' ? findThing(Number(id))?.name : devName(findDev(id) || {}), [
-    { key: base, label: 'Chi tiết', icon: 'info' },
+    { key: 'sheet', label: 'Chi tiết', icon: 'info' },
     { key: `${base}/schedule`, label: 'Lịch hẹn giờ', icon: 'clock' },
     { key: `${base}/settings`, label: 'Cài đặt', icon: 'gear' },
     { key: 'fav', label: fav ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích', icon: 'star' },
   ]);
+  if (k === 'sheet') return openSheet(key);
   if (k === 'fav') {
     setFav(key, !fav);
     toast(fav ? 'Đã bỏ khỏi yêu thích.' : 'Đã thêm vào yêu thích.');
     if (!location.hash.replace('#/', '')) route();
   } else if (k) nav(k);
 }
+
+// Ô thiết bị: chạm biểu tượng giữa ô = bật/tắt (chờ ~0,25 giây xem có chạm lần hai không); chạm hai lần vào ô =
+// mở chi tiết; ô không bật/tắt được thì chạm một lần là mở chi tiết. Gắn trước các bộ xử lý khác để chặn chúng.
+let lastTap = null;
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('.tile[data-tile]');
+  if (!el || ev.target.closest('.kebab')) return;
+  ev.stopImmediatePropagation();
+  const key = el.dataset.tile;
+  const open = () => { lastTap = null; openSheet(key); };
+  if (lastTap?.key === key && Date.now() - lastTap.at < 330) { clearTimeout(lastTap.timer); return open(); }
+  clearTimeout(lastTap?.timer);
+  const t = key.startsWith('t:') ? findThing(Number(key.slice(2))) : null;
+  if (!t || !canToggle(t)) return open();
+  const onIcon = !!ev.target.closest('[data-tap]');
+  lastTap = { key, at: Date.now(), timer: onIcon ? setTimeout(() => { lastTap = null; toggleThing(t); }, 260) : null };
+});
 
 // Uỷ quyền sự kiện: ô và trang vẽ lại nhiều lần, gắn một lần ở document.
 document.addEventListener('click', (ev) => {
@@ -363,7 +384,8 @@ function thingControl(t) {
     }
     case 'camera':
       return `<div class="camview" id="snap">${I.cam}<p>Đang tải ảnh…</p></div>
-        <div class="ptiles">${power}<button class="ptile" id="live">${I.play}<span>Xem trực tiếp<b>Trong mạng nhà</b></span></button></div>
+        <div class="ptiles">${mayControl(t) ? `<button class="ptile${s.on !== false ? ' on' : ''}" data-set="${set({ on: s.on === false })}">${I.eye}<span>Ghi hình<b>${s.on === false ? 'Đang tắt' : 'Đang bật'}</b></span></button>` : ''}
+          <button class="ptile" id="live">${I.play}<span>Xem trực tiếp<b>Trong mạng nhà</b></span></button></div>
         <button class="wide" id="resnap">${I.auto} Chụp lại</button>`;
     case 'climate_sensor':
       return `<div class="stage">${ring(nf.format(raw.temp ?? 0), '°C', 'Nhiệt độ', (num(raw.temp, 10) - 10) / 30)}</div>
@@ -388,7 +410,7 @@ function thingControl(t) {
 async function loadSnapshot(t) {
   const box = document.getElementById('snap');
   const r = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/snapshot`).catch(() => null);
-  if (!box || !location.hash.startsWith(`#/thing/${t.id}`)) return;
+  if (!box || !showing(t)) return;
   if (r?.status === 200 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.body?.image || '')) {
     box.innerHTML = `<img alt="Ảnh chụp ${esc(t.name)}" src="${r.body.image}"><span class="camtime">${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>`;
   } else box.innerHTML = `${I.cam}<p>${esc(r?.status === 404 ? 'Camera chưa có ảnh.' : r ? errOf(r) : 'Không tải được ảnh.')}</p>`;
@@ -406,7 +428,7 @@ async function loadSnapshot(t) {
 async function loadCodes(t) {
   const r = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/codes`).catch(() => null);
   const box = document.getElementById('codes');
-  if (!box || !location.hash.startsWith(`#/thing/${t.id}`)) return;
+  if (!box || !showing(t)) return;
   const codes = r?.status === 200 ? r.body.codes || [] : [];
   box.innerHTML = `<h2>Nút đã học</h2>
     ${codes.length ? `<div class="keys">${codes.map((c) => `<button data-press="${esc(c.button)}">${esc(buttonName(c.button))}</button>`).join('')}</div>` : '<p class="small muted">Chưa có nút nào.</p>'}
@@ -432,7 +454,7 @@ function onLearned(e) {
   if (S.learningBtn?.thing === t.id) S.learningBtn = null;
   haptic('success');
   toast(`Đã học nút "${buttonName(String(e.button || ''))}" cho ${t.name}.`);
-  if (location.hash === `#/thing/${t.id}`) loadCodes(t);
+  if (showing(t)) loadCodes(t);
 }
 
 async function viewThingSettings(head, t) {
@@ -577,4 +599,97 @@ function onUpdate(e) {
   if (e.percent != null && bar_) bar_.style.width = `${e.percent}%`;
   if (e.done || e.version) { S.updating = null; haptic('success'); say(out, `Đã cập nhật xong${e.version ? ` lên ${e.version}` : ''}. Thiết bị đang khởi động lại.`, 'ok'); }
   if (e.error) { S.updating = null; haptic('error'); say(out, `Cập nhật không thành công: ${e.error}`, 'err'); }
+}
+
+// ---------- tấm chi tiết (chạm hai lần vào ô): trượt từ dưới lên, kéo xuống để đóng ----------
+
+const showing = (t) => location.hash.startsWith(`#/thing/${t.id}`) || !!document.querySelector(`.dsheet[data-thing="${t.id}"]`);
+
+function openSheet(key) {
+  closeSheet(true);
+  const t = key.startsWith('t:') ? findThing(Number(key.slice(2))) : null;
+  const d = t ? null : findDev(key.slice(2));
+  if (!t && !d) return;
+  const href = t ? `#/thing/${t.id}` : `#/dev/${encodeURIComponent(d.id)}`;
+  const name = t ? t.name : devName(d);
+  const box = document.createElement('div');
+  box.className = 'modal dwrap';
+  box.innerHTML = `<section class="dsheet" role="dialog" aria-modal="true" aria-label="${esc(name)}" data-key="${esc(key)}"${t ? ` data-thing="${esc(t.id)}"` : ''}>
+    <div class="grab" aria-hidden="true"></div>
+    <header class="dhead"><div class="grow"><h2>${esc(name)}</h2><span class="tag">${esc(roomName(t ? t.room_id : d.room_id))}</span></div>
+      <button class="iconbtn" data-full="${esc(href)}/settings" aria-label="Cài đặt">${I.gear}</button>
+      <button class="iconbtn cancel" aria-label="Đóng">${I.x}</button></header>
+    <div class="dbody"></div>
+    <button class="wide" data-full="${esc(href)}">${t ? 'Lịch, điện năng, cài đặt' : 'Điều khiển, lịch sử, cài đặt'} ${I.chev}</button>
+  </section>`;
+  document.body.append(box);
+  drawSheet();
+  haptic('light');
+  requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
+  box.addEventListener('click', (e) => {
+    if (e.target === box || e.target.closest('.cancel')) return closeSheet();
+    const full = e.target.closest('[data-full]');
+    if (full) { closeSheet(true); nav(full.dataset.full, { anim: 'in-left' }); }
+  });
+  // Kéo tấm xuống (khi nội dung đang ở đầu) để đóng.
+  const sh = box.querySelector('.dsheet');
+  let y0 = null, dy = 0;
+  sh.addEventListener('touchstart', (e) => { y0 = sh.scrollTop <= 0 && !e.target.closest('input, .hscroll') ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  sh.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    if (dy > 0) { e.preventDefault(); sh.style.transition = 'none'; sh.style.transform = `translate3d(0, ${dy}px, 0)`; }
+  }, { passive: false });
+  sh.addEventListener('touchend', () => {
+    if (y0 == null) return;
+    y0 = null;
+    sh.style.transition = '';
+    if (dy > 110) closeSheet(); else sh.style.transform = '';
+  });
+}
+
+function drawSheet() {
+  const sh = document.querySelector('.dsheet');
+  if (!sh) return;
+  const key = sh.dataset.key;
+  const body = sh.querySelector('.dbody');
+  const t = key.startsWith('t:') ? findThing(Number(key.slice(2))) : null;
+  if (t) {
+    body.innerHTML = `${t.online === false ? '<p class="notice">Thiết bị đang mất kết nối; lệnh sẽ không tới được.</p>' : ''}${thingControl(t)}<div id="codes"></div>`;
+    if (t.kind === 'camera') loadSnapshot(t);
+    if (viaIr(t) && mayControl(t)) loadCodes(t);
+    return;
+  }
+  const d = findDev(key.slice(2));
+  if (!d) return closeSheet(true);
+  const v = d.reported || {};
+  const keys = ORDER.filter((k) => v[k] !== undefined && !['rssi', 'uptime'].includes(k));
+  body.innerHTML = `<p class="muted small"><span class="dot ${d.online ? 'on' : 'off'}"></span> ${esc(d.online ? 'Đang kết nối' : offline(d))}</p>
+    ${smoke(d) ? '<div class="alarm">Phát hiện khói</div>' : ''}
+    <div class="readings">${keys.map((k) => `<div class="reading"><div class="k">${level(k, v[k]) ? `<span class="lv ${level(k, v[k])}"></span>` : ''}${esc(READINGS[k].label)}</div>
+      <div class="v">${fmt(k, v[k])}<small>${READINGS[k].unit}</small></div></div>`).join('') || '<p class="muted">Chưa có số đo.</p>'}</div>`;
+}
+
+function closeSheet(now) {
+  const box = document.querySelector('.dwrap');
+  if (!box) return;
+  if (now) return box.remove();
+  box.classList.remove('open');
+  setTimeout(() => box.remove(), 240);
+}
+
+// Ảnh chụp mới nhất làm nền ô camera (giữ 60 giây, không tải lại mỗi lần vẽ trang).
+const snaps = new Map();
+async function camThumbs() {
+  for (const el of document.querySelectorAll('[data-cam]:not(.shot)')) {
+    const id = Number(el.dataset.cam);
+    let hit = snaps.get(id);
+    if (!hit || Date.now() - hit.at > 60000) {
+      const r = await api('GET', `/v1/homes/${S.home.id}/things/${id}/snapshot`).catch(() => null);
+      const img = r?.status === 200 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.body?.image || '') ? r.body.image : null;
+      hit = { img, at: Date.now() };
+      snaps.set(id, hit);
+    }
+    if (hit.img && el.isConnected) { el.style.backgroundImage = `url(${hit.img})`; el.classList.add('shot'); }
+  }
 }

@@ -24,7 +24,24 @@ async function fetchIr(id) {
 const irName = (device, pronto) => (S.ir[device] || []).find((c) => c.pronto === pronto)?.name || 'mã đã gỡ';
 const nameOf = (device) => (findDev(device) ? devName(findDev(device)) : 'Thiết bị đã gỡ');
 
+// "Bật", "Đóng", "25°C · Làm mát"… cho một lệnh đặt trạng thái thiết bị trong nhà.
+function setText(set = {}) {
+  const parts = [];
+  if ('on' in set) parts.push(set.on ? 'Bật' : 'Tắt');
+  if ('locked' in set) parts.push(set.locked ? 'Khoá' : 'Mở khoá');
+  if ('open' in set) parts.push(set.open ? 'Mở' : 'Đóng');
+  if ('position' in set) parts.push(num(set.position, 0) >= 100 ? 'Mở' : num(set.position, 0) <= 0 ? 'Đóng' : `Mở ${num(set.position)}%`);
+  if ('temp' in set) parts.push(`${num(set.temp)}°C`);
+  if ('mode' in set) parts.push((T_AC_MODES.find((m) => m[0] === set.mode) || [, set.mode])[1]);
+  if ('brightness' in set) parts.push(`Sáng ${num(set.brightness)}%`);
+  if ('volume' in set) parts.push(`Âm lượng ${num(set.volume)}%`);
+  if ('speed' in set) parts.push(`Tốc độ ${set.speed}`);
+  if ('source' in set) parts.push(SOURCES[set.source] || set.source);
+  return parts.join(' · ') || 'Đặt trạng thái';
+}
+
 function stepText(st) {
+  if (st.thing != null) return `${findThing(idNum(st.thing))?.name || 'Thiết bị đã xoá'}: ${setText(st.set)}`;
   const a = st.args || {};
   const what = {
     ac: () => `Máy lạnh: ${acLabel(a.code)}`,
@@ -44,53 +61,57 @@ async function loadScenes() {
   return S.scenes;
 }
 
-// Nhóm kịch bản (máy chủ gửi `category` khi có; đề nghị mục 1).
-const SCENE_CATS = { sinh_hoat: 'Sinh hoạt', giai_tri: 'Giải trí', an_ninh: 'An ninh', tiet_kiem: 'Tiết kiệm' };
+// Nhóm kịch bản (cloud: sinh_hoat, giai_tri, an_ninh, tiet_kiem, khac).
+const SCENE_CATS = { sinh_hoat: 'Sinh hoạt', giai_tri: 'Giải trí', an_ninh: 'An ninh', tiet_kiem: 'Tiết kiệm', khac: 'Khác' };
 
-// Phần thân tab "Kịch bản" trong màn Tự động.
+// Tab "Kịch bản": thẻ gọn (biểu tượng, tên, số việc). Chạm thẻ để chạy; bút chì để sửa.
 function scenesBody(scenes, cat) {
   const cats = [...new Set(scenes.map((sc) => sc.category).filter(Boolean))];
   const shown = cat ? scenes.filter((sc) => sc.category === cat) : scenes;
   return `${cats.length ? `<div class="hscroll">${[['', 'Tất cả']].concat(cats.map((c) => [c, SCENE_CATS[c] || c])).map(([c, l]) => `<button class="chip" aria-pressed="${(cat || '') === c}" data-scat="${esc(c)}">${esc(l)}</button>`).join('')}</div>` : ''}
   ${shown.length
-    ? `<div class="grid">${shown.map((sc) => `
-      <div class="panel scene">
-        <div class="head"><span class="lead">${icon(sc.icon)}</span><h3>${esc(sc.name)}</h3>${can(MANAGE) ? `<button class="iconbtn" data-go="#/auto/scene/${esc(sc.id)}" aria-label="Sửa ${esc(sc.name)}">${I.edit}</button>` : ''}</div>
-        <ul>${sc.steps.slice(0, 4).map((st) => `<li>${esc(stepText(st))}</li>`).join('')}${sc.steps.length > 4 ? `<li>và ${sc.steps.length - 4} bước nữa</li>` : ''}</ul>
-        <button class="soft wide" data-run="${esc(sc.id)}">${I.play} Chạy</button>
-        <div class="result" data-result></div>
+    ? `<div class="scenes">${shown.map((sc) => `
+      <div class="scene-card" data-run="${esc(sc.id)}" role="button" tabindex="0" aria-label="Chạy ${esc(sc.name)}">
+        <span class="lead">${icon(sc.icon)}</span>
+        ${can(MANAGE) ? `<button class="kebab" data-go="#/auto/scene/${esc(sc.id)}" aria-label="Sửa ${esc(sc.name)}">${I.edit}</button>` : ''}
+        <h3>${esc(sc.name)}</h3><span class="tag">${sc.steps.length} việc</span>
+        <span class="play">${I.play}</span>
       </div>`).join('')}</div>`
-    : `<p class="empty">Chưa có kịch bản. Một kịch bản gửi nhiều lệnh cùng lúc, ví dụ "Đi ngủ": tắt máy lạnh phòng khách, đặt phòng ngủ 27°C.</p>`}
-  ${can(MANAGE) ? `<div class="actions"><button class="primary wide" data-go="#/auto/scene/new">${I.plus} Tạo kịch bản</button></div>` : ''}`;
+    : '<p class="empty">Chưa có kịch bản.</p>'}
+  ${can(MANAGE) ? `<div class="actions"><button class="wide" data-go="#/auto/scene/new">${I.plus} Tạo kịch bản</button></div>` : ''}`;
 }
 
 function bindScenes(scenes, rerender) {
-  $app.querySelectorAll('[data-run]').forEach((b) => (b.onclick = () => {
-    const sc = scenes.find((x) => String(x.id) === b.dataset.run);
-    runScene(sc, b.closest('.panel').querySelector('[data-result]'), b);
+  $app.querySelectorAll('.scene-card[data-run]').forEach((card) => (card.onclick = (ev) => {
+    if (ev.target.closest('.kebab')) return;
+    runScene(scenes.find((x) => String(x.id) === card.dataset.run), null, card);
   }));
   $app.querySelectorAll('[data-scat]').forEach((b) => (b.onclick = () => { haptic('select'); rerender(b.dataset.scat); }));
 }
 
 // Chạy rồi chờ từng bo xác nhận; bước lỗi (bo mất kết nối…) không chặn bước khác.
 async function runScene(sc, out, btn) {
+  if (btn.classList.contains('running')) return;
   btn.disabled = true;
+  btn.classList.add('running');
   haptic('medium');
-  say(out, 'Đang chạy…');
+  if (out) say(out, 'Đang chạy…');
   try {
     const r = await api('POST', `/v1/homes/${S.home.id}/scenes/${sc.id}/run`);
     if (r.status !== 200) return say(out, errOf(r), 'err');
     const res = r.body.results || [];
     const sent = res.filter((x) => x.command);
     const acks = await Promise.all(sent.map((x) => waitAck(x.command)));
-    const problems = res.filter((x) => x.error).map((x) => `${nameOf(x.device)}: ${x.error}`)
-      .concat(acks.flatMap((a, i) => (a && !a.ok ? [`${nameOf(sent[i].device)}: ${ackErr(a.err)}`] : [])));
-    const ok = acks.filter((a) => a?.ok).length;
+    const who = (x) => (x.thing != null ? findThing(idNum(x.thing))?.name || 'Thiết bị' : nameOf(x.device));
+    const problems = res.filter((x) => x.error).map((x) => `${who(x)}: ${x.error}`)
+      .concat(acks.flatMap((a, i) => (a && !a.ok ? [`${who(sent[i])}: ${ackErr(a.err)}`] : [])));
+    const ok = acks.filter((a) => a?.ok).length + res.filter((x) => !x.command && !x.error).length;
     const waiting = acks.filter((a) => !a).length;
     haptic(problems.length ? 'error' : 'success');
-    say(out, `Xong ${ok}/${res.length} bước.${waiting ? ` ${waiting} bước chưa được xác nhận.` : ''}${problems.length ? ` ${problems.join('; ')}.` : ''}`, problems.length ? 'err' : 'ok');
+    say(out, problems.length ? `${sc.name}: ${problems.join('; ')}.` : `Đã chạy "${sc.name}"${waiting ? `, ${waiting} việc chưa được xác nhận` : ''}.`, problems.length ? 'err' : 'ok');
   } finally {
     btn.disabled = false;
+    btn.classList.remove('running');
   }
 }
 
@@ -119,7 +140,10 @@ async function viewSceneEdit(id) {
   const base = id === 'new' ? { name: '', icon: 'home', steps: [] } : S.scenes.find((x) => String(x.id) === id);
   if (!base) return nav('#/auto', { replace: true });
   await Promise.all(S.devices.map((d) => fetchIr(d.id)));
-  const draft = { name: base.name, icon: base.icon || 'home', category: base.category, steps: base.steps.map((st) => ({ ...st, args: { ...st.args } })) };
+  const draft = { name: base.name, icon: base.icon || 'home', category: base.category, steps: base.steps.map((st) => JSON.parse(JSON.stringify(st))) };
+  const targets = ctlThings().map((t) => [`t:${t.id}`, t.name]).concat(S.devices.map((d) => [`d:${d.id}`, `${devName(d)} (bo iNIX)`]));
+  const targetOf = (st) => (st.thing != null ? `t:${st.thing}` : `d:${st.device}`);
+  const thingStep = (t) => ({ thing: t.id, set: JSON.parse(setOptions(t)[0][0]) });
   const opt = (v, label, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(label)}</option>`;
 
   function argControl(st, i) {
@@ -142,29 +166,38 @@ async function viewSceneEdit(id) {
         <label>Biểu tượng</label>
         <div class="chips">${Object.keys(SCENE_ICONS).map((k) => `<button type="button" class="iconpick" data-icon="${k}" aria-pressed="${k === draft.icon}" aria-label="${k}">${icon(k)}</button>`).join('')}</div>
       </div>
-      <h2>Các bước</h2>
-      ${draft.steps.length ? '' : '<p class="small muted">Chưa có bước nào.</p>'}
-      ${draft.steps.map((st, i) => `
+      <div class="panel"><label for="scat">Nhóm</label><select id="scat">${opt('', 'Không nhóm', draft.category || '')}${Object.entries(SCENE_CATS).map(([k, l]) => opt(k, l, draft.category)).join('')}</select></div>
+      <h2>Các việc</h2>
+      ${draft.steps.length ? '' : '<p class="small muted">Chưa có việc nào.</p>'}
+      ${draft.steps.map((st, i) => {
+        const t = st.thing != null ? findThing(idNum(st.thing)) : null;
+        const opts = st.thing != null ? setOptions(t) : [];
+        const cur = JSON.stringify(st.set || {});
+        return `
       <div class="panel step">
-        <div class="row"><span class="tag">Bước ${i + 1}</span><button type="button" class="link danger" data-del="${i}">Bỏ bước</button></div>
-        <label>Thiết bị</label><select data-dev="${i}">${S.devices.map((d) => opt(d.id, devName(d), st.device)).join('')}</select>
-        <label>Việc</label><select data-do="${i}">${actionsFor(findDev(st.device)).map(([k, l]) => opt(k, l, st.do)).join('')}</select>
-        <div style="margin-top:8px">${argControl(st, i)}</div>
-      </div>`).join('')}
-      ${S.devices.length ? '<button type="button" id="addstep">Thêm bước</button>' : '<p class="small muted">Nhà chưa có thiết bị để thêm bước.</p>'}
+        <div class="row between"><select data-target="${i}" aria-label="Thiết bị">${targets.map(([v, l]) => opt(v, l, targetOf(st))).concat(t || st.thing == null ? [] : [opt(targetOf(st), 'Thiết bị đã xoá', targetOf(st))]).join('')}</select>
+          <button type="button" class="link danger" data-del="${i}" aria-label="Bỏ việc ${i + 1}">${I.trash}</button></div>
+        ${st.thing != null
+          ? `<select data-set="${i}" aria-label="Việc">${opts.map(([v, l]) => opt(v, l, cur)).join('')}${opts.some(([v]) => v === cur) ? '' : opt(cur, setText(st.set), cur)}</select>`
+          : `<select data-do="${i}" aria-label="Việc">${actionsFor(findDev(st.device)).map(([k, l]) => opt(k, l, st.do)).join('')}</select><div style="margin-top:8px">${argControl(st, i)}</div>`}
+      </div>`;
+      }).join('')}
+      ${targets.length ? `<button type="button" id="addstep">${I.plus} Thêm việc</button>` : '<p class="small muted">Nhà chưa có thiết bị để thêm việc.</p>'}
       <div class="actions row"><button class="primary">Lưu kịch bản</button>${id === 'new' ? '' : '<button type="button" class="danger" id="sdel">Xoá kịch bản</button>'}</div>
     </form>`;
     const $ = (q) => $app.querySelector(q);
     $('#sname').oninput = (e) => (draft.name = e.target.value);
     $app.querySelectorAll('[data-icon]').forEach((b) => (b.onclick = () => { draft.icon = b.dataset.icon; render(); }));
     $app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { draft.steps.splice(Number(b.dataset.del), 1); render(); }));
-    $app.querySelectorAll('[data-dev]').forEach((sel) => (sel.onchange = () => {
-      const st = draft.steps[sel.dataset.dev];
-      st.device = sel.value;
-      if (!actionsFor(findDev(st.device)).some(([k]) => k === st.do)) st.do = 'ac';
-      st.args = defaultArgs(st.do, st.device);
+    $('#scat').onchange = (e) => (draft.category = e.target.value || null);
+    $app.querySelectorAll('[data-target]').forEach((sel) => (sel.onchange = () => {
+      const i = Number(sel.dataset.target);
+      const [kind, ref] = [sel.value.slice(0, 1), sel.value.slice(2)];
+      if (kind === 't') draft.steps[i] = thingStep(findThing(Number(ref)));
+      else draft.steps[i] = { device: ref, do: 'ac', args: defaultArgs('ac', ref) };
       render();
     }));
+    $app.querySelectorAll('[data-set]').forEach((sel) => (sel.onchange = () => (draft.steps[sel.dataset.set].set = JSON.parse(sel.value))));
     $app.querySelectorAll('[data-do]').forEach((sel) => (sel.onchange = () => {
       const st = draft.steps[sel.dataset.do];
       st.do = sel.value;
@@ -180,17 +213,18 @@ async function viewSceneEdit(id) {
     }));
     const add = $('#addstep');
     if (add) add.onclick = () => {
-      const dev = S.devices[0].id;
-      draft.steps.push({ device: dev, do: 'ac', args: defaultArgs('ac', dev) });
+      const t = ctlThings()[0];
+      draft.steps.push(t ? thingStep(t) : { device: S.devices[0].id, do: 'ac', args: defaultArgs('ac', S.devices[0].id) });
       render();
     };
     $('#scene').onsubmit = async (ev) => {
       ev.preventDefault();
-      if (!draft.steps.length) return toast('Kịch bản cần ít nhất một bước.');
-      if (draft.steps.some((st) => st.do === 'ir_send' && !st.args.pronto)) return toast('Có bước phát hồng ngoại chưa chọn mã.');
-      const body = { name: draft.name.trim(), icon: draft.icon, ...(draft.category ? { category: draft.category } : {}), steps: draft.steps.map(({ device, do: action, args }) => ({ device, do: action, args })) };
+      if (!draft.steps.length) return toast('Kịch bản cần ít nhất một việc.');
+      if (draft.steps.some((st) => st.do === 'ir_send' && !st.args.pronto)) return toast('Có việc phát hồng ngoại chưa chọn mã.');
+      const body = { name: draft.name.trim(), icon: draft.icon, ...(draft.category ? { category: draft.category } : {}),
+        steps: draft.steps.map((st) => (st.thing != null ? { thing: st.thing, set: st.set } : { device: st.device, do: st.do, args: st.args })) };
       const r = id === 'new' ? await api('POST', `/v1/homes/${h.id}/scenes`, body) : await api('PATCH', `/v1/homes/${h.id}/scenes/${id}`, body);
-      if (![201, 204].includes(r.status)) return toast(errOf(r));
+      if (![200, 201, 204].includes(r.status)) return toast(r.status === 403 ? 'Khách và thợ lắp không đặt khoá cửa, cổng, cửa cuốn vào kịch bản.' : errOf(r));
       S.scenes = null;
       toast('Đã lưu kịch bản.');
       haptic('success');

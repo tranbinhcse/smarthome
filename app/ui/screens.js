@@ -83,6 +83,7 @@ async function viewHome() {
     <div class="txt"><p>Trong nhà${weather ? ` · ngoài trời ${deg(weather.temp)}` : ''}</p>
       <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div></div>
   </button>
+  ${airCards(env, weather)}
   ${lost ? `<button class="notice" data-go="#/devices/offline">${I.alert}<span>${lost} thiết bị mất kết nối</span>${I.chev}</button>` : ''}
   ${askNotify ? `<div class="panel ask"><span class="lead">${I.bell}</span><div class="grow"><h3>Nhận cảnh báo ngay trên máy</h3><span class="tag">Khói, rò nước, cửa mở khi vắng nhà.</span></div>
     <div class="row"><button class="link" id="nlater">Để sau</button><button class="primary" id="non">Bật</button></div></div>` : ''}
@@ -152,6 +153,20 @@ async function viewActivity(before) {
     older.hidden = list.length < 100;
     older.onclick = () => viewActivity(num(list[list.length - 1].ts, 0));
   }
+}
+
+// Thẻ chất lượng không khí (trung bình các bo đang kết nối) + AQI ngoài trời; chạm mở trang Môi trường.
+const AQ_SHORT = { co2: 'CO₂', pm25: 'Bụi mịn PM2.5', pm10: 'Bụi PM10', voc: 'Khí hữu cơ VOC', nox: 'Khí NOx' };
+const AQ_WORD = { good: 'Tốt', fair: 'Trung bình', bad: 'Kém' };
+function airCards(env, weather) {
+  const card = (label, value, unit, lv, frac) => `<button class="aq ${lv}" data-go="#/more/env">
+    <span class="aq-k">${esc(label)}</span><b>${esc(value)}<small>${esc(unit)}</small></b><span class="aq-s">${AQ_WORD[lv] || ''}</span>
+    <i class="aq-bar" style="width:${Math.round(Math.max(4, Math.min(100, frac * 100)))}%"></i></button>`;
+  const cards = Object.keys(AQ_SHORT).filter((k) => env[k] != null)
+    .map((k) => card(AQ_SHORT[k], nf.format(Math.round(env[k])), READINGS[k].unit, level(k, env[k]), env[k] / READINGS[k].max));
+  const aqi = num(weather?.aqi);
+  if (aqi != null) cards.push(card('Ngoài trời (AQI)', nf.format(aqi), '', aqi <= 50 ? 'good' : aqi <= 100 ? 'fair' : 'bad', aqi / 200));
+  return cards.length ? `<div class="row between"><h2>Không khí</h2><button class="link" data-go="#/more/env">Chi tiết</button></div><div class="hscroll aqs">${cards.join('')}</div>` : '';
 }
 
 async function pickHome() {
@@ -1076,14 +1091,7 @@ async function viewSecurity() {
   <h2>Cảm biến</h2><ul class="list">${sensors.map((t) => row(itemOf(t))).concat(S.devices.map((d) => row(itemOfDev(d)))).join('') || '<li class="muted">Chưa có cảm biến.</li>'}</ul>
   ${sec?.recent?.length ? `<h2>Gần đây</h2><ul class="list">${sec.recent.map((e) => `<li><span class="lead">${I[{ motion: 'motion', open: 'door', smoke: 'flame', leak: 'drop' }[e.event] || 'bell']}</span>
     <div class="grow"><h3>${esc(e.name || srcName(e))}: ${esc(EVENTS[e.event] || e.event)}</h3><span class="tag">${esc(ago(num(e.ts, 0)))}</span></div></li>`).join('')}</ul>` : ''}`;
-  // Ảnh chụp camera vào thẻ (tải sau, không chặn trang).
-  $app.querySelectorAll('[data-cam]').forEach(async (b) => {
-    const r = await api('GET', `/v1/homes/${S.home.id}/things/${Number(b.dataset.cam)}/snapshot`).catch(() => null);
-    if (r?.status === 200 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.body?.image || '')) {
-      b.style.backgroundImage = `url(${r.body.image})`;
-      b.classList.add('shot');
-    }
-  });
+  camThumbs();
   const arm = document.getElementById('arm');
   arm.onclick = async () => {
     const on = !sec.armed;

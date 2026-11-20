@@ -191,7 +191,7 @@ $tabbar.onclick = (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   haptic('select');
-  if (location.hash === b.dataset.tab) return window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (location.hash === b.dataset.tab) { $app.scrollTo({ top: 0, behavior: 'smooth' }); return window.scrollTo({ top: 0, behavior: 'smooth' }); }
   nav(b.dataset.tab, { replace: true, anim: tabAnim(b.dataset.tab) });
 };
 function tabOf(hash) {
@@ -297,6 +297,7 @@ async function route() {
     // Tab gốc: vuốt ngang sang tab kề bên (bỏ nút "+").
     const i = ROOTS.indexOf(location.hash || '#/');
     if (i >= 0 && !S.swipe) S.swipe = { left: ROOTS[i + 1], right: ROOTS[i - 1] };
+    if (S.home) camThumbs();
     if (nextAnim) {
       $app.classList.remove('in-left', 'in-right');
       void $app.offsetWidth;
@@ -333,38 +334,73 @@ async function switchHome(id) {
 
 // ---------- cử chỉ ----------
 
-// Vuốt ngang: mép trái → quay lại; còn lại theo S.swipe của trang (tab kề, phòng kề, tab trong trang).
+// Vuốt ngang: trang chạy theo ngón tay; thả qua ~1/4 màn (hoặc vuốt nhanh) thì trượt hẳn sang trang kề
+// (tab kề, phòng kề, tab trong trang), không thì bật về. Vuốt từ mép trái = quay lại.
 // Kéo xuống ở đầu trang → tải lại dữ liệu nhà.
 let touch = null;
 const $ptr = document.getElementById('ptr');
+const swipeTo = (s, dx) => (s.x < 28 && dx > 0 && !ROOTS.includes(location.hash || '#/') ? 'back' : dx < 0 ? S.swipe?.left : S.swipe?.right);
 document.addEventListener('touchstart', (e) => {
   const t = e.touches[0];
   if (e.touches.length !== 1 || scanning || document.querySelector('.modal')) return (touch = null);
   const free = !e.target.closest('input, select, textarea, .hscroll, .noswipe, [type="range"]');
-  touch = { x: t.clientX, y: t.clientY, at: Date.now(), free, top: window.scrollY <= 0 && !document.body.classList.contains('bare') };
+  touch = { x: t.clientX, y: t.clientY, at: Date.now(), free, axis: null, dx: 0, dy: 0,
+    top: window.scrollY <= 0 && $app.scrollTop <= 0 && !document.body.classList.contains('bare') };
 }, { passive: true });
 document.addEventListener('touchmove', (e) => {
-  if (!touch?.top) return;
-  const dy = e.touches[0].clientY - touch.y;
-  const dx = Math.abs(e.touches[0].clientX - touch.x);
-  if (dy > 12 && dy > dx * 1.5) {
-    $ptr.hidden = false;
-    $ptr.style.transform = `translate(-50%, ${Math.min(dy * 0.5, 70)}px) rotate(${dy * 2}deg)`;
-    $ptr.classList.toggle('ready', dy > 110);
-  }
-}, { passive: true });
-document.addEventListener('touchend', async (e) => {
   if (!touch) return;
-  const t = e.changedTouches[0];
-  const dx = t.clientX - touch.x, dy = t.clientY - touch.y, fast = Date.now() - touch.at < 700;
+  const t = e.touches[0];
+  touch.dx = t.clientX - touch.x;
+  touch.dy = t.clientY - touch.y;
+  if (!touch.axis && Math.hypot(touch.dx, touch.dy) > 10) touch.axis = Math.abs(touch.dx) > Math.abs(touch.dy) * 1.2 ? 'x' : 'y';
+  if (touch.axis === 'y') {
+    if (touch.top && touch.dy > 12) {
+      $ptr.hidden = false;
+      $ptr.style.transform = `translate(-50%, ${Math.min(touch.dy * 0.5, 70)}px) rotate(${touch.dy * 2}deg)`;
+      $ptr.classList.toggle('ready', touch.dy > 110);
+    }
+    return;
+  }
+  if (touch.axis !== 'x' || !touch.free) return;
+  e.preventDefault(); // đã vuốt ngang: không cho trang cuộn dọc theo
+  const to = swipeTo(touch, touch.dx);
+  $app.classList.add('dragging');
+  $app.classList.remove('settle');
+  $app.style.setProperty('--dx', `${to ? touch.dx : touch.dx * 0.2}px`);
+}, { passive: false });
+document.addEventListener('touchend', () => {
+  if (!touch) return;
   const s = touch;
   touch = null;
-  if (s.top && dy > 110 && dy > Math.abs(dx) * 1.5) return refresh();
+  if (s.axis === 'y') {
+    if (s.top && s.dy > 110) return refresh();
+    $ptr.hidden = true;
+    return;
+  }
+  if (s.axis !== 'x' || !s.free) return;
+  const to = swipeTo(s, s.dx);
+  const fast = Math.abs(s.dx) / Math.max(1, Date.now() - s.at) > 0.5;
+  $app.classList.add('settle');
+  if (!to || (Math.abs(s.dx) < window.innerWidth * 0.25 && !fast)) {
+    $app.style.setProperty('--dx', '0px');
+    setTimeout(() => $app.classList.remove('dragging', 'settle'), 220);
+    return;
+  }
+  haptic('select');
+  const dir = s.dx < 0 ? -1 : 1;
+  $app.style.setProperty('--dx', `${dir * window.innerWidth}px`);
+  setTimeout(() => {
+    $app.classList.remove('dragging', 'settle');
+    $app.style.setProperty('--dx', '0px');
+    if (to === 'back') back();
+    else nav(to, { replace: true, anim: dir < 0 ? 'in-left' : 'in-right' });
+  }, 170);
+});
+document.addEventListener('touchcancel', () => {
+  touch = null;
+  $app.classList.remove('dragging', 'settle');
+  $app.style.setProperty('--dx', '0px');
   $ptr.hidden = true;
-  if (!s.free || !fast || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
-  if (s.x < 28 && dx > 0 && !ROOTS.includes(location.hash || '#/')) return back();
-  const to = dx < 0 ? S.swipe?.left : S.swipe?.right;
-  if (to) { haptic('select'); nav(to, { replace: true, anim: dx < 0 ? 'in-left' : 'in-right' }); }
 });
 async function refresh() {
   $ptr.classList.add('spin');
@@ -406,6 +442,30 @@ window.addEventListener('hashchange', () => {
   else stack.push(h);
   route();
 });
+
+// Bàn phím (desktop, iPad có bàn phím): Esc đóng hộp thoại hoặc quay lại, Ctrl/⌘+R hoặc F5 tải lại dữ liệu,
+// Alt+← hoặc ⌘+[ quay lại.
+document.addEventListener('keydown', (e) => {
+  const modal = document.querySelector('.modal');
+  if (e.key === 'Escape') {
+    if (modal) { (modal.querySelector('[data-no], .cancel') || modal).click(); return; }
+    if (!document.activeElement?.matches('input, select, textarea') && !ROOTS.includes(location.hash || '#/')) back();
+    return;
+  }
+  if (modal) return;
+  if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r')) { e.preventDefault(); if (S.home) refresh(); return; }
+  if ((e.altKey && e.key === 'ArrowLeft') || (e.metaKey && e.key === '[')) { e.preventDefault(); if (!ROOTS.includes(location.hash || '#/')) back(); }
+});
+
+// Bánh xe chuột dọc cuộn ngang các dải trượt (nhóm thiết bị, phòng) khi không có cảm ứng.
+document.addEventListener('wheel', (e) => {
+  const strip = e.target.closest('.hscroll');
+  if (!strip || Math.abs(e.deltaX) > Math.abs(e.deltaY) || strip.scrollWidth <= strip.clientWidth) return;
+  const end = e.deltaY > 0 ? strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1 : strip.scrollLeft <= 0;
+  if (end) return;
+  e.preventDefault();
+  strip.scrollLeft += e.deltaY;
+}, { passive: false });
 
 // Quay lại app sau khi để nền: luồng sự kiện có thể đã đứt, số đo cũ → tải lại.
 document.addEventListener('visibilitychange', () => {

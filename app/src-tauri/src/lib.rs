@@ -31,12 +31,14 @@ fn vault_init() -> Result<(), String> {
     let store = apple_native_keyring_store::protected::Store::new();
     #[cfg(target_os = "android")]
     let store = android_native_keyring_store::Store::new();
-    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+    #[cfg(target_os = "windows")]
+    let store = windows_native_keyring_store::Store::new();
+    #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "windows"))]
     {
         keyring_core::set_default_store(store.map_err(|e| e.to_string())?);
         Ok(())
     }
-    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "windows")))]
     Err("hệ điều hành này chưa có kho khoá".into())
 }
 
@@ -94,8 +96,17 @@ impl Core {
                 Some(t) => bio::store(&self.app, t),
                 None => bio::remove(&self.app),
             };
-            if let Err(e) = r {
+            if let Err(e) = &r {
                 eprintln!("{e}");
+            }
+            // Không còn token (hết phiên, đăng xuất) hoặc cất vào mục sinh trắc hỏng: bỏ cờ Face ID, nếu không lần mở
+            // app sau sẽ khoá chờ Face ID rồi không tìm thấy mục (Keychain -25300).
+            if token.is_none() || r.is_err() {
+                let _ = std::fs::remove_file(&self.bio_file);
+                if let (Some(t), Err(_)) = (&token, &r) {
+                    let _ = vault_set(TOKEN, t);
+                    return;
+                }
             }
             vault_del(TOKEN);
         } else if self.vault {
@@ -146,11 +157,28 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 /// Mở khoá app: lấy token từ mục chỉ mở được bằng Face ID / vân tay / mật mã máy.
 #[tauri::command]
 async fn unlock(app: tauri::AppHandle, core: State<'_, Core>) -> Out {
-    let token = blocking(move || bio::load(&app, "Mở khoá iNIX")).await?;
-    core.cloud.lock().unwrap().token = Some(token);
-    core.locked.store(false, Ordering::SeqCst);
-    Ok(Value::Null)
+    match blocking(move || bio::load(&app, "Mở khoá iNIX")).await {
+        Ok(token) => {
+            core.cloud.lock().unwrap().token = Some(token);
+            core.locked.store(false, Ordering::SeqCst);
+            Ok(Value::Null)
+        }
+        // Người dùng bấm Huỷ: vẫn khoá, thử lại được.
+        Err(e) if e == bio::CANCELLED => Err(e),
+        // Mục sinh trắc không còn (Keychain -25300, máy đổi Face ID, cài lại app…): quên phiên, về màn đăng nhập.
+        Err(e) => {
+            eprintln!("mở khoá sinh trắc: {e}");
+            let _ = std::fs::remove_file(&core.bio_file);
+            core.locked.store(false, Ordering::SeqCst);
+            core.cloud.lock().unwrap().token = None;
+            vault_del(TOKEN);
+            Err(RELOGIN.into())
+        }
+    }
 }
+
+/// Giao diện nhận đúng chuỗi này thì chuyển về màn đăng nhập.
+const RELOGIN: &str = "Phiên đăng nhập bằng Face ID / vân tay không còn. Hãy đăng nhập lại, rồi bật lại trong Tài khoản.";
 
 /// Bật: xác thực một lần rồi chuyển token vào mục sinh trắc. Tắt: mở mục đó, trả token về kho khoá thường.
 #[tauri::command]
@@ -405,11 +433,12 @@ mod bio {
     use tauri_plugin_biometry::{AuthOptions, BiometryExt, DataOptions, GetDataOptions, SetDataOptions};
 
     const DOMAIN: &str = "vn.inix.smarthome";
+    pub const CANCELLED: &str = "đã huỷ";
     const NAME: &str = "session";
 
     fn err(e: impl std::fmt::Display) -> String {
         let e = e.to_string();
-        if e.to_lowercase().contains("cancel") { "đã huỷ".into() } else { format!("sinh trắc học: {e}") }
+        if e.to_lowercase().contains("cancel") { CANCELLED.into() } else { format!("sinh trắc học: {e}") }
     }
 
     /// (dùng được không, kiểu: 1 tự chọn (Android), 2 Touch ID, 3 Face ID)
@@ -440,6 +469,7 @@ mod bio {
 #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
 mod bio {
     const NO: &str = "máy này không hỗ trợ mở khoá bằng sinh trắc học";
+    pub const CANCELLED: &str = "đã huỷ";
     pub fn status(_: &tauri::AppHandle) -> (bool, u8) {
         (false, 0)
     }

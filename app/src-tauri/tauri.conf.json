@@ -9,7 +9,7 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "iNIX", "width": 420, "height": 860, "minWidth": 340, "minHeight": 560 }
+      { "title": "iNIX", "width": 1180, "height": 760, "minWidth": 320, "minHeight": 560, "center": true }
     ],
     "security": {
       "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'"

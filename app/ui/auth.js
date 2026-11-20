@@ -202,11 +202,26 @@ function viewLock() {
     <p class="switch-line"><button class="link" id="other">Đăng nhập tài khoản khác</button></p>
   </section>`;
   const unlock = document.getElementById('unlock');
-  unlock.onclick = () => busy(unlock, async () => {
-    await invoke('unlock');
-    S.locked = false;
-    route();
-  });
+  unlock.onclick = async () => {
+    unlock.disabled = true;
+    try {
+      await invoke('unlock');
+      S.locked = false;
+      haptic('success');
+      route();
+    } catch (e) {
+      const m = msgOf(e);
+      if (/huỷ|cancel/i.test(m)) return;
+      // Mục Face ID không còn (phiên hết hạn, đổi Face ID…): lõi đã quên phiên, về màn đăng nhập.
+      S.locked = false;
+      S.logged = false;
+      S.config.biometric = false;
+      nav('#/login', { replace: true });
+      toast(m);
+    } finally {
+      unlock.disabled = false;
+    }
+  };
   document.getElementById('other').onclick = async () => {
     await invoke('logout');
     S.logged = false;
