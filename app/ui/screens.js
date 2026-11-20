@@ -839,12 +839,26 @@ function drawScan() {
 // Tuya / Smart Life: GET /v1/me/tuya → {configured, demo, linked}; danh sách; đưa vào nhà qua một bo.
 // Mã QR đăng nhập Smart Life + hỏi trạng thái. Mỗi lần lấy mã mới thì vòng hỏi cũ dừng (tuyaRun); rời trang cũng dừng.
 let tuyaRun = 0;
-function tuyaQr(qr, seconds) {
+// Lấy mã QR đăng nhập Smart Life. Mã Tuya chỉ sống khoảng 3 phút và mã mới thay mã cũ, nên hết hạn thì tự lấy mã mới (tối đa
+// 3 lần) để người dùng không phải nhập lại; luôn nhắc lưu lại ảnh mới. Trả false nếu máy chủ từ chối (đã báo lỗi).
+async function tuyaLink(code, renew = 0) {
+  const p = await api('POST', '/v1/me/tuya/link', { user_code: code });
+  if (![200, 201].includes(p.status)) { toast(errOf(p)); return false; }
+  if (p.body?.linked) { haptic('success'); viewTuya(); return true; }
+  if (!PHOTO_RE.test(p.body?.qr_image || '')) { toast('Máy chủ chưa gửi mã QR, thử lại sau.'); return false; }
+  tuyaQr(p.body.qr_image, Number(p.body.expires_in) || 180, code, renew);
+  return true;
+}
+function tuyaQr(qr, seconds, code, renew) {
   const run = ++tuyaRun, box = document.getElementById('tqr'), until = Date.now() + seconds * 1000;
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   box.innerHTML = `<div class="panel tqr"><img src="${esc(qr)}" alt="Mã QR đăng nhập Smart Life">
-    <p class="center">Mở app Smart Life, bấm nút quét ở góc trên rồi quét mã này. Đang dùng chính máy này thì lưu ảnh mã và quét bằng máy khác (iPad, điện thoại người nhà).</p>
-    <p class="center small muted" id="tleft">Còn ${seconds} giây</p>
-    <div class="actions"><button type="button" class="wide" id="tsave">Lưu ảnh mã QR</button></div></div>`;
+    <p class="center"><b id="tleft">Quét trong ${mmss(seconds)}</b></p>
+    <ol class="tsteps"><li>Bấm <b>Lưu ảnh mã QR</b> (hoặc quét bằng máy khác).</li>
+      <li>Mở app Smart Life, bấm nút quét ở góc trên, chọn <b>ảnh vừa lưu</b>.</li>
+      <li>Bấm <b>Xác nhận đăng nhập</b> rồi quay lại iNIX.</li></ol>
+    ${renew ? '<p class="small muted center">Đây là mã mới, ảnh lưu trước đó không dùng được nữa.</p>' : ''}
+    <div class="actions"><button type="button" class="primary wide" id="tsave">Lưu ảnh mã QR</button></div></div>`;
   document.activeElement?.blur(); // ẩn bàn phím
   box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   document.getElementById('tsave').onclick = async () => {
@@ -859,8 +873,12 @@ function tuyaQr(qr, seconds) {
     if (run !== tuyaRun || !box.isConnected) return;
     const left = Math.round((until - Date.now()) / 1000);
     if (r?.body?.state === 'linked') { haptic('success'); toast('Đã liên kết Smart Life.'); return viewTuya(); }
-    if (r?.body?.state === 'expired' || left <= 0) { box.innerHTML = '<p class="center muted">Mã QR đã hết hạn. Bấm "Lấy mã QR" để lấy mã mới.</p>'; return; }
-    document.getElementById('tleft').textContent = `Còn ${left} giây`;
+    if (r?.body?.state === 'expired' || left <= 0) {
+      if (renew < 3) return void tuyaLink(code, renew + 1);
+      box.innerHTML = '<p class="center muted">Mã QR đã hết hạn. Bấm "Lấy mã QR" để thử lại.</p>';
+      return;
+    }
+    document.getElementById('tleft').textContent = `Quét trong ${mmss(left)}`;
     setTimeout(tick, 2000);
   };
   setTimeout(tick, 2000);
@@ -886,11 +904,7 @@ async function viewTuya() {
     <div id="tqr"></div>`;
     document.getElementById('tlink').onsubmit = async (ev) => {
       ev.preventDefault();
-      const p = await api('POST', '/v1/me/tuya/link', { user_code: document.getElementById('tcode').value.trim() });
-      if (![200, 201].includes(p.status)) return toast(errOf(p));
-      if (p.body?.linked) { haptic('success'); return viewTuya(); }
-      if (!PHOTO_RE.test(p.body?.qr_image || '')) return toast('Máy chủ chưa gửi mã QR, thử lại sau.');
-      tuyaQr(p.body.qr_image, Number(p.body.expires_in) || 180);
+      tuyaLink(document.getElementById('tcode').value.trim());
     };
     return;
   }
