@@ -36,6 +36,8 @@ pub const HOME_ROUTES: &[Route] = &[
     Route { method: "POST", path: "/v1/homes/{home}/members", roles: PEOPLE },
     Route { method: "DELETE", path: "/v1/homes/{home}/members/{user}", roles: PEOPLE },
     Route { method: "POST", path: "/v1/homes/{home}/rooms", roles: MANAGE },
+    Route { method: "PATCH", path: "/v1/homes/{home}/rooms/{room}", roles: MANAGE },
+    Route { method: "DELETE", path: "/v1/homes/{home}/rooms/{room}", roles: MANAGE },
     Route { method: "POST", path: "/v1/homes/{home}/devices/claim", roles: MANAGE },
     Route { method: "PATCH", path: "/v1/homes/{home}/devices/{device}", roles: MANAGE },
     Route { method: "DELETE", path: "/v1/homes/{home}/devices/{device}", roles: PEOPLE },
@@ -61,6 +63,8 @@ fn home_handler(r: &Route) -> MethodRouter<App> {
         ("POST", "/v1/homes/{home}/members") => post(member_add),
         ("DELETE", "/v1/homes/{home}/members/{user}") => delete(member_remove),
         ("POST", "/v1/homes/{home}/rooms") => post(room_add),
+        ("PATCH", "/v1/homes/{home}/rooms/{room}") => patch(room_edit),
+        ("DELETE", "/v1/homes/{home}/rooms/{room}") => delete(room_remove),
         ("POST", "/v1/homes/{home}/devices/claim") => post(device_claim),
         ("PATCH", "/v1/homes/{home}/devices/{device}") => patch(device_edit),
         ("DELETE", "/v1/homes/{home}/devices/{device}") => delete(device_release),
@@ -491,6 +495,37 @@ async fn room_add(State(app): State<App>, Extension(c): Extension<Ctx>, Json(b):
         .fetch_one(&app.db)
         .await?;
     Ok((StatusCode::CREATED, Json(json!({"id": id, "name": name, "floor": floor}))).into_response())
+}
+
+async fn room_edit(
+    State(app): State<App>,
+    Extension(c): Extension<Ctx>,
+    Path(p): Path<HashMap<String, String>>,
+    Json(b): Json<Value>,
+) -> R {
+    let room = room_of(&app, c.home, p["room"].parse().ok()).await.map_err(|_| E::new(StatusCode::NOT_FOUND, "không có phòng này"))?;
+    let room = room.ok_or_else(|| E::new(StatusCode::NOT_FOUND, "không có phòng này"))?;
+    if let Some(name) = b["name"].as_str() {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(bad("cần tên phòng"));
+        }
+        sqlx::query("UPDATE rooms SET name = $2 WHERE id = $1").bind(room).bind(name).execute(&app.db).await?;
+    }
+    if let Some(floor) = b["floor"].as_i64() {
+        sqlx::query("UPDATE rooms SET floor = $2 WHERE id = $1").bind(room).bind(floor as i32).execute(&app.db).await?;
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Xoá phòng; bo trong phòng về "chưa xếp phòng" (khoá ngoại ON DELETE SET NULL).
+async fn room_remove(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p): Path<HashMap<String, String>>) -> R {
+    let room: i64 = p["room"].parse().map_err(|_| E::new(StatusCode::NOT_FOUND, "không có phòng này"))?;
+    let gone = sqlx::query("DELETE FROM rooms WHERE id = $1 AND home_id = $2").bind(room).bind(c.home).execute(&app.db).await?;
+    if gone.rows_affected() == 0 {
+        return Err(E::new(StatusCode::NOT_FOUND, "không có phòng này"));
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// room_id phải thuộc đúng nhà.

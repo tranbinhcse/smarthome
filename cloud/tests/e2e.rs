@@ -397,7 +397,7 @@ async fn isolation_sweep_over_every_home_route() {
     for r in HOME_ROUTES {
         assert!(r.path.starts_with("/v1/homes/{home}"), "{}", r.path);
         assert!(!r.roles.is_empty(), "route {} không khai báo vai trò", r.path);
-        let path = r.path.replace("{home}", &home.to_string()).replace("{device}", &dev).replace("{user}", "1").replace("{cmd}", "1").replace("{code}", "1").replace("{scene}", "1");
+        let path = r.path.replace("{home}", &home.to_string()).replace("{device}", &dev).replace("{user}", "1").replace("{cmd}", "1").replace("{code}", "1").replace("{scene}", "1").replace("{room}", "1");
 
         let (s, _) = t.call(r.method, &path, None, json!({})).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "{} {path} không đăng nhập", r.method);
@@ -757,4 +757,29 @@ async fn seed_data_works_for_every_role() {
     // Bo giả lập dùng được secret trong dữ liệu thử.
     let d0 = &data["devices"][0];
     assert!(t.board(d0["id"].as_str().unwrap(), d0["secret"].as_str().unwrap()).await.is_ok());
+}
+
+#[tokio::test]
+async fn rooms_can_be_renamed_and_removed_within_their_home() {
+    let t = setup().await;
+    let (_, a) = t.user("a@nha.vn").await;
+    let (_, b) = t.user("b@nha.vn").await;
+    let (home_a, home_b) = (t.home(&a).await, t.home(&b).await);
+    let (_, v) = t.call("POST", &format!("/v1/homes/{home_a}/rooms"), Some(&a), json!({"name": "Phòng khách", "floor": 1})).await;
+    let room = v["id"].as_i64().unwrap();
+    let (dev, _, code) = t.device("sensor").await;
+    t.call("POST", &format!("/v1/homes/{home_a}/devices/claim"), Some(&a), json!({"device_id": dev, "claim_code": code, "room_id": room})).await;
+
+    let path = format!("/v1/homes/{home_a}/rooms/{room}");
+    assert_eq!(t.call("PATCH", &path, Some(&a), json!({"name": "Phòng sinh hoạt", "floor": 2})).await.0, StatusCode::NO_CONTENT);
+    let (_, v) = t.call("GET", &format!("/v1/homes/{home_a}"), Some(&a), Value::Null).await;
+    assert_eq!((v["rooms"][0]["name"].as_str(), v["rooms"][0]["floor"].as_i64()), (Some("Phòng sinh hoạt"), Some(2)));
+    // Phòng của nhà A gọi qua nhà B (B là chủ nhà B): không thấy.
+    let other = format!("/v1/homes/{home_b}/rooms/{room}");
+    assert_eq!(t.call("PATCH", &other, Some(&b), json!({"name": "x"})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(t.call("DELETE", &other, Some(&b), Value::Null).await.0, StatusCode::NOT_FOUND);
+
+    assert_eq!(t.call("DELETE", &path, Some(&a), Value::Null).await.0, StatusCode::NO_CONTENT);
+    let (_, v) = t.call("GET", &format!("/v1/homes/{home_a}/state"), Some(&a), Value::Null).await;
+    assert_eq!(v["devices"][0]["room_id"], Value::Null, "bo về chưa xếp phòng");
 }
