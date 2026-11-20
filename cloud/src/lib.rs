@@ -4,6 +4,7 @@
 pub mod api;
 pub mod auth;
 pub mod devlink;
+pub mod seed;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

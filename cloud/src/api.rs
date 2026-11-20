@@ -45,6 +45,11 @@ pub const HOME_ROUTES: &[Route] = &[
     Route { method: "DELETE", path: "/v1/homes/{home}/devices/{device}/ir-codes/{code}", roles: MANAGE },
     Route { method: "POST", path: "/v1/homes/{home}/devices/{device}/commands", roles: ALL },
     Route { method: "GET", path: "/v1/homes/{home}/commands/{cmd}", roles: ALL },
+    Route { method: "GET", path: "/v1/homes/{home}/scenes", roles: ALL },
+    Route { method: "POST", path: "/v1/homes/{home}/scenes", roles: MANAGE },
+    Route { method: "PATCH", path: "/v1/homes/{home}/scenes/{scene}", roles: MANAGE },
+    Route { method: "DELETE", path: "/v1/homes/{home}/scenes/{scene}", roles: MANAGE },
+    Route { method: "POST", path: "/v1/homes/{home}/scenes/{scene}/run", roles: ALL },
 ];
 
 fn home_handler(r: &Route) -> MethodRouter<App> {
@@ -65,6 +70,11 @@ fn home_handler(r: &Route) -> MethodRouter<App> {
         ("DELETE", "/v1/homes/{home}/devices/{device}/ir-codes/{code}") => delete(ir_remove),
         ("POST", "/v1/homes/{home}/devices/{device}/commands") => post(command_send),
         ("GET", "/v1/homes/{home}/commands/{cmd}") => get(command_get),
+        ("GET", "/v1/homes/{home}/scenes") => get(scene_list),
+        ("POST", "/v1/homes/{home}/scenes") => post(scene_add),
+        ("PATCH", "/v1/homes/{home}/scenes/{scene}") => patch(scene_edit),
+        ("DELETE", "/v1/homes/{home}/scenes/{scene}") => delete(scene_remove),
+        ("POST", "/v1/homes/{home}/scenes/{scene}/run") => post(scene_run),
         _ => unreachable!("route {} {} chưa có handler", r.method, r.path),
     }
 }
@@ -78,6 +88,7 @@ pub fn router(app: App) -> Router {
         .route("/v1/homes", get(homes_list).post(home_create))
         .route("/v1/admin/devices", post(admin_device_add))
         .route("/v1/admin/devices/{device}/block", post(admin_device_block))
+        .route("/v1/admin/users", post(admin_user_add))
         .merge(crate::auth::routes());
     for route in HOME_ROUTES {
         let guard = from_fn_with_state((app.clone(), route.roles), home_guard);
@@ -612,7 +623,12 @@ async fn command_send(
 ) -> R {
     let device = &p["device"];
     device_in_home(&app, c.home, device).await?;
-    let action = b["do"].as_str().unwrap_or_default();
+    let id = send_command(&app, &c, device, b["do"].as_str().unwrap_or_default(), b.get("args").cloned()).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"id": id}))).into_response())
+}
+
+/// Ghi lệnh và gửi xuống bo (bo phải thuộc nhà, đã kiểm ở người gọi). Trả id lệnh; 409 khi bo mất kết nối.
+async fn send_command(app: &App, c: &Ctx, device: &str, action: &str, args: Option<Value>) -> Result<i64, E> {
     if action.is_empty() {
         return Err(bad("cần do"));
     }
@@ -620,7 +636,7 @@ async fn command_send(
     if !app.connected(device) {
         return Err(offline());
     }
-    let body = json!({"do": action, "args": b.get("args").cloned().unwrap_or(json!({}))});
+    let body = json!({"do": action, "args": args.unwrap_or(json!({}))});
     let id: i64 = sqlx::query_scalar("INSERT INTO commands (home_id, device_id, user_id, body) VALUES ($1, $2, $3, $4) RETURNING id")
         .bind(c.home)
         .bind(device)
@@ -632,7 +648,7 @@ async fn command_send(
     if !app.send(device, &format!("v1/d/{device}/cmd"), msg.to_string().into_bytes()) {
         return Err(offline());
     }
-    Ok((StatusCode::ACCEPTED, Json(json!({"id": id}))).into_response())
+    Ok(id)
 }
 
 async fn command_get(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p): Path<HashMap<String, String>>) -> R {
@@ -759,4 +775,136 @@ async fn ir_remove(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p)
         return Err(E::new(StatusCode::NOT_FOUND, "không có mã này"));
     }
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+// ---------- kịch bản ----------
+
+/// Kiểm danh sách bước: tối đa 50 bước, mỗi bước có `device` thuộc nhà và `do`; `args` là object nếu có.
+async fn scene_steps(app: &App, home: i64, v: &Value) -> Result<Value, E> {
+    let steps = v.as_array().ok_or_else(|| bad("steps phải là danh sách"))?;
+    if steps.is_empty() || steps.len() > 50 {
+        return Err(bad("kịch bản cần 1–50 bước"));
+    }
+    let mut out = Vec::new();
+    for st in steps {
+        let device = st["device"].as_str().unwrap_or_default();
+        let action = st["do"].as_str().unwrap_or_default();
+        if action.is_empty() || !(st["args"].is_null() || st["args"].is_object()) {
+            return Err(bad("mỗi bước cần do và args dạng object"));
+        }
+        device_in_home(app, home, device).await.map_err(|_| bad("bước có thiết bị không thuộc nhà này"))?;
+        out.push(json!({"device": device, "do": action, "args": st.get("args").cloned().filter(|a| !a.is_null()).unwrap_or(json!({}))}));
+    }
+    Ok(Value::Array(out))
+}
+
+async fn scene_list(State(app): State<App>, Extension(c): Extension<Ctx>) -> R {
+    let rows: Vec<(i64, String, String, Value)> =
+        sqlx::query_as("SELECT id, name, icon, steps FROM scenes WHERE home_id = $1 ORDER BY id").bind(c.home).fetch_all(&app.db).await?;
+    let scenes: Vec<Value> =
+        rows.into_iter().map(|(id, name, icon, steps)| json!({"id": id, "name": name, "icon": icon, "steps": steps})).collect();
+    ok(json!({"scenes": scenes}))
+}
+
+async fn scene_add(State(app): State<App>, Extension(c): Extension<Ctx>, Json(b): Json<Value>) -> R {
+    let name = b["name"].as_str().unwrap_or_default().trim();
+    if name.is_empty() || name.chars().count() > 64 {
+        return Err(bad("cần tên kịch bản (tối đa 64 ký tự)"));
+    }
+    let steps = scene_steps(&app, c.home, &b["steps"]).await?;
+    let id: i64 = sqlx::query_scalar("INSERT INTO scenes (home_id, name, icon, steps) VALUES ($1, $2, $3, $4) RETURNING id")
+        .bind(c.home)
+        .bind(name)
+        .bind(b["icon"].as_str().unwrap_or_default())
+        .bind(&steps)
+        .fetch_one(&app.db)
+        .await?;
+    Ok((StatusCode::CREATED, Json(json!({"id": id}))).into_response())
+}
+
+async fn scene_id(app: &App, home: i64, p: &HashMap<String, String>) -> Result<i64, E> {
+    let id: i64 = p["scene"].parse().map_err(|_| bad("id kịch bản sai"))?;
+    let found: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM scenes WHERE id = $1 AND home_id = $2").bind(id).bind(home).fetch_optional(&app.db).await?;
+    found.ok_or_else(|| E::new(StatusCode::NOT_FOUND, "không có kịch bản này"))
+}
+
+async fn scene_edit(
+    State(app): State<App>,
+    Extension(c): Extension<Ctx>,
+    Path(p): Path<HashMap<String, String>>,
+    Json(b): Json<Value>,
+) -> R {
+    let id = scene_id(&app, c.home, &p).await?;
+    if let Some(name) = b["name"].as_str() {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 64 {
+            return Err(bad("cần tên kịch bản (tối đa 64 ký tự)"));
+        }
+        sqlx::query("UPDATE scenes SET name = $2 WHERE id = $1").bind(id).bind(name).execute(&app.db).await?;
+    }
+    if let Some(icon) = b["icon"].as_str() {
+        sqlx::query("UPDATE scenes SET icon = $2 WHERE id = $1").bind(id).bind(icon).execute(&app.db).await?;
+    }
+    if !b["steps"].is_null() {
+        let steps = scene_steps(&app, c.home, &b["steps"]).await?;
+        sqlx::query("UPDATE scenes SET steps = $2 WHERE id = $1").bind(id).bind(&steps).execute(&app.db).await?;
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn scene_remove(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p): Path<HashMap<String, String>>) -> R {
+    let id = scene_id(&app, c.home, &p).await?;
+    sqlx::query("DELETE FROM scenes WHERE id = $1").bind(id).execute(&app.db).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Chạy kịch bản: gửi từng bước; bước lỗi (bo mất kết nối, bo đã rời nhà) không chặn các bước khác.
+async fn scene_run(State(app): State<App>, Extension(c): Extension<Ctx>, Path(p): Path<HashMap<String, String>>) -> R {
+    let id = scene_id(&app, c.home, &p).await?;
+    let steps: Value = sqlx::query_scalar("SELECT steps FROM scenes WHERE id = $1").bind(id).fetch_one(&app.db).await?;
+    let mut results = Vec::new();
+    for st in steps.as_array().cloned().unwrap_or_default() {
+        let device = st["device"].as_str().unwrap_or_default().to_string();
+        let r = match device_in_home(&app, c.home, &device).await {
+            Err(_) => Err("thiết bị không còn trong nhà".to_string()),
+            Ok(()) => send_command(&app, &c, &device, st["do"].as_str().unwrap_or_default(), st.get("args").cloned()).await.map_err(|e| e.1),
+        };
+        results.push(match r {
+            Ok(cmd) => json!({"device": device, "do": st["do"], "command": cmd}),
+            Err(err) => json!({"device": device, "do": st["do"], "error": err}),
+        });
+    }
+    ok(json!({"scene": id, "results": results}))
+}
+
+// ---------- tài khoản do nhân viên iNIX tạo ----------
+
+/// Tạo tài khoản (hỗ trợ khách hàng, tài khoản thử). Cần email + mật khẩu, hoặc số điện thoại (đăng nhập bằng OTP).
+async fn admin_user_add(State(app): State<App>, h: HeaderMap, Json(b): Json<Value>) -> R {
+    admin_ok(&app, &h)?;
+    let email = if b["email"].is_null() { None } else { Some(email_of(&b)?) };
+    let phone = if b["phone"].is_null() { None } else { Some(crate::auth::phone_of(&b)?) };
+    let pass = b["password"].as_str().map(str::to_string);
+    if email.is_none() && phone.is_none() {
+        return Err(bad("cần email hoặc số điện thoại"));
+    }
+    if email.is_some() && !pass.as_ref().is_some_and(|p| p.chars().count() >= 8) {
+        return Err(bad("tài khoản email cần mật khẩu ít nhất 8 ký tự"));
+    }
+    let hash = match pass {
+        Some(p) => Some(hash_password(p).await?),
+        None => None,
+    };
+    let id: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO users (email, phone, name, pass) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING id",
+    )
+    .bind(&email)
+    .bind(&phone)
+    .bind(b["name"].as_str().unwrap_or_default())
+    .bind(hash)
+    .fetch_optional(&app.db)
+    .await?;
+    let id = id.ok_or_else(|| E::new(StatusCode::CONFLICT, "email hoặc số điện thoại đã có tài khoản"))?;
+    Ok((StatusCode::CREATED, Json(json!({"id": id, "email": email, "phone": phone}))).into_response())
 }

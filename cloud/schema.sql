@@ -129,3 +129,14 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS phone text UNIQUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS webauthn_id text UNIQUE;
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS local_key bytea;      -- trước 9b668e1
 ALTER TABLE devices ADD COLUMN IF NOT EXISTS key_ver int NOT NULL DEFAULT 0;
+
+-- Kịch bản một chạm: danh sách bước [{device, do, args}] gửi lần lượt như lệnh thường.
+CREATE TABLE IF NOT EXISTS scenes (
+  id         bigserial PRIMARY KEY,
+  home_id    bigint NOT NULL REFERENCES homes ON DELETE CASCADE,
+  name       text NOT NULL,
+  icon       text NOT NULL DEFAULT '',
+  steps      jsonb NOT NULL DEFAULT '[]',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS scenes_home ON scenes (home_id);
