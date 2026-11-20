@@ -333,7 +333,7 @@ p.notice { padding: 10px 14px; }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 @media (min-width: 640px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.tile { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 14px; min-height: 178px; display: flex; flex-direction: column; cursor: pointer; overflow: hidden; }
+.tile { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 14px; min-height: 150px; display: flex; flex-direction: column; cursor: pointer; overflow: hidden; }
 .tile.on { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 13%, var(--surface)), var(--surface) 70%); border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
 .tile.lost { opacity: .62; }
 .tile.alarm-tile { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--surface)); }
@@ -346,8 +346,9 @@ p.notice { padding: 10px 14px; }
 .glow { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
 .glow .ico { width: 30px; height: 30px; }
 .tile.on .glow, .stage.on .glow { background: var(--accent-soft); color: var(--accent); box-shadow: 0 0 28px color-mix(in srgb, var(--accent) 35%, transparent); }
-.tile-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--muted); min-height: 32px; }
-.tile-foot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Dòng trạng thái ở đáy ô: ẩn khỏi mắt (chủ nhà muốn ô gọn), vẫn để trình đọc màn hình đọc. */
+.tile-foot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tile-head .lostx { color: var(--bad); font-weight: 600; }
 .switch { cursor: pointer; }
 span.switch { display: inline-block; }
 
@@ -549,7 +550,6 @@ button.tile-art { border: 0; background: none; padding: 8px 0; min-height: 0; wi
 button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9); }
 .tile .glow { width: 76px; height: 76px; }
 .tile .glow .ico { width: 34px; height: 34px; }
-.tile-foot { min-height: 22px; }
 @media (prefers-reduced-motion: reduce) { .tile-art .glow, .tile-art .ring { transition: none; } }
 
 /* ---------- mọi cỡ màn: màn ngoài máy gập, điện thoại, màn trong, iPad, desktop ---------- */
@@ -568,7 +568,7 @@ button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9
   .hero-stats { gap: 10px; }
   .hero-stats b { font-size: 17px; }
   .tiles { gap: 8px; }
-  .tile { padding: 11px; min-height: 160px; border-radius: 18px; }
+  .tile { padding: 11px; min-height: 136px; border-radius: 18px; }
   .tile .glow { width: 62px; height: 62px; }
   .ring { width: 86px; height: 86px; }
   .ring b { font-size: 22px; }
