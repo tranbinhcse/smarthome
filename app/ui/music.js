@@ -24,6 +24,8 @@ function cleanZone(z) {
     track: t && { id: mid(String(t.id ?? '')), uri: mid(t.uri), title: mstr(t.title), artist: mstr(t.artist), album: mstr(t.album),
       duration: num(t.duration_s), art: t.has_art === true, liked: t.liked === true },
     position: num(z.position_s, 0), at: num(z.at, Date.now() / 1000),
+    // Loa trong phòng (máy chủ gửi `things`): dùng cho mục chọn nguồn phát.
+    thing: idNum(Array.isArray(z.things) ? (typeof z.things[0] === 'object' ? z.things[0]?.id : z.things[0]) : null),
   };
 }
 const cleanItem = (it) => (it && M_KINDS.includes(it.kind) && mid(it.id) ? { kind: it.kind, id: mid(it.id), uri: mid(it.uri),
@@ -59,9 +61,13 @@ function mpos(z) {
 const mtime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const mfrac = (z) => (z.track?.duration ? Math.min(100, (mpos(z) / z.track.duration) * 100) : 0);
 const playBtn = (z, cls = 'mbtn') => `<button class="${cls}" data-mdo="${z.state === 'playing' ? 'pause' : 'play'}" data-mroom="${z.room}" aria-label="${z.state === 'playing' ? 'Tạm dừng' : 'Phát'} ${esc(roomName(z.room))}">${I[z.state === 'playing' ? 'pause' : 'play']}</button>`;
-const heart = (z, cls = 'mbtn mheart') => (z.local || !z.track?.id ? '' : `<button class="${cls}${z.track.liked ? ' on' : ''}" data-mdo="${z.track.liked ? 'unlike' : 'like'}" data-mroom="${z.room}" aria-pressed="${z.track.liked}" aria-label="${z.track.liked ? 'Bỏ thích' : 'Thích'} bài này">${I.heart}</button>`);
+const heart = (z, cls = 'mbtn mheart') => (z.local || !linked() || !z.track?.id ? '' : `<button class="${cls}${z.track.liked ? ' on' : ''}" data-mdo="${z.track.liked ? 'unlike' : 'like'}" data-mroom="${z.room}" aria-pressed="${z.track.liked}" aria-label="${z.track.liked ? 'Bỏ thích' : 'Thích'} bài này">${I.heart}</button>`);
 const artAttr = (kind, id) => (id ? ` data-art="${esc(kind)}:${esc(id)}"` : '');
-const zoneArt = (z) => (z.track?.art ? artAttr('track', z.track.id) : '');
+// Bìa bài đang phát ở phòng: …/music/art/room/{phòng}; đổi bài thì đổi khoá nhớ (data-artv).
+const zoneArt = (z) => (z.track?.art && !z.local ? ` data-art="room:${esc(z.room)}" data-artv="${esc(z.track.id)}"` : '');
+const linked = () => spotify() && S.music.linked;
+// Tên hiện ở thẻ/trình phát: bài đang phát, không có thì tên loa của phòng (máy chủ chưa nối Spotify vẫn điều khiển loa).
+const zoneTitle = (z) => z.track?.title || findThing(z.thing)?.name || z.device || `Loa ${roomName(z.room)}`;
 const eq = '<i class="eq"><i></i><i></i><i></i></i>';
 
 // Thanh đang phát (Trang chủ, phòng, trang Nhạc): bìa, tên bài, phòng, thích, phát/tạm dừng, tiến độ mảnh.
@@ -69,7 +75,7 @@ function musicCard(z, others = []) {
   const t = z.track;
   return `<div class="mcard ${z.state}" data-mopen="${z.room}">
     <span class="mart"${zoneArt(z)}>${I.music}${z.state === 'playing' ? eq : ''}</span>
-    <span class="mtxt"><b>${esc(t?.title || 'Chưa phát nhạc')}</b><span>${esc([t?.artist, roomName(z.room)].filter(Boolean).join(' · '))}</span></span>
+    <span class="mtxt"><b>${esc(zoneTitle(z))}</b><span>${esc([t?.artist, roomName(z.room)].filter(Boolean).join(' · '))}</span></span>
     ${heart(z)}${playBtn(z, 'mbtn mmain')}
     <i class="mbar"><i data-mprog="${z.room}" style="width:${mfrac(z).toFixed(1)}%"></i></i>
   </div>${others.length ? `<div class="hscroll mothers">${others.map((o) => `<button class="chip" data-mopen="${o.room}">${I.music}${esc(roomName(o.room))}</button>`).join('')}</div>` : ''}`;
@@ -167,24 +173,25 @@ function waveHtml(z) {
   }).join('')}${z.track?.duration ? `<input type="range" min="0" max="${Math.round(z.track.duration)}" value="${Math.round(mpos(z))}" data-mseek="${z.room}" aria-label="Vị trí trong bài">` : ''}</div>`;
 }
 function playerHtml(z, zones) {
-  const t = z.track, playing = z.state === 'playing', sp = !z.local;
+  // sp: máy chủ lo nhạc (chuyển bài được qua bo/loa); ls: đã liên kết Spotify (trộn, lặp, thích, tua, chuyển phòng, Tiếp theo).
+  const t = z.track, playing = z.state === 'playing', sp = !z.local, ls = sp && linked();
   const nextRepeat = { off: 'context', context: 'track', track: 'off' }[z.repeat];
   return `<header class="np-head"><button class="iconbtn cancel" aria-label="Đóng">${I.down}</button><b>Đang phát</b>
     <button class="iconbtn" data-mpickopen aria-label="Chọn phòng phát">${I.speaker}</button></header>
   <div class="np-disc${playing && t?.art ? ' spin' : ''}"><span class="np-art"${zoneArt(z)}>${I.music}</span></div>
-  <div class="np-title"><div class="grow"><b>${esc(t?.title || 'Chưa phát nhạc')}</b><span>${esc([t?.artist, roomName(z.room)].filter(Boolean).join(' · '))}</span></div>${heart(z, 'iconbtn mheart')}</div>
-  ${t?.duration ? `${waveHtml(z)}<div class="ptimes"><span data-mel="${z.room}">${mtime(mpos(z))}</span><span>${mtime(t.duration)}</span></div>` : ''}
-  ${z.local ? localExtras(z) : ''}
-  <div class="pctl">${z.local ? localSkip(z, 'prev') : ''}${sp ? `<button class="${z.shuffle ? 'on' : ''}" data-mdo="shuffle" data-mval="${!z.shuffle}" data-mroom="${z.room}" aria-pressed="${z.shuffle}" aria-label="Trộn bài">${I.shuffle}</button>
-    <button data-mdo="prev" data-mroom="${z.room}" aria-label="Bài trước">${I.prev}</button>` : ''}${playBtn(z, 'pmain')}${sp ? `<button data-mdo="next" data-mroom="${z.room}" aria-label="Bài tiếp">${I.next}</button>
+  <div class="np-title"><div class="grow"><b>${esc(zoneTitle(z))}</b><span>${esc([t?.artist, roomName(z.room)].filter(Boolean).join(' · '))}</span></div>${heart(z, 'iconbtn mheart')}</div>
+  ${t?.duration && ls ? `${waveHtml(z)}<div class="ptimes"><span data-mel="${z.room}">${mtime(mpos(z))}</span><span>${mtime(t.duration)}</span></div>` : ''}
+  ${z.thing != null ? localExtras(z) : ''}
+  <div class="pctl">${z.local ? localSkip(z, 'prev') : ''}${ls ? `<button class="${z.shuffle ? 'on' : ''}" data-mdo="shuffle" data-mval="${!z.shuffle}" data-mroom="${z.room}" aria-pressed="${z.shuffle}" aria-label="Trộn bài">${I.shuffle}</button>` : ''}${sp ? `
+    <button data-mdo="prev" data-mroom="${z.room}" aria-label="Bài trước">${I.prev}</button>` : ''}${playBtn(z, 'pmain')}${sp ? `<button data-mdo="next" data-mroom="${z.room}" aria-label="Bài tiếp">${I.next}</button>` : ''}${ls ? `
     <button class="${z.repeat !== 'off' ? 'on' : ''}${z.repeat === 'track' ? ' one' : ''}" data-mdo="repeat" data-mval="${nextRepeat}" data-mroom="${z.room}" aria-label="Lặp lại: ${{ off: 'tắt', context: 'cả danh sách', track: 'một bài' }[z.repeat]}">${I.repeat}</button>` : ''}${z.local ? localSkip(z, 'next') : ''}</div>
 
   <div class="pvol"><span>${I.speaker}</span><input type="range" min="0" max="100" value="${z.volume}" data-mvol="${z.room}" aria-label="Âm lượng ${esc(roomName(z.room))}"><b data-mvolv="${z.room}">${z.volume}%</b></div>
   <div class="np-rooms" hidden>${zones.length > 1 ? `<h3 class="psub">Phát ở phòng khác</h3><ul class="list pzones">${zones.filter((x) => x.room !== z.room).map((x) => `<li>
     <div class="grow"><div class="row between"><h3>${esc(roomName(x.room))}</h3><span class="tag">${esc(x.state === 'playing' ? x.track?.title || 'Đang phát' : 'Không phát')}</span></div>
     <div class="pvol"><span>${I.speaker}</span><input type="range" min="0" max="100" value="${x.volume}" data-mvol="${x.room}" aria-label="Âm lượng ${esc(roomName(x.room))}"><b data-mvolv="${x.room}">${x.volume}%</b></div></div>
-    ${sp ? `<button class="mbtn" data-mdo="transfer" data-mroom="${x.room}" aria-label="Chuyển nhạc sang ${esc(roomName(x.room))}">${I.next}</button>` : ''}${playBtn(x)}</li>`).join('')}</ul>` : '<p class="muted small">Chỉ có một phòng có loa.</p>'}</div>
-  ${sp ? '<div class="np-queue" data-mqueue></div>' : ''}`;
+    ${ls ? `<button class="mbtn" data-mdo="transfer" data-mroom="${x.room}" aria-label="Chuyển nhạc sang ${esc(roomName(x.room))}">${I.next}</button>` : ''}${playBtn(x)}</li>`).join('')}</ul>` : '<p class="muted small">Chỉ có một phòng có loa.</p>'}</div>
+  ${ls ? '<div class="np-queue" data-mqueue></div>' : ''}`;
 }
 // Loa trong nhà (chưa có Spotify qua máy chủ): nguồn phát, và với loa hồng ngoại thì bài trước/tiếp, tắt tiếng bằng nút đã
 // học. Nút dùng chung bộ xử lý data-set / data-press của thiết bị (cha có data-thing).
@@ -220,7 +227,7 @@ function drawPlayer() {
   musicArt();
 }
 async function loadQueue(room) {
-  if (!spotify()) return;
+  if (!linked()) return;
   const r = await api('GET', `/v1/homes/${S.home.id}/music/queue?room_id=${room}`).catch(() => null);
   const items = r?.status === 200 && Array.isArray(r.body?.items) ? r.body.items.map(cleanItem).filter(Boolean).slice(0, 10) : [];
   const el = document.querySelector('[data-mqueue]');
@@ -282,13 +289,14 @@ async function musicArt() {
   for (const el of document.querySelectorAll('[data-art]')) {
     const key = el.dataset.art;
     const [kind, id] = key.split(':');
-    if (!M_KINDS.includes(kind) || !mid(id)) continue;
-    if (!arts.has(key)) {
-      arts.set(key, null);
+    if (!(M_KINDS.includes(kind) || kind === 'room') || !mid(id)) continue;
+    const ck = `${key}:${el.dataset.artv || ''}`;
+    if (!arts.has(ck)) {
+      arts.set(ck, null);
       const r = await api('GET', `/v1/homes/${S.home.id}/music/art/${kind}/${id}`).catch(() => null);
-      arts.set(key, r?.status === 200 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.body?.image || '') ? r.body.image : null);
+      arts.set(ck, r?.status === 200 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.body?.image || '') ? r.body.image : null);
     }
-    const img = arts.get(key);
+    const img = arts.get(ck);
     if (!img || !el.isConnected) continue;
     el.style.backgroundImage = `url(${img})`;
     el.classList.add('shot');

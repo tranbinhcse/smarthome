@@ -102,8 +102,9 @@ async function askAI(text) {
   if (S.aiServer !== false) {
     const r = await api('POST', `/v1/homes/${S.home.id}/assistant`, { text, history }).catch(() => null);
     if (r?.status === 200 && typeof r.body?.reply === 'string') { S.aiServer = true; return r.body.reply.slice(0, 2000); }
+    // 404/405: máy chủ chưa có trợ lý (thôi hỏi); 503 chưa có khoá AI, 429 hỏi quá nhiều, mất mạng: lần này hiểu lệnh trên máy.
     if (unsupported(r)) S.aiServer = false;
-    else if (r) return errOf(r);
+    else if (r && ![503, 429].includes(r.status)) return errOf(r);
   }
   const scenes = await Promise.resolve(S.scenes || loadScenes()).catch(() => []);
   return runAsk(parseAsk(text, { things: S.things || [], rooms: S.home.rooms, scenes }));
