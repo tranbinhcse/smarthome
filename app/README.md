@@ -172,9 +172,15 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   lạnh; mở/khoá cửa (vẫn hỏi Face ID); chạy kịch bản; hỏi nhiệt độ, độ ẩm, không khí, thiết bị đang bật. Mic: nút đọc chính
   tả của bàn phím iOS/Android. Phép thử: `node tests/ai-intent.js ui` (quét mọi từ chỉ loại + câu thường gặp).
 - Thao tác nhanh: Trang chủ (màn rộng: đầu cột phải) và chi tiết phòng (kịch bản có điều khiển thiết bị trong phòng).
-- Thiết bị Tuya quanh đây (màn Tuya / Smart Life, nút Dò Bluetooth): lõi quét 8 giây, nhận Tuya theo dịch vụ 0xFD50/0xA201,
-  mã hãng 0x07D0 hoặc tên "TUYA…", đọc mã sản phẩm trong dữ liệu FD50 (`ble::tuya_of`, có test). Chỉ để biết thiết bị đã reset;
-  kích hoạt vẫn qua Smart Life.
+- Màn Thêm thiết bị → Dò, cùng lúc ba nguồn thật: (1) mạng nhà từ chính điện thoại (`lan_scan`, `src-tauri/src/lan.rs`): thử TCP
+  mọi địa chỉ /24 của Wi-Fi (bỏ 4G/VPN) trên cổng 6668 Tuya, 6053 ESPHome, 8000 Hikvision, 37777 Dahua, 554 RTSP, 80 + `/shelly`
+  Shelly, khoảng 8 giây (iOS cấm multicast/broadcast khi chưa có quyền riêng của Apple nên không dùng ONVIF WS-Discovery/mDNS);
+  đo thật 20/11/2026 trên mạng nhà: 7 Tuya + 5 camera Hikvision trong 8,2 s (`cargo test --lib lan::tests::live -- --ignored
+  --nocapture`). Chạm camera/ESPHome/Shelly điền sẵn form thêm (Hikvision: ISAPI cổng 80); Tuya mở màn liên kết Smart Life.
+  (2) Bluetooth điện thoại; (3) bo dò `discover` (cần firmware; máy chủ thử dùng bo giả lập nên kết quả bo ở đó là mẫu).
+- Màn Thêm thiết bị → Dò: một lượt quét Bluetooth 8 giây (`ble_scan`) ra cả bo iNIX lẫn thiết bị Tuya vừa reset (dịch vụ
+  0xFD50/0xA201, mã hãng 0x07D0 hoặc tên "TUYA…"; mã sản phẩm đọc từ dữ liệu FD50, `ble::tuya_of` có test), cùng danh sách bo dò
+  trong mạng nhà. Chạm thiết bị Tuya mở màn liên kết Smart Life (kích hoạt vẫn qua Smart Life vì đám mây Tuya cấp khoá).
 - Tuya / Smart Life (Khác → Tuya / Smart Life, API §13, feat/cloud 0d7a9d1): nhập Mã người dùng Smart Life → máy chủ trả
   ảnh QR → quét bằng app Smart Life (cùng máy thì "Lưu ảnh mã QR" qua bảng chia sẻ rồi quét bằng máy khác) → app hỏi
   `GET …/tuya/link` mỗi 2 giây tới khi liên kết / hết hạn (180 giây). Máy chủ chạy thử (demo) liên kết ngay. Sau đó chọn

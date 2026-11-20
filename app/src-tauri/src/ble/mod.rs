@@ -250,7 +250,7 @@ fn short_of(endpoint: &str) -> Option<u16> {
 }
 
 /// Mọi thiết bị BLE nghe được trong 8 giây (theo địa chỉ, bản tin mới nhất).
-async fn sweep() -> Result<Vec<tauri_plugin_blec::models::BleDevice>, String> {
+pub async fn sweep() -> Result<Vec<tauri_plugin_blec::models::BleDevice>, String> {
     use tauri_plugin_blec::models::ScanFilter;
     if !tauri_plugin_blec::check_permissions(true).await.map_err(ble_err)? {
         return Err("chưa được cấp quyền Bluetooth".into());
@@ -341,20 +341,6 @@ impl Ble {
         let address = found.ok_or_else(|| format!("không thấy {ble_name} quanh đây; hãy lại gần thiết bị"))?;
         h.connect(&address, tauri_plugin_blec::OnDisconnectHandler::None, false).await.map_err(ble_err)?;
         Ok(Ble { address, service })
-    }
-
-    /// Quét 8 giây, trả các bo iNIX đang quảng bá (bo mới chờ nạp Wi-Fi, hoặc bo mất mạng), mạnh nhất trước.
-    pub async fn scan() -> Result<Vec<(String, i16)>, String> {
-        let mut v: Vec<_> = sweep().await?.into_iter().filter(|d| d.name.starts_with("iNIX-")).map(|d| (d.name, d.rssi.unwrap_or(-100))).collect();
-        v.sort_by_key(|(_, r)| -r);
-        Ok(v)
-    }
-
-    /// Quét 8 giây, trả thiết bị Tuya đang chờ ghép (`tuya_of`), mạnh nhất trước.
-    pub async fn scan_tuya() -> Result<Vec<Value>, String> {
-        let mut v: Vec<Value> = sweep().await?.iter().filter_map(tuya_of).collect();
-        v.sort_by_key(|x| -x["rssi"].as_i64().unwrap_or(-100));
-        Ok(v)
     }
 
     pub async fn close(self) {

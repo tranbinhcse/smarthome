@@ -2470,6 +2470,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "keyring-core",
+ "libc",
  "num-bigint",
  "objc2",
  "prost",

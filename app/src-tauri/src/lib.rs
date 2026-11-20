@@ -3,6 +3,7 @@
 
 mod ble;
 mod cloud;
+mod lan;
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -443,16 +444,24 @@ fn keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Bo iNIX quanh máy qua Bluetooth: `[{name, rssi}]`.
+/// Dò mạng nhà từ máy (lan.rs): `[{host, kind, protocol, brand, port, ports}]`.
 #[tauri::command]
-async fn ble_scan() -> Out {
-    Ok(ble::Ble::scan().await?.into_iter().map(|(name, rssi)| json!({"name": name, "rssi": rssi})).collect())
+async fn lan_scan() -> Out {
+    Ok(Value::Array(lan::sweep().await?))
 }
 
-/// Thiết bị Tuya đang chờ ghép quanh máy qua Bluetooth: `[{name, rssi, product}]`.
+/// Một lượt quét Bluetooth 8 giây: bo iNIX `{name, rssi}` và thiết bị Tuya đang chờ ghép `{tuya: true, name, rssi, product}`
+/// (`ble::tuya_of`), mạnh nhất trước. Hai lượt quét cùng lúc sẽ hỏng nhau nên gộp một.
 #[tauri::command]
-async fn ble_scan_tuya() -> Out {
-    Ok(Value::Array(ble::Ble::scan_tuya().await?))
+async fn ble_scan() -> Out {
+    let list = ble::sweep().await?;
+    let mut v: Vec<Value> = list.iter().filter(|d| d.name.starts_with("iNIX-")).map(|d| json!({"name": d.name, "rssi": d.rssi.unwrap_or(-100)})).collect();
+    v.extend(list.iter().filter_map(ble::tuya_of).map(|mut t| {
+        t["tuya"] = true.into();
+        t
+    }));
+    v.sort_by_key(|x| -x["rssi"].as_i64().unwrap_or(-100));
+    Ok(Value::Array(v))
 }
 
 /// Hỏi Face ID / vân tay / mã máy trước thao tác nhạy cảm (mở khoá cửa, tắt báo động).
@@ -588,7 +597,7 @@ pub fn run() {
             ble_command,
             ble_provision,
             ble_scan,
-            ble_scan_tuya,
+            lan_scan,
             confirm,
             keep_awake
         ])
