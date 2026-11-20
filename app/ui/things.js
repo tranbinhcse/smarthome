@@ -131,6 +131,8 @@ function ring(value, unit, label, frac) {
     <div><b>${esc(value)}<small>${unit}</small></b><span>${esc(label)}</span></div></div>`;
 }
 
+const canToggle = (t) => t.online !== false && mayControl(t) && (kindOf(t).on || ['curtain', ...LOCKS].includes(t.kind));
+
 function toggleOf(t) {
   if (t.online === false || !mayControl(t)) return '';
   if (kindOf(t).on || ['curtain', ...LOCKS].includes(t.kind)) {
@@ -152,8 +154,13 @@ function tile(it) {
     <button class="kebab" data-menu="${esc(it.key)}" aria-label="Tuỳ chọn cho ${esc(it.name)}">${I.dots}</button></div>`;
   if (it.t) {
     const t = it.t;
-    return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}" data-go="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
-      <div class="tile-art">${thingArt(t)}</div><div class="tile-foot"><span>${esc(thingStatus(t))}</span>${toggleOf(t)}</div></div>`;
+    // Chạm biểu tượng giữa ô để bật/tắt (ô đổi màu theo trạng thái); xem chi tiết qua menu ⋮.
+    // Ô không bật/tắt được (cảm biến, đồng hồ, mất kết nối, khoá với khách) thì chạm ô là mở chi tiết.
+    const art = canToggle(t)
+      ? `<button class="tile-art tap" data-toggle="${esc(t.id)}" aria-pressed="${isOn(t)}" aria-label="${esc(t.name)}: ${esc(thingStatus(t))}. Chạm để ${isOn(t) ? 'tắt' : 'bật'}">${thingArt(t)}</button>`
+      : `<div class="tile-art">${thingArt(t)}</div>`;
+    return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}"${canToggle(t) ? '' : ` data-go="${esc(it.href)}"`} data-tile="${esc(it.key)}">${head}
+      ${art}<div class="tile-foot"><span>${esc(thingStatus(t))}</span></div></div>`;
   }
   const d = it.d, v = d.reported || {};
   const art = d.online && v.nhiet_do != null
@@ -237,7 +244,7 @@ function thingChanged(t) {
     return;
   }
   document.querySelectorAll(`[data-tile="t:${t.id}"]`).forEach((el) => (el.outerHTML = tile(itemOf(t))));
-  document.querySelectorAll(`[data-toggle="${t.id}"]`).forEach((el) => el.setAttribute('aria-checked', isOn(t)));
+  document.querySelectorAll(`[data-toggle="${t.id}"][role="switch"]`).forEach((el) => el.setAttribute('aria-checked', isOn(t)));
   document.querySelectorAll(`[data-ts="${t.id}"]`).forEach((el) => (el.textContent = thingStatus(t)));
 }
 
@@ -246,10 +253,10 @@ async function itemMenu(key) {
   const fav = isFav(key);
   const base = type === 't' ? `#/thing/${id}` : `#/dev/${encodeURIComponent(id)}`;
   const k = await sheet(type === 't' ? findThing(Number(id))?.name : devName(findDev(id) || {}), [
-    { key: 'fav', label: fav ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích', icon: 'star' },
-    { key: base, label: 'Mở', icon: 'chev' },
+    { key: base, label: 'Chi tiết', icon: 'info' },
     { key: `${base}/schedule`, label: 'Lịch hẹn giờ', icon: 'clock' },
     { key: `${base}/settings`, label: 'Cài đặt', icon: 'gear' },
+    { key: 'fav', label: fav ? 'Bỏ khỏi yêu thích' : 'Thêm vào yêu thích', icon: 'star' },
   ]);
   if (k === 'fav') {
     setFav(key, !fav);

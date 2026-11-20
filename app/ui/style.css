@@ -518,3 +518,13 @@ h3.wrap { white-space: normal; overflow: visible; font-weight: 500; font-size: 1
 .kpi > span { padding-right: 44px; }
 .list .grow .row.between h3 { white-space: normal; overflow: visible; display: block; }
 .profile .grow { flex: 1; min-width: 0; }
+
+/* ô thiết bị: chạm biểu tượng giữa ô để bật/tắt */
+.tile:not([data-go]) { cursor: default; }
+button.tile-art { border: 0; background: none; padding: 8px 0; min-height: 0; width: 100%; border-radius: 18px; color: inherit; cursor: pointer; }
+.tile-art .glow, .tile-art .ring { transition: transform .15s ease, background-color .2s, color .2s, box-shadow .2s; }
+button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9); }
+.tile .glow { width: 76px; height: 76px; }
+.tile .glow .ico { width: 34px; height: 34px; }
+.tile-foot { min-height: 22px; }
+@media (prefers-reduced-motion: reduce) { .tile-art .glow, .tile-art .ring { transition: none; } }

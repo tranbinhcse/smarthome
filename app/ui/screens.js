@@ -1196,8 +1196,8 @@ function viewTheme() {
   <h2>Chế độ</h2>
   <div class="seg" role="tablist">${MODES.map(([k, l]) => `<button role="tab" aria-selected="${k === mode}" data-mode="${k}">${l}</button>`).join('')}</div>
   <h2>Xem trước</h2>
-  <div class="tiles"><div class="tile on"><div class="tile-head"><div><h3>Đèn trần</h3><span>Phòng khách</span></div></div><div class="tile-art"><span class="glow">${I.bulb}</span></div><div class="tile-foot"><span>Đang bật · 80%</span><span class="switch" aria-checked="true"></span></div></div>
-    <div class="tile"><div class="tile-head"><div><h3>Máy lạnh</h3><span>Phòng ngủ</span></div></div><div class="tile-art">${ring(26, '°', 'Làm mát', 0.7)}</div><div class="tile-foot"><span>26°C · Làm mát</span><span class="switch" aria-checked="false"></span></div></div></div>`;
+  <div class="tiles"><div class="tile on"><div class="tile-head"><div><h3>Đèn trần</h3><span>Phòng khách</span></div></div><div class="tile-art"><span class="glow">${I.bulb}</span></div><div class="tile-foot"><span>Đang bật · 80%</span></div></div>
+    <div class="tile"><div class="tile-head"><div><h3>Máy lạnh</h3><span>Phòng ngủ</span></div></div><div class="tile-art">${ring(26, '°', 'Đang tắt', 0)}</div><div class="tile-foot"><span>Đang tắt</span></div></div></div>`;
   const pick = (c) => { setPref('accent', c); applyTheme(); haptic('select'); viewTheme(); };
   $app.querySelectorAll('[data-accent]').forEach((b) => (b.onclick = () => pick(b.dataset.accent)));
   document.getElementById('custom').onchange = (e) => pick(e.target.value);
