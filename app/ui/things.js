@@ -423,7 +423,7 @@ function thingControl(t) {
     case 'camera':
       return `<div class="camview" id="snap">${I.cam}<p>Đang tải ảnh…</p></div>
         <div class="ptiles">${mayControl(t) ? `<button class="ptile${s.on !== false ? ' on' : ''}" data-set="${set({ on: s.on === false })}">${I.eye}<span>Ghi hình<b>${s.on === false ? 'Đang tắt' : 'Đang bật'}</b></span></button>` : ''}
-          <button class="ptile" id="live">${I.play}<span>Xem trực tiếp<b>Trong mạng nhà</b></span></button></div>
+</div>
         <button class="wide" id="resnap">${I.auto} Chụp lại</button>`;
     case 'climate_sensor':
       return `<div class="stage">${ring(nf.format(raw.temp ?? 0), '°C', 'Nhiệt độ', (num(raw.temp, 10) - 10) / 30)}</div>
@@ -444,7 +444,7 @@ function thingControl(t) {
   }
 }
 
-// Ảnh chụp camera (lõi trả {image: data:…}); xem trực tiếp: RTSP chỉ dùng trong mạng nhà.
+// Ảnh chụp camera qua máy chủ (lõi trả {image: data:…}). Xem trực tiếp qua máy chủ: chờ máy chủ và bo (API §14).
 async function loadSnapshot(t) {
   const box = document.getElementById('snap');
   const r = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/snapshot`).catch(() => null);
@@ -454,12 +454,6 @@ async function loadSnapshot(t) {
   } else box.innerHTML = `${I.cam}<p>${esc(r?.status === 404 ? 'Camera chưa có ảnh.' : r ? errOf(r) : 'Không tải được ảnh.')}</p>`;
   const again = document.getElementById('resnap');
   if (again) again.onclick = () => { haptic('light'); loadSnapshot(t); };
-  const live = document.getElementById('live');
-  if (live) live.onclick = async () => {
-    const s = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/stream`).catch(() => null);
-    if (s?.status !== 200) return toast(s?.status === 403 ? 'Bạn không có quyền xem trực tiếp camera này.' : 'Không lấy được luồng camera.');
-    if (await ask('Xem trực tiếp trong app sắp có. Hiện có thể chép địa chỉ RTSP để mở bằng VLC khi ở trong mạng nhà.', { ok: 'Chép địa chỉ' })) copy(s.body.rtsp);
-  };
 }
 
 // Nút đã học của thiết bị hồng ngoại/RF: bấm; chủ nhà, quản trị, thợ lắp học thêm.

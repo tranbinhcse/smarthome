@@ -172,6 +172,10 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   lạnh; mở/khoá cửa (vẫn hỏi Face ID); chạy kịch bản; hỏi nhiệt độ, độ ẩm, không khí, thiết bị đang bật. Mic: nút đọc chính
   tả của bàn phím iOS/Android. Phép thử: `node tests/ai-intent.js ui` (quét mọi từ chỉ loại + câu thường gặp).
 - Thao tác nhanh: Trang chủ (màn rộng: đầu cột phải) và chi tiết phòng (kịch bản có điều khiển thiết bị trong phòng).
+- Thêm camera dò được (Hikvision, Dahua): chỉ hỏi tài khoản (mặc định admin) và mật khẩu; "Kết nối thử" chạy trên điện thoại
+  (`cam_test`, `src-tauri/src/cam.rs`: Digest RFC 2617 + ảnh ISAPI/`snapshot.cgi`), sai mật khẩu báo số lần còn thử trước khi
+  camera khoá; thấy hình mới hiện Tên/Phòng/Lưu. Xem camera: ảnh qua máy chủ; xem trực tiếp chờ máy chủ + bo (API §14), app
+  không còn chép link RTSP.
 - Màn Thêm thiết bị → Dò: chỉ chính điện thoại dò (máy chủ ở xa không biết trong nhà có gì), hai nguồn: (1) mạng nhà (`lan_scan`, `src-tauri/src/lan.rs`): thử TCP
   mọi địa chỉ /24 của Wi-Fi (bỏ 4G/VPN) trên cổng 6668 Tuya, 6053 ESPHome, 8000 Hikvision, 37777 Dahua, 554 RTSP, 80 + `/shelly`
   Shelly, khoảng 8 giây (iOS cấm multicast/broadcast khi chưa có quyền riêng của Apple nên không dùng ONVIF WS-Discovery/mDNS);

@@ -676,6 +676,7 @@ function viewAddThing(kind) {
   const k = KINDS[kind];
   if (!k || !can(MANAGE)) return nav('#/devices/add', { replace: true });
   const pre = S.addPrefill?.kind === kind ? S.addPrefill : null;
+  if (kind === 'camera' && ['hikvision', 'dahua'].includes(pre?.config?.brand)) return viewAddCamera(pre);
   const [l0, p0] = defaultLink(kind);
   const st = { link: pre?.link || l0, protocol: pre?.config?.protocol || p0, via: pre?.via_device || hubs()[0]?.id || S.devices[0]?.id || '', cfg: { ...(pre?.config || {}) } };
   const render = () => {
@@ -726,8 +727,66 @@ function viewAddThing(kind) {
   render();
 }
 
-// Dò một lần cho tất cả: điện thoại tìm bo iNIX mới qua Bluetooth, đồng thời mọi bo đang kết nối tìm thiết bị Wi-Fi và
-// Bluetooth trong nhà (máy chủ không thấy mạng nhà; kết quả về qua SSE "found", hoặc GET …/found nếu luồng đứt).
+// Camera dò được trong mạng nhà: chỉ hỏi mật khẩu, điện thoại thử kết nối thật (lõi `cam_test`: đăng nhập + ảnh chụp), thấy
+// hình mới cho lưu. Địa chỉ, cổng, giao thức, bo điều khiển đã điền sẵn từ màn dò, người dùng không phải biết.
+function viewAddCamera(pre) {
+  const cfg = { ...pre.config }, label = cfg.brand === 'dahua' ? 'Dahua' : 'Hikvision';
+  const n = S.things.filter((t) => t.kind === 'camera').length + 1;
+  let ok = null;
+  $app.innerHTML = `${bar(`Camera ${label}`, true)}
+  <form class="panel" id="cam">
+    <div class="camview" id="ctest">${I.cam}<p>Nhập mật khẩu camera rồi bấm Kết nối thử để xem hình.</p></div>
+    <label for="cuser">Tài khoản camera</label><input id="cuser" value="${esc(cfg.user || 'admin')}" autocapitalize="none" autocomplete="off" spellcheck="false">
+    <label for="cpass">Mật khẩu camera</label><input id="cpass" type="password" autocomplete="off" placeholder="Mật khẩu đặt khi lắp camera">
+    <div class="actions"><button type="button" class="wide" id="ctry">Kết nối thử</button></div>
+    <div id="csave" hidden>
+      <label for="tname">Tên</label><input id="tname" required maxlength="64">
+      <label for="troom">Phòng</label>${roomSelect('troom', null)}
+      <div class="actions"><button class="primary wide">Lưu camera</button></div>
+    </div>
+    <p class="small muted center">${esc(cfg.host)} · trong mạng nhà</p><p class="result" data-result></p>
+  </form>`;
+  const $ = (id) => document.getElementById(id), view = $('ctest'), save = $('csave'), btn = $('ctry');
+  const reset = () => { ok = null; save.hidden = true; };
+  $('cuser').oninput = $('cpass').oninput = reset;
+  btn.onclick = async () => {
+    const user = $('cuser').value.trim(), password = $('cpass').value;
+    if (!user || !password) return toast('Nhập tài khoản và mật khẩu camera.');
+    btn.disabled = true;
+    btn.textContent = 'Đang kết nối…';
+    const r = await invoke('cam_test', { host: cfg.host, port: Number(cfg.port) || 80, user, password, brand: cfg.brand }).catch((e) => ({ error: msgOf(e) }));
+    if (!btn.isConnected) return;
+    btn.disabled = false;
+    btn.textContent = 'Kết nối thử';
+    if (r.error || !/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(r.image || '')) {
+      view.innerHTML = `${I.alert}<p>${esc(r.error || 'Camera không gửi ảnh.')}</p>`;
+      return haptic('error');
+    }
+    ok = { user, password };
+    view.innerHTML = `<img alt="Ảnh từ camera" src="${r.image}"><span class="camtime">${esc(r.model || label)}</span>`;
+    const generic = /^(ip ?camera|camera ?\d*|embedded net dvr|)$/i;
+    if (!$('tname').value) $('tname').value = r.name && !generic.test(r.name.trim()) ? r.name.trim() : `Camera ${n}`;
+    save.hidden = false;
+    haptic('success');
+  };
+  $('cam').onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!ok) return toast('Bấm Kết nối thử và thấy hình camera trước khi lưu.');
+    const out = $app.querySelector('[data-result]');
+    const via = pre.via_device || hubs()[0]?.id;
+    if (!via) return say(out, 'Nhà chưa có bộ điều khiển iNIX để chuyển hình camera lên máy chủ.', 'err');
+    const config = { protocol: cfg.protocol, host: cfg.host, port: Number(cfg.port) || 80, brand: cfg.brand, user: ok.user, password: ok.password };
+    const body = { kind: 'camera', name: $('tname').value.trim(), room_id: $('troom').value ? Number($('troom').value) : null, link: 'wifi', via_device: via, config };
+    const r = await api('POST', `/v1/homes/${S.home.id}/things`, body).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+    if (![200, 201].includes(r.status)) return say(out, errOf(r), 'err');
+    S.addPrefill = null;
+    await ensureHome(S.home.id, true);
+    haptic('success');
+    toast(`Đã thêm ${body.name}.`);
+    nav(`#/thing/${idNum(r.body.id)}`, { replace: true });
+  };
+}
+
 // Dò thiết bị trong nhà: chỉ chính điện thoại (Bluetooth + Wi-Fi mạng nhà). Máy chủ ở xa không biết trong nhà có gì.
 function scanAll() {
   const here = location.hash;

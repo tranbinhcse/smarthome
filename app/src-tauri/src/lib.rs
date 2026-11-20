@@ -2,6 +2,7 @@
 //! ở lại lõi, cất trong Keychain (iOS, macOS) hoặc Keystore (Android).
 
 mod ble;
+mod cam;
 mod cloud;
 mod lan;
 
@@ -444,6 +445,12 @@ fn keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Thử camera trong mạng nhà trước khi lưu (cam.rs): `{model, name, image}` hoặc lỗi tiếng Việt.
+#[tauri::command]
+async fn cam_test(host: String, port: u16, user: String, password: String, brand: String) -> Out {
+    cam::test(&host, port, &user, &password, &brand).await
+}
+
 /// Dò mạng nhà từ máy (lan.rs): `[{host, kind, protocol, brand, port, ports}]`.
 #[tauri::command]
 async fn lan_scan() -> Out {
@@ -598,6 +605,7 @@ pub fn run() {
             ble_provision,
             ble_scan,
             lan_scan,
+            cam_test,
             confirm,
             keep_awake
         ])

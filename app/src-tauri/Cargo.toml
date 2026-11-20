@@ -29,6 +29,8 @@ keyring-core = "1"
 # Security 2 (protocomm): SRP6a 3072 bit + SHA-512, AES-256-GCM, protobuf viết tay bằng derive.
 num-bigint = "0.4"
 sha2 = "0.10"
+# Đăng nhập Digest của camera Hikvision/Dahua khi thử camera (cam.rs).
+md-5 = "0.10"
 aes-gcm = "0.10"
 prost = "0.14"
 rand = "0.9"
