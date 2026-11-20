@@ -62,8 +62,7 @@ async function viewHome() {
   const unread = notes.filter((n) => n.ts > Number(pref(`seen:${h.id}`, 0))).length;
   if (S.home !== h) return;
   const all = items();
-  const cats = CATS.filter(([k]) => ['all', 'light', 'security', 'climate'].includes(k) || all.some((i) => i.group === k));
-  const cat = cats.some(([k]) => k === S.homeCat) ? S.homeCat : 'all';
+  const cats = catsFor(all, ['light', 'security', 'climate']);
   const env = envOf(S.devices);
   const haz = hazards();
   const lost = all.filter((i) => !i.online).length;
@@ -89,38 +88,18 @@ async function viewHome() {
   ${askNotify ? `<div class="panel ask"><span class="lead">${I.bell}</span><div class="grow"><h3>Nhận cảnh báo ngay trên máy</h3><span class="tag">Khói, rò nước, cửa mở khi vắng nhà.</span></div>
     <div class="row"><button class="link" id="nlater">Để sau</button><button class="primary" id="non">Bật</button></div></div>` : ''}
   </div><div class="home-b">
-  <div class="cats hscroll" role="tablist">${cats.map(([k, l, ic]) => `<button class="cat" role="tab" aria-selected="${k === cat}" data-cat="${k}">${I[ic]}<span>${l}</span></button>`).join('')}</div>
-  <div id="homecat">${catBody(cat, cats)}</div>
+  ${catSection('homeCat', cats, all, 'homecat')}
   </div><div class="home-quick">
   <div class="row between"><h2>Thao tác nhanh</h2><button class="link" data-go="#/auto">Kịch bản</button></div>
-  ${scenes.length ? `<div class="quick">${scenes.slice(0, 8).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>`
+  ${scenes.length ? `<div class="quick hscroll">${scenes.slice(0, 8).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>`
     : `<p class="empty">Chưa có kịch bản.${can(MANAGE) ? ' <button class="link" data-go="#/auto/scene/new">Tạo kịch bản</button>' : ''}</p>`}
   </div><div class="home-rooms">
   ${h.rooms.length ? `<div class="row between"><h2>Phòng</h2><button class="link" data-go="#/rooms">Xem tất cả</button></div>
   <div class="hscroll rooms-strip">${h.rooms.map(roomCard).join('')}</div>` : ''}
   </div></div>`;
   document.getElementById('homesel').onclick = pickHome;
-  S.pager = {
-    el: document.getElementById('homecat'), keys: cats.map(([k]) => k), cur: () => S.homeCat,
-    html: (k) => catBody(k, cats),
-    commit: (k) => {
-      S.homeCat = k;
-      $app.querySelectorAll('[data-cat]').forEach((x) => x.setAttribute('aria-selected', x.dataset.cat === k));
-      $app.querySelector(`[data-cat="${k}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
-    },
-  };
+  bindCats('homeCat', cats, all, 'homecat');
   document.getElementById('addmenu').onclick = addMenu;
-  // Đổi nhóm: chỉ phần ô thiết bị đổi và trượt nhẹ theo hướng nhóm; ảnh nhà, thẻ không khí, vị trí cuộn giữ nguyên.
-  $app.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => {
-    if (b.dataset.cat === S.homeCat) return;
-    haptic('select');
-    const keys = cats.map(([k]) => k);
-    const dir = keys.indexOf(b.dataset.cat) > keys.indexOf(S.homeCat) ? 'swap-l' : 'swap-r';
-    S.homeCat = b.dataset.cat;
-    $app.querySelectorAll('[data-cat]').forEach((x) => x.setAttribute('aria-selected', x === b));
-    b.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
-    swapIn(document.getElementById('homecat'), catBody(S.homeCat, cats), dir);
-  }));
   $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = () => runScene(scenes.find((x) => String(x.id) === b.dataset.quick), null, b)));
   const non = document.getElementById('non');
   if (non) non.onclick = async () => {
@@ -180,14 +159,14 @@ const AQ_WORD = { good: 'Tốt', fair: 'Trung bình', bad: 'Kém' };
 const AQ_LABEL = { ...AQ_SHORT, nhiet_do: 'Nhiệt độ', do_am: 'Độ ẩm', lux: 'Ánh sáng' };
 
 // Một thẻ số đo: biểu tượng, nhãn mức (viên màu), giá trị, biểu đồ 24 giờ ở đáy (vẽ sau khi tải lịch sử).
-function aqCard(key, value, href) {
+function aqCard(key, value, href, room) {
   const lv = level(key, value);
   const v = key === 'nhiet_do' ? nf.format(Math.round(value * 10) / 10) : nf.format(Math.round(value));
   const label = AQ_LABEL[key] || READINGS[key].label;
   return `<button class="aq ${lv || 'plain'}" data-go="${esc(href)}" aria-label="${esc(`${label} ${v} ${READINGS[key].unit}${lv ? `, ${AQ_WORD[lv]}` : ''}`)}">
     <span class="aq-top"><span class="aq-ic">${I[AQ_ICON[key] || 'wind']}</span><b>${esc(v)}<small>${esc(READINGS[key].unit)}</small></b></span>
     <span class="aq-k">${esc(label)}</span>
-    <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" data-spark="${esc(key)}" aria-hidden="true"></svg></button>`;
+    <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" data-spark="${esc(key)}"${room != null ? ` data-room="${esc(room)}"` : ''} aria-hidden="true"></svg></button>`;
 }
 // Thời tiết ngoài trời: máy chủ gửi `condition` (clear, partly_cloudy, cloudy, rain, thunderstorm, fog) khi có; chưa có thì
 // chỉ phân biệt ngày/đêm theo giờ (không đoán mưa từ độ ẩm).
@@ -210,8 +189,9 @@ function aqiCard(aqi, href, weather) {
     <span class="aq-k">${esc(word)} · AQI ${esc(nf.format(aqi))}</span>
     <span class="aq-scale"><i style="left:${Math.min(100, Math.max(0, aqi / 2))}%"></i></span></button>`;
 }
-function airCards(env, weather) {
-  const cards = Object.keys(AQ_SHORT).filter((k) => env[k] != null).map((k) => aqCard(k, env[k], '#/more/env'));
+// room: id phòng thì biểu đồ lấy lịch sử của bo trong phòng đó.
+function airCards(env, weather, room) {
+  const cards = Object.keys(AQ_SHORT).filter((k) => env[k] != null).map((k) => aqCard(k, env[k], '#/more/env', room));
   const aqi = num(weather?.aqi);
   if (aqi != null) cards.push(aqiCard(aqi, '#/more/env', weather));
   return cards.length ? `<div class="row between"><h2>Không khí</h2><button class="link" data-go="#/more/env">Chi tiết</button></div><div class="hscroll aqs">${cards.join('')}</div>` : '';
@@ -222,18 +202,20 @@ const sparks = new Map();
 let sparkSeq = 0;
 async function fillSparks() {
   if (!S.home || !can(HISTORY)) return;
-  const want = [...new Set([...document.querySelectorAll('svg[data-spark]:not(.done)')].map((el) => el.dataset.spark))];
-  await Promise.all(want.map(async (key) => {
-    let hit = sparks.get(key);
+  const want = [...new Set([...document.querySelectorAll('svg[data-spark]:not(.done)')].map((el) => `${el.dataset.room || ''}|${el.dataset.spark}`))];
+  await Promise.all(want.map(async (w) => {
+    const [room, key] = w.split('|');
+    const pool = room ? S.devices.filter((x) => String(x.room_id) === room) : S.devices;
+    let hit = sparks.get(w);
     if (!hit || Date.now() - hit.at > 600000) {
-      const d = S.devices.find((x) => x.online && x.reported?.[key] != null) || S.devices.find((x) => x.reported?.[key] != null);
+      const d = pool.find((x) => x.online && x.reported?.[key] != null) || pool.find((x) => x.reported?.[key] != null);
       if (!d) return;
       const r = await api('GET', `/v1/homes/${S.home.id}/history?device=${encodeURIComponent(d.id)}&key=${encodeURIComponent(key)}&hours=24`).catch(() => null);
       const pts = (r?.status === 200 ? r.body.points || [] : []).map((p) => [num(p[0], 0), num(p[1])]).filter((p) => p[1] != null);
       hit = { pts: downsample(pts, 24), at: Date.now() };
-      sparks.set(key, hit);
+      sparks.set(w, hit);
     }
-    document.querySelectorAll(`svg[data-spark="${key}"]:not(.done)`).forEach((el) => drawSpark(el, hit.pts));
+    [...document.querySelectorAll(`svg[data-spark="${key}"]:not(.done)`)].filter((el) => (el.dataset.room || '') === room).forEach((el) => drawSpark(el, hit.pts));
   }));
 }
 function downsample(pts, n) {
@@ -259,14 +241,45 @@ function drawSpark(el, pts) {
     <circle cx="${xy[xy.length - 1][0]}" cy="${xy[xy.length - 1][1].toFixed(1)}" r="2.2"/>`;
 }
 
-function catBody(cat, cats) {
-  const all = items();
-  // "Tất cả": thiết bị yêu thích (ghim qua menu ⋮) ở trên, rồi toàn bộ thiết bị.
+// Nhóm thiết bị có mặt trong danh sách (Trang chủ luôn hiện thêm vài nhóm chính, kể cả khi trống).
+const catsFor = (all, always = []) => CATS.filter(([k]) => k === 'all' || always.includes(k) || all.some((i) => i.group === k));
+// Hàng chip nhóm + vùng thiết bị (Trang chủ, chi tiết phòng); key: khoá trong S nhớ nhóm đang chọn.
+function catSection(key, cats, all, box) {
+  const cat = cats.some(([k]) => k === S[key]) ? S[key] : 'all';
+  S[key] = cat;
+  return `<div class="cats hscroll" role="tablist">${cats.map(([k, l, ic]) => `<button class="cat" role="tab" aria-selected="${k === cat}" data-cat="${k}">${I[ic]}<span>${l}</span></button>`).join('')}</div>
+  <div id="${box}">${catBody(cat, cats, all)}</div>`;
+}
+// Đổi nhóm: chạm chip hoặc vuốt (lật tại chỗ); chỉ vùng thiết bị đổi, phần còn lại và vị trí cuộn giữ nguyên.
+function bindCats(key, cats, all, box) {
+  const el = document.getElementById(box);
+  if (!el) return;
+  const keys = cats.map(([k]) => k);
+  const show = (k) => {
+    S[key] = k;
+    $app.querySelectorAll('[data-cat]').forEach((x) => x.setAttribute('aria-selected', x.dataset.cat === k));
+    $app.querySelector(`[data-cat="${k}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+  };
+  S.pager = { el, keys, cur: () => S[key], html: (k) => catBody(k, cats, all), commit: show };
+  $app.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => {
+    const k = b.dataset.cat;
+    if (k === S[key]) return;
+    haptic('select');
+    const dir = keys.indexOf(k) > keys.indexOf(S[key]) ? 'swap-l' : 'swap-r';
+    show(k);
+    swapIn(el, catBody(k, cats, all), dir);
+  }));
+}
+// Mỗi mục một hàng ô, vuốt ngang để xem thêm: trang không dài ra theo số thiết bị.
+const strip = (list) => `<div class="hscroll tiles strip">${list.map(tile).join('')}</div>`;
+function catBody(cat, cats, all = items()) {
+  // "Tất cả": thiết bị yêu thích (ghim qua menu ⋮) ở trên, rồi các thiết bị còn lại (không lặp lại ô đã ở Yêu thích).
   const fav = cat === 'all' ? all.filter((i) => isFav(i.key)) : [];
-  const shown = cat === 'all' ? all : all.filter((i) => i.group === cat);
-  return `${fav.length ? `<div class="row between"><h2>Yêu thích</h2><button class="link" data-go="#/devices">Danh sách</button></div>${tiles(fav)}` : ''}
+  const shown = cat === 'all' ? all.filter((i) => !fav.includes(i)) : all.filter((i) => i.group === cat);
+  if (fav.length && !shown.length) return `<div class="row between"><h2>Yêu thích</h2><button class="link" data-go="#/devices">Danh sách</button></div>${strip(fav)}`;
+  return `${fav.length ? `<div class="row between"><h2>Yêu thích</h2><button class="link" data-go="#/devices">Danh sách</button></div>${strip(fav)}` : ''}
   <div class="row between"><h2>${cat === 'all' ? 'Tất cả thiết bị' : esc((cats.find(([k]) => k === cat) || [, ''])[1])}</h2>${fav.length ? '' : '<button class="link" data-go="#/devices">Danh sách</button>'}</div>
-  ${shown.length ? tiles(shown) : `<p class="empty">${all.length ? 'Chưa có thiết bị nhóm này.' : 'Nhà chưa có thiết bị.'}
+  ${shown.length ? strip(shown) : `<p class="empty">${all.length ? 'Chưa có thiết bị nhóm này.' : 'Chưa có thiết bị.'}
     ${can(MANAGE) ? `<br><button class="link" data-go="#/devices/add">Thêm thiết bị</button>` : ''}</p>`}`;
 }
 // Thay nội dung một vùng và cho riêng vùng đó trượt vào (không vẽ lại cả trang).
@@ -303,9 +316,9 @@ function viewRooms() {
   const loose = items().filter((i) => i.room == null);
   $app.innerHTML = `
   ${bar('Phòng', false, can(MANAGE) ? `<button class="iconbtn accent" data-go="#/rooms/new" aria-label="Thêm phòng">${I.plus}</button>` : '', h.name)}
-  ${h.rooms.length ? floors.map((f) => `${floors.length > 1 ? `<h2>Tầng ${esc(f)}</h2>` : ''}<div class="roomgrid">${h.rooms.filter((r) => r.floor === f).map(roomCard).join('')}</div>`).join('')
+  ${h.rooms.length ? floors.map((f) => `${floors.length > 1 ? `<h2>Tầng ${esc(f)}</h2>` : ''}<div class="hscroll roomgrid">${h.rooms.filter((r) => r.floor === f).map(roomCard).join('')}</div>`).join('')
     : `<p class="empty">Chưa có phòng nào.${can(MANAGE) ? ' <button class="link" data-go="#/rooms/new">Thêm phòng đầu tiên</button>' : ''}</p>`}
-  ${loose.length ? `<h2>Chưa xếp phòng</h2>${tiles(loose)}` : ''}`;
+  ${loose.length ? `<h2>Chưa xếp phòng</h2>${strip(loose)}` : ''}`;
 }
 
 function viewRoomDetail(id) {
@@ -315,16 +328,23 @@ function viewRoomDetail(id) {
   const r = rooms[i], prev = rooms[i - 1], next = rooms[i + 1];
   const its = items().filter((x) => x.room === id);
   const env = envOf(S.devices.filter((d) => d.room_id === id));
-  const chip = (ic, v, l) => (v == null ? '' : `<span>${I[ic]}<b>${v}</b><small>${l}</small></span>`);
-  $app.innerHTML = `
-  <div class="roomhero" style="background-image:url(${esc(roomImg(r))})">
+  const on = its.filter((x) => x.t && isOn(x.t)).length;
+  const cats = catsFor(its);
+  // Bố cục như Trang chủ: ảnh phòng + số đo, cảnh báo, không khí của phòng | nhóm thiết bị theo hàng vuốt ngang.
+  $app.innerHTML = `<div class="home-cols"><div class="home-a">
+  <section class="roomhero" style="background-image:url(${esc(roomImg(r))})">
     ${bar(r.name, true, can(MANAGE) ? `<button class="iconbtn" data-go="#/rooms/${id}/edit" aria-label="Sửa phòng">${I.edit}</button>` : '', `Tầng ${r.floor}`)}
-    <div class="roomenv">${chip('thermo', env.nhiet_do == null ? null : deg(env.nhiet_do), 'Nhiệt độ')}${chip('drop', env.do_am == null ? null : `${Math.round(env.do_am)}%`, 'Độ ẩm')}${chip('wind', env.co2 == null ? null : nf.format(Math.round(env.co2)), 'CO₂ ppm')}</div>
-  </div>
+    <div class="hero-env"><p>${its.length} thiết bị${on ? ` · ${on} đang bật` : ''}</p>
+      <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div></div>
+  </section>
+  ${hazCards(hazards(id))}
+  ${airCards(env, null, id)}
   <div class="pager">${prev ? `<button data-swap="#/rooms/${prev.id}" data-anim="in-right">${I.back} ${esc(prev.name)}</button>` : '<span></span>'}
     <span>${i + 1}/${rooms.length}</span>${next ? `<button data-swap="#/rooms/${next.id}" data-anim="in-left">${esc(next.name)} ${I.chev}</button>` : '<span></span>'}</div>
-  ${hazCards(hazards(id))}
-  ${its.length ? tiles(its) : `<p class="empty">Phòng chưa có thiết bị.${can(MANAGE) ? ' <button class="link" data-go="#/devices/add">Thêm thiết bị</button>' : ''}</p>`}`;
+  </div><div class="home-b">
+  ${its.length ? catSection('roomCat', cats, its, 'roomcat') : `<p class="empty">Phòng chưa có thiết bị.${can(MANAGE) ? ' <button class="link" data-go="#/devices/add">Thêm thiết bị</button>' : ''}</p>`}
+  </div></div>`;
+  bindCats('roomCat', cats, its, 'roomcat');
 }
 
 // ---------- tất cả thiết bị ----------

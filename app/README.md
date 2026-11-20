@@ -147,8 +147,10 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 - Cảnh báo nổi bật (thẻ đỏ nhấp nháy, kèm lời khuyên): rò gas, khói, rò nước luôn hiện; cửa mở và chuyển động chỉ khi đang
   bật an ninh; CO₂ cao là nhắc nhở màu vàng. Hiện ở Trang chủ, chi tiết phòng, bảng điều khiển; ô phòng có viền đỏ.
   Chạm thẻ mở tấm chi tiết của thiết bị. Trạng thái đổi qua SSE thì trang vẽ lại ngay.
-- Trang chủ: nhóm "Tất cả" gồm mục Yêu thích (ô ghim qua menu ⋮) rồi toàn bộ thiết bị. Trên màn rộng (≥1000 px) cột trái cố định, cột thiết
-  bị giãn theo cửa sổ; trang Thiết bị và chi tiết phòng cũng là lưới ô (chạm biểu tượng để bật/tắt, chạm hai lần mở tấm).
+- Trang chủ và chi tiết phòng cùng bố cục: ảnh + số đo, cảnh báo, không khí (của phòng: biểu đồ từ bo trong phòng), chip
+  nhóm thiết bị; mỗi mục thiết bị một hàng vuốt ngang. Nhóm "Tất cả" = Yêu thích (ô ghim qua menu ⋮) rồi các thiết bị còn
+  lại (không lặp). Màn rộng (≥1000 px): hai cột, ảnh/không khí/thao tác nhanh thu gọn để vừa một màn iPad ngang. Trang Phòng:
+  mỗi tầng một hàng vuốt ngang. Trang Thiết bị là lưới ô giãn theo cửa sổ (chạm biểu tượng để bật/tắt, chạm hai lần mở tấm).
 - Trong lúc vuốt chỉ dịch nội dung theo ngón tay, không dựng lại trang (kể cả khi có sự kiện mới): dựng lại sẽ gỡ phần tử
   dưới ngón tay, iOS ngừng gửi sự kiện chạm và trang kẹt. Thả tay mới dựng tab mới; ngón thứ hai hoặc `touchcancel` đưa nội
   dung về chỗ cũ. Tấm chi tiết mở thì trang dưới bị ghim, không cuộn theo.

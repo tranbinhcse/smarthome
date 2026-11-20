@@ -158,7 +158,7 @@ input[type="range"] { padding: 0; min-height: 32px; accent-color: var(--accent);
 .roomhero .top h1 { color: #fff; text-align: center; font-size: 22px; }
 .roomhero .back, .roomhero .iconbtn { color: #fff; background: rgb(0 0 0 / .35); border-color: transparent; }
 .roomhero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / .45), rgb(0 0 0 / 0) 45%, rgb(0 0 0 / .35)); }
-@media (min-width: 768px) { .roomhero { margin: 0; padding-top: 0; min-height: 230px; border-radius: 24px; overflow: hidden; } }
+@media (min-width: 768px) { .roomhero { margin: 16px 0 14px; padding-top: 0; min-height: 230px; border-radius: 24px; overflow: hidden; } }
 .pager { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13.5px; margin: 10px 2px; }
 .pager button { border: 0; background: none; color: var(--muted); padding: 4px 0; min-height: 0; font-size: 13.5px; }
 
@@ -371,11 +371,9 @@ span.switch { display: inline-block; }
 .quick button .ico { width: 26px; height: 26px; }
 .quick button span { line-height: 1.2; }
 .rooms-strip .room { flex: 0 0 72%; max-width: 300px; min-height: 140px; }
-.roomenv { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; display: flex; gap: 10px; padding: 14px 16px; }
-.roomenv span { display: grid; grid-template-columns: auto auto; column-gap: 6px; align-items: center; color: #fff; background: rgb(0 0 0 / .38); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 14px; padding: 8px 12px; }
-.roomenv .ico { grid-row: span 2; width: 20px; height: 20px; }
-.roomenv b { font-size: 17px; font-weight: 600; }
-.roomenv small { font-size: 11px; opacity: .8; }
+.roomhero { flex-direction: column; }
+.roomhero .hero-env { position: relative; z-index: 1; margin-top: auto; padding: 0 16px 16px; color: #fff; }
+.roomhero .hero-env p { margin: 0 0 6px; color: rgb(255 255 255 / .85); }
 .pager button { display: inline-flex; align-items: center; gap: 2px; }
 .pager .ico { width: 16px; height: 16px; }
 
@@ -738,11 +736,22 @@ body.homepage:not(.scrolled)::before { background: transparent; }
 /* Cột trái (ảnh nhà, không khí, thao tác nhanh, phòng) xếp sát nhau; hàng cuối 1fr nhận phần cao thừa của cột phải
    nên đổi nhóm thiết bị bên phải không làm cột trái nhảy. */
 @media (min-width: 1000px) {
-  .home-cols { display: grid; grid-template-columns: minmax(320px, min(34%, 460px)) minmax(0, 1fr); grid-template-areas: "a b" "quick b" "rooms b"; grid-template-rows: auto auto 1fr; gap: 0 24px; align-items: start; }
+  .home-cols { display: grid; grid-template-columns: minmax(350px, min(36%, 460px)) minmax(0, 1fr); grid-template-areas: "a b" "quick b" "rooms b"; grid-template-rows: auto auto 1fr; gap: 0 24px; align-items: start; }
   .home-a, .home-b, .home-quick, .home-rooms { display: block; min-width: 0; }
   .home-a { grid-area: a; } .home-b { grid-area: b; } .home-quick { grid-area: quick; } .home-rooms { grid-area: rooms; }
-  .home-a .homehero { min-height: 300px; }
-  .home-quick .quick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Gọn để vừa một màn (iPad ngang): ảnh thấp hơn, thẻ không khí và thao tác nhanh nhỏ lại, phòng lên trên. */
+  .home-a .homehero { min-height: 196px; }
+  .home-a .roomhero { min-height: 196px; }
+  .home-cols .row.between:has(> h2) { margin: 16px 0 8px; }
+  .home-a .aq { flex-basis: 132px; padding-top: 10px; }
+  .home-a .aq b { font-size: 22px; }
+  .home-a .aq .spark { height: 22px; margin-top: 2px; }
+  .home-a .notice { padding: 8px 12px; margin: 6px 0; }
+  .home-quick .quick { display: flex; gap: 8px; margin: 0; }
+  .home-quick .quick button { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; white-space: nowrap; font-size: 13.5px; }
+  .home-quick .quick button .ico { flex: none; width: 20px; height: 20px; }
+  .home-quick .quick button.running::after { top: 2px; right: 6px; font-size: 10px; }
+  .home-rooms .rooms-strip .room { min-height: 104px; }
   .home-b .tiles { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
   .home-b .cats { margin-top: 16px; }
   .home-rooms .rooms-strip .room { flex-basis: 46%; }
@@ -792,20 +801,19 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
 }
 
 /* Phòng: lưới 2 cột trên điện thoại, chữ tách dòng cho vừa thẻ hẹp */
-.roomgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-@media (min-width: 640px) { .roomgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.roomgrid .room { min-height: 0; aspect-ratio: 4 / 5; }
-/* Máy tính bảng, máy tính: ô ngang 4:3, số cột tự tăng theo bề ngang (không còn ảnh dọc cao quá khổ). */
+.roomgrid { gap: 12px; }
+/* Mỗi tầng một hàng, vuốt ngang. Điện thoại: ô dọc 4:5; máy tính bảng, máy tính: ô ngang 4:3. */
+.roomgrid .room { flex: 0 0 42%; max-width: 220px; min-height: 0; aspect-ratio: 4 / 5; }
 @media (min-width: 768px) {
-  .roomgrid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
-  .roomgrid .room { aspect-ratio: 4 / 3; }
+  .roomgrid { gap: 16px; }
+  .roomgrid .room { flex-basis: 260px; max-width: none; aspect-ratio: 4 / 3; }
   .roomgrid .room .txt { padding: 14px 16px; }
   .roomgrid .room .txt h3 { font-size: 17px; }
 }
 .room .txt span { display: block; line-height: 1.35; }
 .room .txt span.on { color: var(--accent); font-weight: 600; }
 .room .txt h3 { line-height: 1.2; margin-bottom: 2px; }
-@media (max-width: 359px) { .roomgrid { gap: 8px; } }
+@media (max-width: 359px) { .roomgrid { gap: 8px; } .roomgrid .room { flex-basis: 46%; } }
 
 /* Đồng hồ không khí: nền ngả màu theo mức, nút đánh dấu */
 .envhero { --lv: var(--accent); background: linear-gradient(165deg, color-mix(in srgb, var(--lv) 14%, var(--surface)), var(--surface) 70%);
@@ -869,3 +877,8 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
 @keyframes show { from { opacity: 0; } }
 @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 @media (prefers-reduced-motion: reduce) { .quick button.err, .scene-card.err { animation: none; } }
+
+/* Trang chủ, chi tiết phòng: mỗi mục thiết bị một hàng, vuốt ngang (trang không dài ra theo số thiết bị). */
+.tiles.strip { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; }
+.tiles.strip > .tile { flex: 0 0 152px; scroll-snap-align: start; }
+@media (min-width: 768px) { .tiles.strip > .tile { flex-basis: 170px; } }
