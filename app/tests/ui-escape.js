@@ -6,7 +6,8 @@ global.window = { __TAURI__: { core: { invoke: async () => ({ status: 404, body:
 global.document = { getElementById: el, addEventListener() {}, querySelectorAll: () => [], querySelector: () => null, body: el(), documentElement: el() };
 global.localStorage = { getItem: () => null, setItem() {} };
 global.navigator = { userAgent: 'node' };
-const src = ['app.js', 'things.js', 'screens.js'].map((f) => fs.readFileSync(`${ui}/${f}`, 'utf8')).join('\n') + `
+global.setInterval = () => 0; // music.js chạy đồng hồ tiến độ; trong phép thử không cần
+const src = ['app.js', 'things.js', 'music.js', 'screens.js'].map((f) => fs.readFileSync(`${ui}/${f}`, 'utf8')).join('\n') + `
 const I = new Proxy({}, { get: () => '<svg></svg>' });
 const pref = (k, d) => d, setPref = () => {};
 const evil = 'x" onmouseover="alert(1)';
@@ -21,7 +22,12 @@ S.things = [{ id: evil, kind: 'light', name: 'Đèn', state: { on: true } }, { i
 const html = rooms.map(roomCard).join('') + items().map(tile).join('');
 // Thẻ cảnh báo có <b> của chính nó nên kiểm riêng; phải thật sự vẽ ra thẻ gas (không thì phép thử rỗng).
 const hz = hazCards(hazards());
-const bad = /onmouseover|onerror|<img|<b>/.test(html) || /onmouseover|onerror|<img/.test(hz) || !hz.includes('Rò rỉ khí gas');
+// Nhạc: tên bài, ca sĩ, album, nguồn do máy chủ gửi; phải thật sự vẽ ra thẻ và trình phát.
+S.music = { zones: [{ room_id: 7, state: 'playing', volume: 40, source: '"><img src=x>', position_s: 3, track: { id: '1"x', title: '"><img src=x>', artist: '<img src=x>', album: '"><img src=x>', duration_s: 200 } },
+  { room_id: evil, state: 'playing' }].map(cleanZone).filter(Boolean) };
+const mu = musicSlot(null) + musicSection(7) + playerHtml(S.music.zones[0], S.music.zones);
+const bad = /onmouseover|onerror|<img|<b>/.test(html) || /onmouseover|onerror|<img/.test(hz) || !hz.includes('Rò rỉ khí gas')
+  || /onmouseover|<img/.test(mu) || !mu.includes('&lt;img') || S.music.zones.length !== 1;
 console.log(bad ? 'ĐỎ: có chỗ chèn được mã' : 'XANH: không chèn được mã', '| phòng:', rooms.length, 'bo:', S.devices.length, 'thiết bị:', S.things.length, '| ảnh:', roomImg(rooms[0]));
 process.exitCode = bad ? 1 : 0;
 `;

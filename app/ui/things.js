@@ -161,12 +161,11 @@ function tile(it) {
     return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}${canToggle(t) ? '' : ' opens'}${busyThings.has(t.id) ? ' busy' : ''}" data-href="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
       ${art}<div class="tile-foot"><span>${esc(thingStatus(t))}</span></div></div>`;
   }
-  const d = it.d, v = d.reported || {};
-  const art = d.online && v.nhiet_do != null
-    ? ring(nf.format(v.nhiet_do), '°', v.do_am != null ? `Độ ẩm ${nf.format(v.do_am)}%` : 'Nhiệt độ', (v.nhiet_do - 10) / 30)
-    : `<span class="glow">${I.chip}</span>`;
+  const d = it.d;
+  // Bộ điều khiển: ô là cái loa (bản đầy đủ) hoặc con chip; số đo nằm ở mục không khí của phòng.
+  const art = `<span class="glow">${I[d.model === 'full' ? 'speaker' : 'chip']}</span>`;
   return `<div class="tile opens${smoke(d) ? ' alarm-tile' : ''}${d.online ? '' : ' lost'}" data-href="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
-    <div class="tile-art">${art}</div><div class="tile-foot"><span>${smoke(d) ? 'Phát hiện khói' : esc(d.online ? airWord(v) : offline(d))}</span></div></div>`;
+    <div class="tile-art">${art}</div><div class="tile-foot"><span>${smoke(d) ? 'Phát hiện khói' : esc(d.online ? 'Đang kết nối' : offline(d))}</span></div></div>`;
 }
 const tiles = (list) => `<div class="tiles">${list.map(tile).join('')}</div>`;
 
@@ -535,6 +534,19 @@ const roomSelect = (id, cur) => `<select id="${id}"><option value="">Chưa xếp
 // ---------- bo iNIX: tab Điều khiển (app.js viewDevice) · Lịch · Cài đặt ----------
 
 const DEV_TABS = [['control', 'Điều khiển'], ['schedule', 'Lịch'], ['settings', 'Cài đặt']];
+// Phần điều khiển của bộ điều khiển: chỉ còn loa (bản đầy đủ). Âm lượng gửi lệnh `volume` khi thả tay (app.js).
+function boardControl(d) {
+  // Máy chủ có nhạc theo phòng: dùng thẻ nhạc của phòng (âm lượng, bài đang phát ở trình phát).
+  const z = d.room_id != null && zoneOf(d.room_id);
+  if (z) return `<div data-mslot="${esc(d.room_id)}">${musicCard(z)}</div>`;
+  if (d.model !== 'full') return '<p class="empty">Bộ điều khiển này không có loa. Thiết bị nối qua nó xem ở tab Cài đặt; số đo không khí xem ở từng phòng.</p>';
+  const vol = num(d.reported?.am_luong, 50);
+  return `<div class="stage"><span class="glow big">${I.speaker}</span><p>Loa của bộ điều khiển</p></div>
+  <div class="slider panel"><div class="row between"><span>Âm lượng</span><b data-volv>${vol}%</b></div>
+    <div class="row">${I.speaker}<input type="range" min="0" max="100" value="${vol}" data-boardvol="${esc(d.id)}" aria-label="Âm lượng loa">${I.speaker}</div>
+    <div class="result" data-result></div></div>
+  <ul class="list"><li><span class="lead">${I.play}</span><div class="grow"><h3>Phát nhạc</h3><span class="tag">Phát nhạc ra loa của bộ điều khiển</span></div><span class="soon">sắp có</span></li></ul>`;
+}
 const devHead = (d, tab) => `${bar(devName(d), true, `${liveBadge()}<button class="iconbtn" data-swap="#/dev/${esc(encodeURIComponent(d.id))}/settings" aria-label="Cài đặt">${I.gear}</button>`, roomName(d.room_id))}${utabs(`#/dev/${encodeURIComponent(d.id)}`, DEV_TABS, tab)}`;
 
 function viewDeviceSchedule(d) {
@@ -550,6 +562,8 @@ async function viewDeviceSettings(d) {
   const autos = await loadAutos();
   const n = autos ? autos.filter((a) => mentions(a, 'device', d.id)).length : 0;
   const id = esc(d.id), enc = esc(encodeURIComponent(d.id));
+  // Thiết bị đi qua bộ điều khiển này (hồng ngoại, RF, Wi-Fi, Bluetooth…): chỉ liệt kê ở đây.
+  const linked = (S.things || []).filter((t) => String(t.via_device) === String(d.id));
   $app.innerHTML = `${devHead(d, 'settings')}
   <div class="devhead"><div class="pic">${I.chip}</div><h2>${esc(devName(d))}</h2><span class="tag"><span class="dot ${d.online ? 'on' : 'off'}"></span> ${d.online ? 'Đang kết nối' : esc(offline(d))}</span></div>
   <ul class="list kv">
@@ -562,6 +576,10 @@ async function viewDeviceSettings(d) {
     <label for="dname">Tên</label><input id="dname" maxlength="64" value="${esc(d.name)}" placeholder="${esc(MODELS[d.model] || '')}">
     <label for="droom">Phòng</label>${roomSelect('droom', d.room_id)}
     <div class="actions"><button class="primary wide">Lưu</button></div></form>` : ''}
+  <div class="row between"><h2>Thiết bị liên kết <span class="tag">${linked.length}</span></h2>${can(MANAGE) ? '<button class="link" data-go="#/devices/add">Thêm</button>' : ''}</div>
+  ${linked.length ? `<ul class="list">${linked.map((t) => `<li class="go" data-go="#/thing/${esc(t.id)}"><span class="lead${t.online === false ? ' off' : ''}">${I[kindOf(t).icon]}</span>
+    <div class="grow"><h3>${esc(t.name)}</h3><span class="tag">${esc(LINKS[t.link] || t.link || '')} · ${esc(roomName(t.room_id))}</span></div><span class="chev">${I.chev}</span></li>`).join('')}</ul>`
+    : '<p class="empty">Chưa có thiết bị nào nối qua bộ điều khiển này.</p>'}
   <ul class="list" style="margin-top:14px">
     <li><div class="grow"><h3>Yêu thích</h3><span class="tag">Hiện trên Trang chủ</span></div><button class="switch" role="switch" aria-checked="${isFav(`d:${d.id}`)}" id="fav" aria-label="Yêu thích"></button></li>
     <li class="go" data-go="#/dev/${enc}/update"><span class="lead">${I.update}</span><div class="grow"><h3>Cập nhật phần mềm thiết bị</h3><span class="tag">Phiên bản ${esc(d.fw || '–')}</span></div><span class="chev">${I.chev}</span></li>
@@ -654,19 +672,24 @@ function openSheet(key) {
   if (!t && !d) return;
   const href = t ? `#/thing/${t.id}` : `#/dev/${encodeURIComponent(d.id)}`;
   const name = t ? t.name : devName(d);
-  const box = document.createElement('div');
-  box.className = 'modal dwrap';
-  box.innerHTML = `<section class="dsheet" role="dialog" aria-modal="true" aria-label="${esc(name)}" data-key="${esc(key)}"${t ? ` data-thing="${esc(t.id)}"` : ''}>
+  mountSheet(`<section class="dsheet" role="dialog" aria-modal="true" aria-label="${esc(name)}" data-key="${esc(key)}"${t ? ` data-thing="${esc(t.id)}"` : ''}>
     <div class="grab" aria-hidden="true"></div>
     <header class="dhead"><div class="grow"><h2>${esc(name)}</h2><span class="tag">${esc(roomName(t ? t.room_id : d.room_id))}</span></div>
       <button class="iconbtn" data-full="${esc(href)}/settings" aria-label="Cài đặt">${I.gear}</button>
       <button class="iconbtn cancel" aria-label="Đóng">${I.x}</button></header>
     <div class="dbody"></div>
     <button class="wide" data-full="${esc(href)}">${t ? 'Lịch, điện năng, cài đặt' : 'Điều khiển, lịch sử, cài đặt'} ${I.chev}</button>
-  </section>`;
+  </section>`);
+  drawSheet();
+}
+// Gắn một tấm trượt từ dưới lên (chi tiết thiết bị, trình phát nhạc): khoá cuộn trang dưới, chạm nền/✕ hoặc kéo xuống để đóng.
+function mountSheet(html) {
+  closeSheet(true);
+  const box = document.createElement('div');
+  box.className = 'modal dwrap';
+  box.innerHTML = html;
   document.body.append(box);
   lockPage(true);
-  drawSheet();
   haptic('light');
   requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
   box.addEventListener('click', (e) => {
@@ -689,13 +712,14 @@ function openSheet(key) {
     sh.style.transition = '';
     if (dy > 110) closeSheet(); else sh.style.transform = '';
   });
+  return box;
 }
 
 function drawSheet() {
   const sh = document.querySelector('.dsheet');
   if (!sh) return;
   const key = sh.dataset.key;
-  if (key === 'env') return;
+  if (key === 'env' || key.startsWith('music:')) return;
   const body = sh.querySelector('.dbody');
   const t = key.startsWith('t:') ? findThing(Number(key.slice(2))) : null;
   if (t) {
@@ -706,12 +730,8 @@ function drawSheet() {
   }
   const d = findDev(key.slice(2));
   if (!d) return closeSheet(true);
-  const v = d.reported || {};
-  const keys = ORDER.filter((k) => v[k] !== undefined && !['rssi', 'uptime'].includes(k));
   body.innerHTML = `<p class="muted small"><span class="dot ${d.online ? 'on' : 'off'}"></span> ${esc(d.online ? 'Đang kết nối' : offline(d))}</p>
-    ${smoke(d) ? '<div class="alarm">Phát hiện khói</div>' : ''}
-    <div class="readings">${keys.map((k) => `<div class="reading"><div class="k">${level(k, v[k]) ? `<span class="lv ${level(k, v[k])}"></span>` : ''}${esc(READINGS[k].label)}</div>
-      <div class="v">${fmt(k, v[k])}<small>${READINGS[k].unit}</small></div></div>`).join('') || '<p class="muted">Chưa có số đo.</p>'}</div>`;
+    ${smoke(d) ? '<div class="alarm">Phát hiện khói</div>' : ''}${boardControl(d)}`;
 }
 
 function closeSheet(now) {

@@ -80,6 +80,9 @@ const PATHS = {
   battery: '<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',
   pin: '<path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
   log: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  next: '<path d="M5 4.5l10 7.5-10 7.5z"/><path d="M19 5v14"/>',
+  prev: '<path d="M19 4.5L9 12l10 7.5z"/><path d="M5 5v14"/>',
 };
 // I.tên → thẻ <svg>; tên lạ ra biểu tượng "i".
 const I = new Proxy({}, { get: (_, k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${PATHS[k] || PATHS.info}</svg>` });
@@ -291,6 +294,8 @@ async function route() {
     if (!S.logged || p[0] === 'login') { shell(false); return await viewLogin(); }
     if (p[0] === 'account') { shell(true); return await viewAccount(); }
     if (!(await ensureCurrent())) { shell(false); return await viewWelcome(); }
+    // Nhạc theo phòng: tải một lần cho mỗi nhà (chờ tối đa 2,5 s), máy chủ chưa có thì bỏ qua.
+    if (S.music === null) await Promise.race([loadMusic(), new Promise((ok) => setTimeout(ok, 2500))]);
     if (p[0] === 'panel') { shell(false); return await viewPanel(); }
     if (document.body.classList.contains('panelmode')) exitPanel();
     shell(true);

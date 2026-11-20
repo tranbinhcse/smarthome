@@ -733,10 +733,10 @@ body.homepage:not(.scrolled)::before { background: transparent; }
 /* Điện thoại: thao tác nhanh và phòng lên trước lưới thiết bị (nhóm "Tất cả" rất dài). */
 .home-quick > *, .home-rooms > * { order: 1; }
 .home-b > * { order: 2; }
-/* Cột trái (ảnh nhà, không khí, thao tác nhanh, phòng) xếp sát nhau; hàng cuối 1fr nhận phần cao thừa của cột phải
-   nên đổi nhóm thiết bị bên phải không làm cột trái nhảy. */
+/* Cột trái: ảnh nhà, không khí, phòng; cột phải: thao tác nhanh trên cùng rồi nhóm thiết bị. Hàng cuối 1fr nhận phần
+   cao thừa của cột phải nên đổi nhóm thiết bị không làm cột trái nhảy. */
 @media (min-width: 1000px) {
-  .home-cols { display: grid; grid-template-columns: minmax(350px, min(36%, 460px)) minmax(0, 1fr); grid-template-areas: "a b" "quick b" "rooms b"; grid-template-rows: auto auto 1fr; gap: 0 24px; align-items: start; }
+  .home-cols { display: grid; grid-template-columns: minmax(350px, min(36%, 460px)) minmax(0, 1fr); grid-template-areas: "a quick" "a b" "rooms b"; grid-template-rows: auto auto 1fr; gap: 0 24px; align-items: start; }
   .home-a, .home-b, .home-quick, .home-rooms { display: block; min-width: 0; }
   .home-a { grid-area: a; } .home-b { grid-area: b; } .home-quick { grid-area: quick; } .home-rooms { grid-area: rooms; }
   /* Gọn để vừa một màn (iPad ngang): ảnh thấp hơn, thẻ không khí và thao tác nhanh nhỏ lại, phòng lên trên. */
@@ -753,7 +753,7 @@ body.homepage:not(.scrolled)::before { background: transparent; }
   .home-quick .quick button.running::after { top: 2px; right: 6px; font-size: 10px; }
   .home-rooms .rooms-strip .room { min-height: 104px; }
   .home-b .tiles { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
-  .home-b .cats { margin-top: 16px; }
+  .home-b .cats { margin-top: 4px; }
   .home-rooms .rooms-strip .room { flex-basis: 46%; }
 }
 
@@ -882,3 +882,50 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
 .tiles.strip { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; }
 .tiles.strip > .tile { flex: 0 0 152px; scroll-snap-align: start; }
 @media (min-width: 768px) { .tiles.strip > .tile { flex-basis: 170px; } }
+
+/* Nhạc theo phòng: thẻ trong trang (bìa, tên bài, nút, thanh tiến độ) và trình phát dạng tấm kiểu app nghe nhạc. */
+.mcard { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px 10px 13px; border-radius: 20px; overflow: hidden; cursor: pointer;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 70%); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); }
+.mart { position: relative; flex: none; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; overflow: hidden; color: #fff;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 35%, #000)) center/cover no-repeat; }
+.mart .ico { width: 24px; height: 24px; }
+.mart.shot > .ico, .pcover.shot > .ico { display: none; }
+.mart .eq { position: absolute; right: 5px; bottom: 5px; display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+.mart .eq i { width: 3px; height: 100%; border-radius: 2px; background: #fff; transform-origin: bottom; animation: eq .9s ease-in-out infinite alternate; }
+.mart .eq i:nth-child(2) { animation-delay: -.3s; } .mart .eq i:nth-child(3) { animation-delay: -.6s; }
+@keyframes eq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+.mtxt { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.mtxt b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtxt > span { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mbtn { flex: none; width: 38px; height: 38px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); display: grid; place-items: center; }
+.mbtn .ico { width: 20px; height: 20px; }
+.mbtn.mmain { width: 44px; height: 44px; background: var(--accent); color: var(--accent-ink); }
+.mbar { position: absolute; left: 14px; right: 14px; bottom: 5px; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
+.mbar > i { display: block; height: 100%; background: var(--accent); transition: width 1s linear; }
+.mothers { margin-top: 8px; }
+.mothers .chip .ico { width: 14px; height: 14px; margin-right: 4px; color: var(--accent); }
+.dsheet.player { max-width: 520px; }
+.pcover { width: min(68vw, 300px); aspect-ratio: 1; margin: 14px auto 18px; border-radius: 24px; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 30%, #000)) center/cover no-repeat;
+  box-shadow: 0 20px 44px color-mix(in srgb, var(--accent) 28%, transparent); transform: scale(.9); transition: transform .4s cubic-bezier(.2, .9, .3, 1); }
+.pcover.on { transform: none; }
+.pcover > .ico { width: 72px; height: 72px; opacity: .9; }
+.ptitle { display: grid; gap: 2px; margin-bottom: 8px; }
+.ptitle b { font-size: 21px; line-height: 1.25; }
+.ptitle span { color: var(--muted); font-size: 14px; }
+.pseek { width: 100%; accent-color: var(--accent); }
+.ptimes { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pctl { display: flex; justify-content: center; align-items: center; gap: 26px; margin: 12px 0 16px; }
+.pctl button { width: 56px; height: 56px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink); display: grid; place-items: center; }
+.pctl .ico { width: 30px; height: 30px; }
+.pctl .pmain { width: 74px; height: 74px; background: var(--accent); color: var(--accent-ink); box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 35%, transparent); }
+.pctl .pmain .ico { width: 34px; height: 34px; }
+.pvol { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.pvol input { flex: 1; accent-color: var(--accent); }
+.pvol .ico { width: 18px; height: 18px; }
+.pvol b { min-width: 40px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.psub { margin: 20px 0 8px; font-size: 15px; }
+.pzones li { align-items: center; }
+.pzones .row.between { margin: 0 0 4px; }
+@media (prefers-reduced-motion: reduce) { .mart .eq i { animation: none; } .pcover { transition: none; } }
+.dsheet.player .chip .ico { width: 14px; height: 14px; margin-right: 5px; vertical-align: -2px; color: inherit; }

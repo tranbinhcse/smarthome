@@ -87,12 +87,11 @@ async function viewHome() {
   ${lost ? `<button class="notice" data-go="#/devices/offline">${I.alert}<span>${lost} thiết bị mất kết nối</span>${I.chev}</button>` : ''}
   ${askNotify ? `<div class="panel ask"><span class="lead">${I.bell}</span><div class="grow"><h3>Nhận cảnh báo ngay trên máy</h3><span class="tag">Khói, rò nước, cửa mở khi vắng nhà.</span></div>
     <div class="row"><button class="link" id="nlater">Để sau</button><button class="primary" id="non">Bật</button></div></div>` : ''}
+  ${musicSection()}
   </div><div class="home-b">
   ${catSection('homeCat', cats, all, 'homecat')}
   </div><div class="home-quick">
-  <div class="row between"><h2>Thao tác nhanh</h2><button class="link" data-go="#/auto">Kịch bản</button></div>
-  ${scenes.length ? `<div class="quick hscroll">${scenes.slice(0, 8).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>`
-    : `<p class="empty">Chưa có kịch bản.${can(MANAGE) ? ' <button class="link" data-go="#/auto/scene/new">Tạo kịch bản</button>' : ''}</p>`}
+  ${quickSection(scenes)}
   </div><div class="home-rooms">
   ${h.rooms.length ? `<div class="row between"><h2>Phòng</h2><button class="link" data-go="#/rooms">Xem tất cả</button></div>
   <div class="hscroll rooms-strip">${h.rooms.map(roomCard).join('')}</div>` : ''}
@@ -100,7 +99,7 @@ async function viewHome() {
   document.getElementById('homesel').onclick = pickHome;
   bindCats('homeCat', cats, all, 'homecat');
   document.getElementById('addmenu').onclick = addMenu;
-  $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = () => runScene(scenes.find((x) => String(x.id) === b.dataset.quick), null, b)));
+  bindQuick(scenes);
   const non = document.getElementById('non');
   if (non) non.onclick = async () => {
     setPref('notify-ask', 'done');
@@ -241,6 +240,18 @@ function drawSpark(el, pts) {
     <circle cx="${xy[xy.length - 1][0]}" cy="${xy[xy.length - 1][1].toFixed(1)}" r="2.2"/>`;
 }
 
+// Thao tác nhanh (Trang chủ; chi tiết phòng: kịch bản có điều khiển thiết bị trong phòng). room: id phòng hoặc bỏ trống.
+function quickSection(scenes, room) {
+  if (room != null && !scenes.length) return '';
+  return `<div class="row between"><h2>Thao tác nhanh</h2><button class="link" data-go="#/auto">Kịch bản</button></div>
+  ${scenes.length ? `<div class="quick hscroll">${scenes.slice(0, 8).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>`
+    : `<p class="empty">Chưa có kịch bản.${can(MANAGE) ? ' <button class="link" data-go="#/auto/scene/new">Tạo kịch bản</button>' : ''}</p>`}`;
+}
+const bindQuick = (scenes) => $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = () => runScene(scenes.find((x) => String(x.id) === b.dataset.quick), null, b)));
+// Kịch bản có ít nhất một bước điều khiển thiết bị (hoặc bộ điều khiển) trong phòng.
+const sceneInRoom = (sc, room) => (sc.steps || []).some((st) => (st.thing != null && findThing(idNum(st.thing))?.room_id === room)
+  || (st.device != null && findDev(String(st.device))?.room_id === room));
+
 // Nhóm thiết bị có mặt trong danh sách (Trang chủ luôn hiện thêm vài nhóm chính, kể cả khi trống).
 const catsFor = (all, always = []) => CATS.filter(([k]) => k === 'all' || always.includes(k) || all.some((i) => i.group === k));
 // Hàng chip nhóm + vùng thiết bị (Trang chủ, chi tiết phòng); key: khoá trong S nhớ nhóm đang chọn.
@@ -321,7 +332,7 @@ function viewRooms() {
   ${loose.length ? `<h2>Chưa xếp phòng</h2>${strip(loose)}` : ''}`;
 }
 
-function viewRoomDetail(id) {
+async function viewRoomDetail(id) {
   const rooms = S.home.rooms;
   const i = rooms.findIndex((r) => r.id === id);
   if (i < 0) return nav('#/rooms', { replace: true });
@@ -330,6 +341,8 @@ function viewRoomDetail(id) {
   const env = envOf(S.devices.filter((d) => d.room_id === id));
   const on = its.filter((x) => x.t && isOn(x.t)).length;
   const cats = catsFor(its);
+  const scenes = (await Promise.resolve(S.scenes || loadScenes()).catch(() => [])).filter((sc) => sceneInRoom(sc, id));
+  if (seg()[1] !== String(id)) return;
   // Bố cục như Trang chủ: ảnh phòng + số đo, cảnh báo, không khí của phòng | nhóm thiết bị theo hàng vuốt ngang.
   $app.innerHTML = `<div class="home-cols"><div class="home-a">
   <section class="roomhero" style="background-image:url(${esc(roomImg(r))})">
@@ -339,12 +352,14 @@ function viewRoomDetail(id) {
   </section>
   ${hazCards(hazards(id))}
   ${airCards(env, null, id)}
+  ${musicSection(id)}
   <div class="pager">${prev ? `<button data-swap="#/rooms/${prev.id}" data-anim="in-right">${I.back} ${esc(prev.name)}</button>` : '<span></span>'}
     <span>${i + 1}/${rooms.length}</span>${next ? `<button data-swap="#/rooms/${next.id}" data-anim="in-left">${esc(next.name)} ${I.chev}</button>` : '<span></span>'}</div>
   </div><div class="home-b">
   ${its.length ? catSection('roomCat', cats, its, 'roomcat') : `<p class="empty">Phòng chưa có thiết bị.${can(MANAGE) ? ' <button class="link" data-go="#/devices/add">Thêm thiết bị</button>' : ''}</p>`}
-  </div></div>`;
+  </div><div class="home-quick">${quickSection(scenes, id)}</div></div>`;
   bindCats('roomCat', cats, its, 'roomcat');
+  bindQuick(scenes);
 }
 
 // ---------- tất cả thiết bị ----------

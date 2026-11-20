@@ -53,9 +53,8 @@ const S = {
   acks: new Map(), // lệnh id → ack đã tới qua SSE
   waiters: new Map(), // lệnh id → hàm chờ ack
   ir: {}, // thiết bị → mã hồng ngoại đã lưu
+  music: null, // nhạc theo phòng: null chưa tải, false máy chủ chưa hỗ trợ, {zones}
   scenes: null, // kịch bản của nhà đang mở
-  learning: null, // {device, until}
-  temp: 24,
   support: {}, // route máy chủ đã có: things…
   things: [], // thiết bị trong nhà (đèn, rèm, khoá…), [] khi máy chủ chưa hỗ trợ
   autos: null, // tự động hoá; false = máy chủ chưa hỗ trợ
@@ -172,7 +171,7 @@ async function ensureHome(id, force) {
     throw new Error(h.status === 404 ? 'Bạn không còn là thành viên của nhà này.' : errOf(h));
   }
   const changed = S.home?.id !== id;
-  if (changed) Object.assign(S, { scenes: null, autos: null, weather: undefined, notes: null, discover: null, homeCat: 'all' });
+  if (changed) Object.assign(S, { scenes: null, autos: null, weather: undefined, notes: null, discover: null, homeCat: 'all', music: null });
   S.home = { ...h.body, rooms: (h.body.rooms || []).map((r) => ({ ...r, id: idNum(r.id), floor: idNum(r.floor) ?? 1, kind: ROOM_KINDS[r.kind] ? r.kind : null })).filter((r) => r.id != null) };
   S.devices = (st.body.devices || []).filter((d) => DEV_ID.test(d.id)).map((d) => ({ ...d, room_id: idNum(d.room_id) }));
   S.support.things = th?.status === 200;
@@ -231,119 +230,16 @@ function viewRoom(id) {
 
 // ---------- một thiết bị ----------
 
+// Bộ điều khiển chỉ còn phần loa: điều khiển hồng ngoại/RF nằm ở thiết bị dùng nó, số đo ở mục không khí của phòng,
+// danh sách thiết bị liên kết ở tab Cài đặt.
 function viewDevice(d) {
-  const h = S.home;
-  const v = d.reported || {};
-  const keys = ORDER.filter((k) => v[k] !== undefined).concat(Object.keys(v).filter((k) => !READINGS[k] && !STATE_KEYS.includes(k)));
-  const histOk = can(HISTORY);
-  const codes = S.ir[d.id] || [];
-  if (!S.ir[d.id]) loadIr(d);
-  const t = /^temp_(\d+)$/.exec(v.may_lanh || '');
-  if (t) S.temp = Number(t[1]);
   const id = esc(d.id);
   $app.innerHTML = `
   ${devHead(d, 'control')}
   <p class="muted small"><span class="dot ${d.online ? 'on' : 'off'}" data-online="${id}"></span>
     ${MODELS[d.model] || ''} · <span data-status="${id}">${d.online ? 'Đang kết nối' : offline(d)}</span></p>
   ${smoke(d) ? '<div class="alarm">Phát hiện khói</div>' : ''}
-  <div class="cols"><div>
-  ${keys.length
-    ? `<div class="readings">${keys.map((k) => {
-        const s = READINGS[k] || { label: k, unit: '' };
-        const lv = level(k, v[k]);
-        const tag = histOk ? 'button' : 'div';
-        return `<${tag} class="reading" ${histOk ? `data-go="#/dev/${esc(encodeURIComponent(d.id))}/h/${esc(encodeURIComponent(k))}"` : ''}>
-          <div class="k">${lv ? `<span class="lv ${lv}" data-lv="${id}:${esc(k)}"></span>` : ''}${esc(s.label)}</div>
-          <div class="v"><span data-r="${id}:${esc(k)}">${fmt(k, v[k])}</span><small>${s.unit}</small></div></${tag}>`;
-      }).join('')}</div>
-      ${histOk ? '<p class="small muted" style="margin-top:8px">Chạm vào một số đo để xem lịch sử.</p>' : ''}`
-    : '<p class="muted">Chưa có số đo.</p>'}
-
-  ${d.online ? '' : `<h2>Bluetooth</h2>
-  <div class="panel"><p class="small muted" style="margin-top:0">Thiết bị đang mất kết nối Internet. Ở gần thiết bị thì đọc số đo qua Bluetooth; lệnh điều khiển cũng sẽ được đề nghị gửi qua Bluetooth.</p>
-    <button data-bleread>Đọc số đo qua Bluetooth</button><div class="result" data-result></div><div id="blestate"></div></div>`}
-
-  <p class="small muted" style="margin-top:20px">Mã thiết bị ${id}${d.fw ? ` · phiên bản ${esc(d.fw)}` : ''}</p>
-  </div><div>
-
-  <h2>Máy lạnh</h2>
-  <div class="panel">
-    <p class="small muted" style="margin-top:0">Lệnh gần nhất: <b data-r="${id}:may_lanh">${fmt('may_lanh', v.may_lanh)}</b></p>
-    <div class="ac"><button data-temp="-1" aria-label="Giảm nhiệt độ">−</button><div class="temp"><span id="temp">${S.temp}</span><small>°C</small></div><button data-temp="1" aria-label="Tăng nhiệt độ">+</button></div>
-    <div class="row"><button class="primary" data-cmd="ac" data-code="on">Bật</button><button data-cmd="ac" data-code="off">Tắt</button><button data-cmd="ac" data-code="temp">Đặt ${S.temp}°C</button></div>
-    <p class="small muted" style="margin:14px 0 6px">Chế độ</p>
-    <div class="chips">${AC_MODES.map(([c, l]) => `<button data-cmd="ac" data-code="${c}">${l}</button>`).join('')}</div>
-    <p class="small muted" style="margin:14px 0 6px">Quạt và tiện ích</p>
-    <div class="chips">${AC_FANS.concat(AC_EXTRA).map(([c, l]) => `<button data-cmd="ac" data-code="${c}">${l}</button>`).join('')}</div>
-    <div class="result" data-result></div>
-  </div>
-
-  <h2>Còi báo</h2>
-  <div class="panel"><div class="row"><button data-cmd="buzzer" data-on="1">Kêu 5 giây</button><button data-cmd="buzzer" data-on="0">Tắt còi</button></div><div class="result" data-result></div></div>
-
-  ${d.model === 'full' ? `<h2>Âm lượng loa</h2><div class="panel"><p class="small muted" style="margin-top:0">Hiện tại: <b data-r="${id}:am_luong">${fmt('am_luong', v.am_luong)}</b></p>
-    <input type="range" min="0" max="100" value="${esc(v.am_luong ?? 50)}" id="vol" aria-label="Âm lượng"><div class="result" data-result></div></div>` : ''}
-
-  <h2>Điều khiển hồng ngoại</h2>
-  <div class="panel">
-    ${codes.length ? `<ul class="list" style="margin-bottom:12px">${codes.map((c, i) => `<li><div class="grow">${esc(c.name)}</div><button data-ir="${i}">Phát</button>${can(MANAGE) ? `<button class="link danger" data-irdel="${i}" aria-label="Xoá ${esc(c.name)}">Xoá</button>` : ''}</li>`).join('')}</ul>` : `<p class="small muted">${S.ir[d.id] ? 'Chưa có mã nào.' : 'Đang tải mã đã lưu…'}${can(MANAGE) ? ' Bấm "Học mã mới" rồi bấm nút trên điều khiển, hướng vào thiết bị.' : ''}</p>`}
-    ${can(MANAGE) ? `<div class="row"><button data-learn>${S.learning?.device === d.id ? 'Đang chờ mã…' : 'Học mã mới'}</button><button data-paste>Dán mã Pronto</button></div>` : ''}
-    <div class="result" data-result></div>
-  </div>
-  </div></div>`;
-
-  const resultIn = (el) => el.closest('.panel').querySelector('[data-result]');
-  $app.querySelectorAll('[data-temp]').forEach((b) => (b.onclick = () => {
-    S.temp = Math.min(30, Math.max(16, S.temp + Number(b.dataset.temp)));
-    document.getElementById('temp').textContent = S.temp;
-    $app.querySelector('[data-code="temp"]').textContent = `Đặt ${S.temp}°C`;
-  }));
-  $app.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = () => {
-    const code = b.dataset.code === 'temp' ? `temp_${S.temp}` : b.dataset.code;
-    const args = b.dataset.cmd === 'ac' ? { code } : b.dataset.on === '1' ? { on: true, seconds: 5 } : { on: false };
-    command(d, b.dataset.cmd, args, resultIn(b));
-  }));
-  const vol = document.getElementById('vol');
-  if (vol) vol.onchange = () => command(d, 'volume', { level: Number(vol.value) }, resultIn(vol));
-  $app.querySelectorAll('[data-ir]').forEach((b) => (b.onclick = () => command(d, 'ir_send', { pronto: codes[b.dataset.ir].pronto }, resultIn(b))));
-  $app.querySelectorAll('[data-irdel]').forEach((b) => (b.onclick = async () => {
-    const c = codes[b.dataset.irdel];
-    if (!(await ask(`Xoá mã "${c.name}"? Mọi thành viên sẽ không thấy mã này nữa.`, { ok: 'Xoá' }))) return;
-    const r = await api('DELETE', `/v1/homes/${h.id}/devices/${encodeURIComponent(d.id)}/ir-codes/${encodeURIComponent(c.id)}`);
-    if (r.status !== 204) return toast(errOf(r));
-    loadIr(d);
-  }));
-  const learn = $app.querySelector('[data-learn]');
-  if (learn) learn.onclick = async (ev) => {
-    const out = resultIn(ev.target);
-    const ok = await command(d, 'ir_learn', {}, out);
-    if (!ok) return;
-    S.learning = { device: d.id, until: Date.now() + 30000 };
-    ev.target.textContent = 'Đang chờ mã…';
-    say(out, 'Hướng điều khiển vào thiết bị và bấm nút cần học (trong 30 giây).');
-  };
-  const paste = $app.querySelector('[data-paste]');
-  if (paste) paste.onclick = async () => {
-    const pronto = await ask('Dán mã hồng ngoại dạng Pronto (0000 006D …)', { input: true, ok: 'Tiếp tục' });
-    if (pronto && /^[0-9a-f]{4}( [0-9a-f]{4})+$/i.test(pronto.trim())) addIr(d, pronto.trim());
-    else if (pronto) toast('Mã Pronto gồm các nhóm 4 chữ số hex, cách nhau bằng dấu cách.');
-  };
-  const bleRead = $app.querySelector('[data-bleread]');
-  if (bleRead) bleRead.onclick = async () => {
-    const out = resultIn(bleRead);
-    bleRead.disabled = true;
-    say(out, 'Đang tìm thiết bị qua Bluetooth…');
-    try {
-      const r = await invoke('ble_read', { device: d.id });
-      const st = r.state || {};
-      say(out, 'Đã đọc qua Bluetooth.', 'ok');
-      document.getElementById('blestate').innerHTML = `<ul class="list" style="margin-top:10px">${Object.keys(st).map((k) => `<li><div class="grow">${esc(READINGS[k]?.label || k)}</div><b>${fmt(k, st[k])}</b><span class="tag">${READINGS[k]?.unit || ''}</span></li>`).join('')}</ul>`;
-    } catch (e) {
-      say(out, `Không đọc được qua Bluetooth: ${msgOf(e)}`, 'err');
-    } finally {
-      bleRead.disabled = false;
-    }
-  };
+  ${boardControl(d)}`;
 }
 
 function say(el, msg, cls = '') {
@@ -352,21 +248,16 @@ function say(el, msg, cls = '') {
   el.textContent = msg;
 }
 
-// Mã hồng ngoại đã học lưu trên máy chủ, dùng chung cho mọi thành viên của nhà.
-const onDevice = (d) => location.hash === `#/dev/${encodeURIComponent(d.id)}`;
-async function loadIr(d) {
-  const r = await api('GET', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(d.id)}/ir-codes`).catch(() => null);
-  S.ir[d.id] = r?.status === 200 ? r.body.codes || [] : [];
-  if (onDevice(d) && !document.querySelector('.modal')) viewDevice(findDev(d.id) || d);
-}
-async function addIr(d, pronto) {
-  const name = await ask('Đặt tên cho mã này (ví dụ: TV bật/tắt)', { input: true, ok: 'Lưu mã' });
-  if (!name) return;
-  const r = await api('POST', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(d.id)}/ir-codes`, { name: name.trim(), pronto });
-  if (![200, 201].includes(r.status)) return toast(errOf(r));
-  toast(`Đã lưu mã "${name.trim()}".`);
-  loadIr(d);
-}
+// Âm lượng loa của bộ điều khiển (trang và tấm chi tiết dùng chung): kéo thì đổi số, thả tay mới gửi lệnh.
+document.addEventListener('input', (e) => {
+  const el = e.target.closest?.('[data-boardvol]');
+  if (el) el.closest('.panel').querySelector('[data-volv]').textContent = `${el.value}%`;
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest?.('[data-boardvol]');
+  const d = el && findDev(el.dataset.boardvol);
+  if (d) command(d, 'volume', { level: Number(el.value) }, el.closest('.panel').querySelector('[data-result]'));
+});
 
 // Gửi lệnh qua máy chủ, chờ bo xác nhận; bo mất kết nối (409) thì đề nghị gửi qua Bluetooth.
 async function command(d, action, args, out) {
@@ -665,14 +556,13 @@ function onEvent(e) {
   } else if (e.type === 'security') {
     if (S.home) S.home.armed = !!e.armed;
     if (isLive()) route();
+  } else if (e.type === 'music') {
+    onMusic(e);
   } else if (e.type === 'learned') {
     onLearned(e);
   } else if (e.type === 'found') {
     onFound(e);
   } else if (e.type === 'update') {
     onUpdate(e);
-  } else if (e.type === 'event' && d && e.event?.type === 'ir_learned' && S.learning?.device === d.id && Date.now() < S.learning.until) {
-    S.learning = null;
-    addIr(d, e.event.pronto);
   }
 }

@@ -144,6 +144,12 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 - Vị trí nhà: toạ độ từ `tauri-plugin-geolocation`; bật "Tự báo khi về hoặc rời nhà" thì mỗi lần mở app so khoảng cách
   và gọi `POST …/presence` khi đổi trạng thái (không chạy nền khi app đóng).
 - Màn nào máy chủ chưa có route (404/405) thì hiện "sắp có".
+- Bộ điều khiển: tab Điều khiển chỉ còn loa/nhạc (hồng ngoại, RF thuộc thiết bị dùng nó; số đo ở mục không khí từng
+  phòng); tab Cài đặt liệt kê thiết bị đang liên kết (`via_device`). Còi vẫn dùng được trong kịch bản, tự động hoá.
+- Nhạc theo phòng (`music.js`, hợp đồng đề xuất ở ghi chú chung §9: `GET …/music`, `POST …/music/{phòng} {do}`,
+  `GET …/music/{phòng}/art`, SSE `music`): thẻ nhạc ở Trang chủ (phòng đang phát + chip phòng khác), chi tiết phòng,
+  bộ điều khiển; trình phát dạng tấm (bìa, tiến độ, trước/phát/tiếp, âm lượng từng phòng). Máy chủ trả 404 thì ẩn hết.
+- Thao tác nhanh: Trang chủ (màn rộng: đầu cột phải) và chi tiết phòng (kịch bản có điều khiển thiết bị trong phòng).
 - Cảnh báo nổi bật (thẻ đỏ nhấp nháy, kèm lời khuyên): rò gas, khói, rò nước luôn hiện; cửa mở và chuyển động chỉ khi đang
   bật an ninh; CO₂ cao là nhắc nhở màu vàng. Hiện ở Trang chủ, chi tiết phòng, bảng điều khiển; ô phòng có viền đỏ.
   Chạm thẻ mở tấm chi tiết của thiết bị. Trạng thái đổi qua SSE thì trang vẽ lại ngay.
