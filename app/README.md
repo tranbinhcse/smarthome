@@ -152,7 +152,8 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 - Trong lúc vuốt chỉ dịch nội dung theo ngón tay, không dựng lại trang (kể cả khi có sự kiện mới): dựng lại sẽ gỡ phần tử
   dưới ngón tay, iOS ngừng gửi sự kiện chạm và trang kẹt. Thả tay mới dựng tab mới; ngón thứ hai hoặc `touchcancel` đưa nội
   dung về chỗ cũ. Tấm chi tiết mở thì trang dưới bị ghim, không cuộn theo.
-- Đang xử lý: chạy kịch bản có vòng quay quanh biểu tượng tới khi các bo xác nhận, xong loé màu nhấn, lỗi viền đỏ;
+- Đang xử lý: chạy kịch bản (Thao tác nhanh, thẻ kịch bản) thì nền dâng từ dưới lên theo % việc đã xong (bước không cần
+  chờ + bước bo đã xác nhận), góc hiện %; xong loé màu nhấn, lỗi viền đỏ;
   bật/tắt thiết bị qua hub có vòng quay trên ô (và tấm chi tiết) tới khi hub xác nhận, hub báo lỗi thì trả trạng thái cũ.
   Vòng quay chỉ hiện nếu chờ quá 0,15 s. Điện thoại: Thao tác nhanh và Phòng nằm trước lưới thiết bị.
 

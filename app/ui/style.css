@@ -670,7 +670,7 @@ button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9
 .scene-card h3 { font-size: 15.5px; line-height: 1.25; padding-right: 26px; }
 .scene-card .play { position: absolute; right: 12px; bottom: 12px; width: 36px; height: 36px; min-height: 36px; }
 .scene-card .play .ico { width: 16px; height: 16px; }
-.scene-card:active, .scene-card.running { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.scene-card:active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .scene-card.running .play { background: var(--accent); color: var(--accent-ink); }
 @media (hover: hover) and (pointer: fine) { .scene-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); } }
 
@@ -840,9 +840,18 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
 /* Đang xử lý: vòng quay quanh biểu tượng (kịch bản tới khi các bo xác nhận, thiết bị tới khi lệnh tới nơi);
    xong thì loé màu nhấn, lỗi thì viền đỏ và rung nhẹ. */
 .quick button { position: relative; transition: background-color .25s, color .25s, border-color .25s; }
+/* Kịch bản đang chạy: nền dâng từ dưới lên theo % việc đã xong (--p do runScene đặt), góc hiện %. */
+.quick button, .scene-card { overflow: hidden; isolation: isolate; }
+.quick button::before, .scene-card::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 30%, transparent); transform: scaleY(var(--p, 0)); transform-origin: bottom;
+  transition: transform .35s cubic-bezier(.2, .9, .3, 1); }
+.quick button.running::after, .scene-card.running::after { content: attr(data-pct); position: absolute; font-size: 11.5px; font-weight: 700;
+  color: var(--accent); font-variant-numeric: tabular-nums; }
+.quick button.running::after { top: 8px; right: 10px; }
+.scene-card.running::after { bottom: 20px; right: 58px; }
 .quick button.running { border-color: var(--accent); }
-.quick button.running::after { content: ""; position: absolute; top: 7px; left: calc(50% - 20px); width: 40px; height: 40px; }
-.quick button.running::after, .busy :is(.glow, .ring)::after, .scene-card.running .play::after {
+.quick button.running:disabled { opacity: 1; cursor: progress; }
+.busy :is(.glow, .ring)::after, .scene-card.running .play::after {
   border-radius: 50%; border: 3px solid color-mix(in srgb, var(--accent) 22%, transparent); border-top-color: var(--accent);
   animation: spin .8s linear infinite, show .2s .15s both; pointer-events: none; } /* chỉ hiện nếu chờ quá 0,15 s: mạng nhanh không nháy */
 .quick button.ok, .scene-card.ok { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }

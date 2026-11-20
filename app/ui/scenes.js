@@ -96,6 +96,9 @@ async function runScene(sc, out, btn) {
   btn.classList.remove('ok', 'err');
   btn.classList.add('running'); // vòng quay quanh biểu tượng tới khi các bo xác nhận
   btn.setAttribute('aria-busy', 'true');
+  // Nền dâng từ dưới lên theo tỉ lệ việc đã xong (bước không cần chờ + bước bo đã xác nhận); góc thẻ hiện %.
+  const prog = (p) => { btn.style.setProperty('--p', Math.max(0.06, Math.min(1, p)).toFixed(3)); btn.dataset.pct = `${Math.round(p * 100)}%`; };
+  prog(0);
   haptic('medium');
   if (out) say(out, 'Đang chạy…');
   let fine = false;
@@ -104,7 +107,10 @@ async function runScene(sc, out, btn) {
     if (r.status !== 200) return say(out, errOf(r), 'err');
     const res = r.body.results || [];
     const sent = res.filter((x) => x.command);
-    const acks = await Promise.all(sent.map((x) => waitAck(x.command)));
+    let done = res.length - sent.length;
+    const total = res.length || 1;
+    prog(res.length ? done / total : 1);
+    const acks = await Promise.all(sent.map((x) => waitAck(x.command).then((a) => { prog(++done / total); return a; })));
     const who = (x) => (x.thing != null ? findThing(idNum(x.thing))?.name || 'Thiết bị' : nameOf(x.device));
     const problems = res.filter((x) => x.error).map((x) => `${who(x)}: ${x.error}`)
       .concat(acks.flatMap((a, i) => (a && !a.ok ? [`${who(sent[i])}: ${ackErr(a.err)}`] : [])));
@@ -118,7 +124,7 @@ async function runScene(sc, out, btn) {
     btn.classList.remove('running');
     btn.removeAttribute('aria-busy');
     btn.classList.add(fine ? 'ok' : 'err'); // xong: loé màu nhấn; lỗi: viền đỏ
-    setTimeout(() => btn.classList.remove('ok', 'err'), 1400);
+    setTimeout(() => { btn.classList.remove('ok', 'err'); btn.style.removeProperty('--p'); delete btn.dataset.pct; }, 1400);
   }
 }
 
