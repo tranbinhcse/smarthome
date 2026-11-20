@@ -470,10 +470,20 @@ function loadSnapshot(t) {
     if (btn) btn.innerHTML = `${I.play} Xem trực tiếp`;
     if (label) show(null, label);
   };
+  const at = (ts) => `ảnh lúc ${new Date(num(ts, Date.now())).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`;
+  // Camera ảo (không qua bo, như nhà mẫu): máy chủ chỉ có ảnh mẫu, live luôn false. Lấy một lần, không hỏi tiếp.
+  if (!t.via_device) {
+    if (btn) btn.hidden = true;
+    api('GET', `/v1/homes/${S.home.id}/things/${t.id}/live`).then((r) => {
+      if (box.isConnected) show(IMG_RE.test(r?.body?.image || '') ? r.body.image : null, r?.status === 200 && r.body?.image ? at(r.body.ts).replace('ảnh', 'Ảnh') : 'Camera chưa có ảnh.');
+    }).catch(() => show(null, 'Không tải được hình.'));
+    return;
+  }
   if (btn) {
     btn.innerHTML = `${I.pause} Tạm dừng`;
     btn.onclick = () => { haptic('light'); if (run === camRun) stop('Đã tạm dừng'); else loadSnapshot(t); };
   }
+  let waiting = Date.now(); // từ lúc nào chưa có khung hình trực tiếp
   (async () => {
     while (run === camRun && box.isConnected && showing(t)) {
       if (Date.now() > until) return stop('Đã dừng sau 5 phút');
@@ -488,8 +498,13 @@ function loadSnapshot(t) {
         return show(IMG_RE.test(s?.body?.image || '') ? s.body.image : null, s?.status === 200 ? new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : 'Camera chưa có ảnh.');
       }
       if (r?.status === 409) show(null, 'Camera đang mất kết nối');
-      else if (r?.status === 200) show(IMG_RE.test(r.body?.image || '') ? r.body.image : null, r.body?.live ? '● Trực tiếp' : 'Đang kết nối camera…');
-      else show(null, 'Không tải được hình, đang thử lại…');
+      else if (r?.status === 200) {
+        if (r.body?.live) waiting = Date.now();
+        const slow = !r.body?.live && Date.now() - waiting > 15000;
+        const img = IMG_RE.test(r.body?.image || '') ? r.body.image : null;
+        show(img, r.body?.live ? '● Trực tiếp' : slow ? `Chưa có hình trực tiếp${img ? ` · ${at(r.body.ts)}` : ''}` : 'Đang kết nối camera…');
+        if (slow) await wait(700); // camera/bo chưa đẩy hình: hỏi thưa lại (khoảng 1 lần/giây)
+      } else show(null, 'Không tải được hình, đang thử lại…');
       await wait(Math.max(0, 333 - (Date.now() - t0)));
     }
   })();
