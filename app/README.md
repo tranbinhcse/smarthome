@@ -43,11 +43,20 @@ cho Xcode đăng ký máy vào team rồi mới chạy Tauri:
 ```bash
 cd src-tauri/gen/apple && xcodebuild -project inix-app.xcodeproj -scheme inix-app_iOS -configuration debug \
   -destination 'id=<UDID>' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
-INIX_CLOUD=http://192.168.1.254:8090 npm run tauri ios run -- "<tên iPhone>" --no-watch
+npm run tauri ios build -- --debug --target aarch64
 xcrun devicectl device install app --device <UDID> src-tauri/gen/apple/build/arm64/iNIX.ipa
 ```
 
-(Lệnh `xcodebuild` đầu có thể báo lỗi ở bước dịch Rust vì chạy ngoài Tauri; chỉ cần bước ký đi qua.) Máy chủ mặc định là `http://127.0.0.1:8080` (giả lập Android:
+(Lệnh `xcodebuild` đầu có thể báo lỗi ở bước dịch Rust vì chạy ngoài Tauri; chỉ cần bước ký đi qua.)
+
+Bản iOS **không nhận `INIX_CLOUD`**: bước dịch Rust chạy trong Xcode, biến môi trường không tới được `rustc`, nên
+app dùng địa chỉ mặc định. Đặt máy chủ ở màn đăng nhập (chạm vào địa chỉ máy chủ), hoặc ghi sẵn từ máy Mac:
+
+```bash
+printf 'http://192.168.1.254:8090' > /tmp/server.txt
+xcrun devicectl device copy to --device <UDID> --domain-type appDataContainer --domain-identifier vn.inix.smarthome \
+  --source /tmp/server.txt --destination "Library/Application Support/vn.inix.smarthome/server.txt"
+``` Máy chủ mặc định là `http://127.0.0.1:8080` (giả lập Android:
 `http://10.0.2.2:8080`); đổi ở màn đăng nhập (chạm vào địa chỉ máy chủ) hoặc đặt `INIX_CLOUD=https://…` lúc dịch.
 
 Máy chủ thử và bo giả lập: xem `cloud/README.md` (PostgreSQL tạm dựng bằng `initdb`/`pg_ctl` với `LC_ALL=C`).
