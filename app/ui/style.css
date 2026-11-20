@@ -153,7 +153,7 @@ input[type="range"] { padding: 0; min-height: 32px; accent-color: var(--accent);
 .room .txt h3 { color: #fff; }
 .room .txt span { font-size: 13px; color: rgb(255 255 255 / .8); }
 .room .txt .on { color: var(--accent); font-weight: 600; }
-.roomhero { position: relative; margin: calc(-1 * env(safe-area-inset-top)) -16px 0; padding-top: env(safe-area-inset-top); min-height: calc(230px + env(safe-area-inset-top)); background: var(--surface-2) center/cover no-repeat; display: flex; align-items: flex-start; }
+.roomhero { position: relative; margin: calc(-1 * env(safe-area-inset-top)) -16px 0; padding-top: env(safe-area-inset-top); min-height: calc(230px + env(safe-area-inset-top)); background: var(--surface-2) var(--img) center/cover no-repeat; display: flex; align-items: flex-start; }
 .roomhero .top { position: relative; z-index: 1; width: 100%; padding: 12px 16px; color: #fff; }
 .roomhero .top h1 { color: #fff; text-align: center; font-size: 22px; }
 .roomhero .back, .roomhero .iconbtn { color: #fff; background: rgb(0 0 0 / .35); border-color: transparent; }
@@ -705,7 +705,7 @@ button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9
 @media (max-width: 359px) { .aq { flex-basis: 132px; } .aq-top b { font-size: 21px; } }
 
 /* Trang chủ: ảnh nhà tràn phần đầu, phủ cả lời chào, tên nhà, nút + và chuông */
-.homehero { position: relative; display: flex; flex-direction: column; color: #fff; background: #1c1c1f center/cover no-repeat;
+.homehero { position: relative; display: flex; flex-direction: column; color: #fff; background: #1c1c1f var(--img) center/cover no-repeat;
   margin: calc(-1 * env(safe-area-inset-top)) -16px 14px; padding: calc(env(safe-area-inset-top) + 6px) 16px 18px; min-height: calc(330px + env(safe-area-inset-top)); }
 .homehero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / .62) 0%, rgb(0 0 0 / .18) 34%, rgb(0 0 0 / .12) 55%, rgb(0 0 0 / .78) 100%); }
 .homehero > * { position: relative; z-index: 1; }
@@ -723,6 +723,26 @@ body.homepage:not(.scrolled)::before { background: transparent; }
 @media (max-width: 359px) { .homehero { margin-left: -12px; margin-right: -12px; padding-left: 12px; padding-right: 12px; min-height: calc(290px + env(safe-area-inset-top)); } }
 @media (min-width: 768px) {
   .homehero { margin: 16px 0 14px; padding: 14px 18px 20px; border-radius: 26px; overflow: hidden; min-height: 320px; }
+}
+/* Điện thoại: ảnh nhà/phòng thấp hơn và đáy ảnh mờ dần vào nền trang (sáng, tối, ảnh nền) thay vì cắt ngang. Ảnh và lớp
+   tối vẽ ở ::before có mask; chữ nằm trên, không mờ theo. Số đo đứng trên vùng mờ để luôn đọc được. */
+@media (max-width: 767px) {
+  .homehero, .roomhero { --fade: linear-gradient(180deg, #000 calc(100% - 130px), rgb(0 0 0 / .8) calc(100% - 96px),
+      rgb(0 0 0 / .45) calc(100% - 62px), rgb(0 0 0 / .18) calc(100% - 34px), rgb(0 0 0 / .05) calc(100% - 14px), transparent);
+    background: none; padding-bottom: 60px; margin-bottom: -56px; }
+  /* Cụm không khí (và mọi thứ sau ảnh) kéo lên đè vùng mờ; position để vẽ trên lớp ảnh (::before là phần tử định vị). */
+  .homehero ~ *, .roomhero ~ * { position: relative; }
+  .homehero { min-height: calc(248px + env(safe-area-inset-top)); }
+  .roomhero { min-height: calc(254px + env(safe-area-inset-top)); }
+  .homehero::before, .roomhero::before {
+    background: linear-gradient(180deg, rgb(0 0 0 / .55) 0%, rgb(0 0 0 / .1) 32%, rgb(0 0 0 / .12) 50%, rgb(0 0 0 / .4) 78%), #1c1c1f var(--img) center/cover no-repeat;
+    -webkit-mask-image: var(--fade); mask-image: var(--fade); }
+  .homehero .hero-stats, .roomhero .hero-env { text-shadow: 0 1px 10px rgb(0 0 0 / .5); }
+  /* Kính mờ ở đáy: ảnh nhoè dần (độ nhoè tăng theo mask) trong lúc tan vào nền, tránh dải xám khi ảnh tối gặp nền sáng. */
+  .homehero::after, .roomhero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 170px; pointer-events: none;
+    --blur: linear-gradient(180deg, transparent, #000 45%, #000 62%, transparent);
+    -webkit-backdrop-filter: blur(26px) saturate(1.7); backdrop-filter: blur(26px) saturate(1.7);
+    -webkit-mask-image: var(--blur); mask-image: var(--blur); }
 }
 
 /* Trang chủ: ảnh nhà là nội dung (trượt theo), lời chào nằm trong ảnh nên trượt cùng ảnh. */

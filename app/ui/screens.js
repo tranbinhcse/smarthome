@@ -64,7 +64,7 @@ async function viewHome() {
   const lost = all.filter((i) => !i.online).length;
   const askNotify = isPhone() && pref('notify-ask', '') !== 'done';
   $app.innerHTML = `<div class="home-cols"><div class="home-a">
-  <section class="homehero" style="background-image:url(img/home.jpg)">
+  <section class="homehero" style="--img:url(img/home.jpg)">
     <header class="greet">
       <button class="homesel grow" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
       ${liveBadge()}
@@ -338,7 +338,7 @@ async function viewRoomDetail(id) {
   if (seg()[1] !== String(id)) return;
   // Bố cục như Trang chủ: ảnh phòng + số đo, cảnh báo, không khí của phòng | nhóm thiết bị theo hàng vuốt ngang.
   $app.innerHTML = `<div class="home-cols"><div class="home-a">
-  <section class="roomhero" style="background-image:url(${esc(roomImg(r))})">
+  <section class="roomhero" style="--img:url(${esc(roomImg(r))})">
     ${bar(r.name, true, can(MANAGE) ? `<button class="iconbtn" data-go="#/rooms/${id}/edit" aria-label="Sửa phòng">${I.edit}</button>` : '', `Tầng ${r.floor}`)}
     <div class="hero-env"><p>${its.length} thiết bị${on ? ` · ${on} đang bật` : ''}</p>
       <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div></div>
