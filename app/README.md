@@ -62,8 +62,18 @@ app dùng địa chỉ mặc định. Đặt máy chủ ở màn đăng nhập (
 printf 'http://192.168.1.254:8090' > /tmp/server.txt
 xcrun devicectl device copy to --device <UDID> --domain-type appDataContainer --domain-identifier vn.inix.smarthome \
   --source /tmp/server.txt --destination "Library/Application Support/vn.inix.smarthome/server.txt"
-``` Máy chủ mặc định là `http://127.0.0.1:8080` (giả lập Android:
-`http://10.0.2.2:8080`); đổi ở màn đăng nhập (chạm vào địa chỉ máy chủ) hoặc đặt `INIX_CLOUD=https://…` lúc dịch.
+```
+
+Máy chủ mặc định: bản phát hành (`tauri ios build` không `--debug`, bản App Store) dùng `https://api.inix.vn`; bản debug
+dùng `http://127.0.0.1:8080` (giả lập Android: `http://10.0.2.2:8080`). Đổi ở màn đăng nhập (chạm vào địa chỉ máy chủ),
+hoặc đặt `INIX_CLOUD=https://…` lúc dịch (bản iOS không nhận, xem trên).
+
+Bản App Store:
+
+```bash
+npx tauri ios build --target aarch64 --export-method app-store-connect
+sh tests/ipa-server.sh src-tauri/gen/apple/build/arm64/iNIX.ipa   # phải in OK: trỏ về https://api.inix.vn
+```
 
 Máy chủ thử và bo giả lập: xem `cloud/README.md` (PostgreSQL tạm dựng bằng `initdb`/`pg_ctl` với `LC_ALL=C`).
 
@@ -73,6 +83,7 @@ Máy chủ thử và bo giả lập: xem `cloud/README.md` (PostgreSQL tạm d�
 cd src-tauri && cargo test
 node tests/ui-escape.js ui   # dữ liệu máy chủ độc (id, loại phòng/thiết bị, tên trong thẻ cảnh báo, nhạc) không chèn được mã
 node tests/ai-intent.js ui   # Trợ lý hiểu đúng lệnh tiếng Việt (mọi từ chỉ loại thiết bị)
+sh tests/ipa-server.sh src-tauri/gen/apple/build/arm64/iNIX.ipa   # IPA phát hành trỏ về máy chủ công khai
 ```
 
 - `ble/srp.rs`: vector RFC 5054 phụ lục B (k, x, v, u, A, S); verifier khớp mảng `sec2_verifier` trong ví dụ
