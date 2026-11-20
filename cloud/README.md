@@ -75,7 +75,7 @@ SIM_MQTT=127.0.0.1:8883 SIM_ID=ix… SIM_SECRET=… cargo run --bin simdev
 | `GET /v1/homes/{home}/devices/{device}/local-key` → `{ver, key, ble_name}` (khoá Bluetooth, PROTOCOL.md mục 5); `GET …/devices/{device}/ir-codes` → `{codes: [{id, name, pronto}]}` | mọi thành viên |
 | `GET /v1/homes/{home}/history?device=&key=&hours=` | owner, admin, member |
 | `POST /v1/homes/{home}/members` `{email hoặc phone, role, days}`, `DELETE …/members/{user}` | owner, admin |
-| `POST /v1/homes/{home}/rooms`, `POST …/devices/claim` `{device_id, claim_code}` (lần đầu là mã cài đặt trên nhãn), `PATCH …/devices/{device}`, `POST/DELETE …/devices/{device}/ir-codes[/{code}]` `{name, pronto}` | owner, admin, installer |
+| `POST /v1/homes/{home}/rooms` `{name, floor}`, `PATCH`/`DELETE …/rooms/{room}` (xoá phòng thì bo về chưa xếp phòng), `POST …/devices/claim` `{device_id, claim_code}` (lần đầu là mã cài đặt trên nhãn), `PATCH …/devices/{device}`, `POST/DELETE …/devices/{device}/ir-codes[/{code}]` `{name, pronto}` | owner, admin, installer |
 | `DELETE /v1/homes/{home}/devices/{device}` (trả mã nhận mới, xoá khoá Bluetooth) | owner, admin |
 | `POST /v1/homes/{home}/devices/{device}/commands` `{do, args}` → 202 `{id}`; 409 khi bo mất kết nối (app chuyển sang Bluetooth); `GET …/commands/{cmd}` | mọi thành viên |
 | `GET /v1/homes/{home}/scenes`; `POST /v1/homes/{home}/scenes` `{name, icon, steps: [{device, do, args}]}`, `PATCH`/`DELETE …/scenes/{scene}` (owner, admin, installer); `POST …/scenes/{scene}/run` → `{results: [{device, do, command | error}]}` | mọi thành viên chạy được |
