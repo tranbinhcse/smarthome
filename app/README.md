@@ -133,7 +133,8 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 - Vuốt ngang chỉ đổi tab tính năng trong cùng một trang (Kịch bản/Lịch/Điều kiện; Điều khiển/Lịch/Sử dụng/Cài đặt) và
   nhóm thiết bị (lật tại chỗ); không lật cả trang (đổi phòng bằng nút ‹ ›). Vuốt từ mép trái để quay lại. Kéo xuống ở đầu
   trang để tải lại.
-- Khác → Giao diện: màu chủ đạo (6 màu + tự chọn), chế độ Theo máy/Tối/Sáng; lưu trên máy, thanh trạng thái đổi theo.
+- Khác → Giao diện: màu chủ đạo (6 màu + tự chọn), chế độ Theo máy/Tối/Sáng, nền chế độ sáng kiểu thư thái (Nắng sớm mặc định,
+  Biển, Vườn, Hoàng hôn, Trơn: màu dịu + quầng sáng mờ, thẻ hơi trong có bóng mềm); lưu trên máy, thanh trạng thái đổi theo.
 - Tận dụng máy: rung phản hồi (`tauri-plugin-haptics`), Face ID/vân tay trước khi mở khoá cửa, mở cổng, tắt an ninh
   (lệnh `confirm`), thông báo của hệ điều hành cho khói/rò nước/cửa mở (`tauri-plugin-notification`), bảng chia sẻ để
   gửi lời mời và mã nhận thiết bị, quét Bluetooth tìm bo mới (lệnh `ble_scan`), ô giờ/ngày của máy, tự điền mã OTP.
@@ -147,10 +148,11 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 - Màn nào máy chủ chưa có route (404/405) thì hiện "sắp có".
 - Bộ điều khiển: tab Điều khiển chỉ còn loa/nhạc (hồng ngoại, RF thuộc thiết bị dùng nó; số đo ở mục không khí từng
   phòng); tab Cài đặt liệt kê thiết bị đang liên kết (`via_device`). Còi vẫn dùng được trong kịch bản, tự động hoá.
-- Nhạc theo phòng (`music.js`, hợp đồng đề xuất ở ghi chú chung §9: `GET …/music`, `POST …/music/{phòng} {do}`,
-  `GET …/music/{phòng}/art`, SSE `music`): thẻ nhạc ở Trang chủ (phòng đang phát + chip phòng khác), chi tiết phòng,
-  bộ điều khiển; trình phát dạng tấm (bìa, tiến độ, trước/phát/tiếp, âm lượng từng phòng). Máy chủ chưa có API nhạc (404)
-  thì mỗi phòng có loa (thiết bị `speaker`) là một vùng: phát/tạm dừng, âm lượng qua API thiết bị (loa hồng ngoại bấm +/−).
+- Nhạc theo phòng qua Spotify của máy chủ (`music.js`, hợp đồng §9b: máy chủ giữ tài khoản Spotify của nhà, bo có loa là loa
+  Spotify Connect của phòng; app chỉ gọi API iNIX). Theo hai hình mẫu chủ nhà: trang Nhạc `#/music` (tìm kiếm, phát ở phòng nào,
+  nghe gần đây, danh sách phát, bài đã thích, thanh đang phát kính mờ), màn Đang phát (bìa tròn xoay, thanh sóng tua được, trộn,
+  lặp, thích, âm lượng từng phòng, chuyển sang phòng khác, Tiếp theo; nền theo màu bìa). Thẻ nhạc ở Trang chủ, phòng, bộ điều
+  khiển. Máy chủ chưa có API nhạc: mỗi phòng có loa (`speaker`) là một vùng, chỉ phát/tạm dừng và âm lượng.
 - Trợ lý iNIX (`ai.js`, nút ✦ ở đầu Trang chủ và mục Khác): gửi `POST …/assistant {text, history}` (đề xuất §10); máy chủ
   chưa có thì tự hiểu lệnh tiếng Việt trên máy: bật/tắt, mở/đóng theo tên thiết bị, loại, phòng, "tất cả"; đặt nhiệt độ máy
   lạnh; mở/khoá cửa (vẫn hỏi Face ID); chạy kịch bản; hỏi nhiệt độ, độ ẩm, không khí, thiết bị đang bật. Mic: nút đọc chính

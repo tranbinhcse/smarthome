@@ -31,9 +31,13 @@ const saved = { things: S.things, music: S.music };
 S.things = S.things.concat([{ id: 12, kind: 'speaker', name: '"><img src=x>', room_id: 7, state: { on: true, volume: 30, source: '"><img src=x>' } }]);
 S.music = { local: true, get zones() { return localZones(); } };
 const lo = musicSlot(null) + playerHtml(S.music.zones[0], S.music.zones);
+// Thư viện Spotify qua máy chủ: tên bài, danh sách phát, phụ đề do máy chủ gửi; id lạ bị bỏ.
+const evilItem = { kind: 'track', id: 'abc123', uri: 'spotify:track:abc123', title: '"><img src=x>', subtitle: '<img src=x>', duration_s: 200, has_art: true };
+const mItems = [evilItem, { ...evilItem, kind: 'playlist' }, { ...evilItem, id: '"><img src=x>' }, { ...evilItem, kind: '"><b>' }].map(cleanItem).filter(Boolean);
+const li = libHtml({ recent: mItems, playlists: mItems, liked: mItems });
 Object.assign(S, saved);
 const bad = /onmouseover|onerror|<img|<b>/.test(html) || /onmouseover|onerror|<img/.test(hz) || !hz.includes('Rò rỉ khí gas')
-  || /onmouseover|<img/.test(mu) || !mu.includes('&lt;img') || S.music.zones.length !== 1 || /onmouseover|<img/.test(lo) || !lo.includes('&lt;img');
+  || /onmouseover|<img/.test(mu) || !mu.includes('&lt;img') || S.music.zones.length !== 1 || /onmouseover|<img/.test(lo) || !lo.includes('&lt;img') || /onmouseover|<img/.test(li) || !li.includes('&lt;img') || mItems.length !== 2;
 console.log(bad ? 'ĐỎ: có chỗ chèn được mã' : 'XANH: không chèn được mã', '| phòng:', rooms.length, 'bo:', S.devices.length, 'thiết bị:', S.things.length, '| ảnh:', roomImg(rooms[0]));
 process.exitCode = bad ? 1 : 0;
 `;

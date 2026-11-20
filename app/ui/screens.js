@@ -1346,6 +1346,8 @@ function viewTheme() {
     <label class="swatch custom" aria-label="Màu khác">${I.plus}<input type="color" id="custom" value="${esc(accent)}"></label></div>
   <h2>Chế độ</h2>
   <div class="seg" role="tablist">${MODES.map(([k, l]) => `<button role="tab" aria-selected="${k === mode}" data-mode="${k}">${l}</button>`).join('')}</div>
+  <h2>Nền chế độ sáng</h2>
+  <div class="bgpick">${LIGHT_BGS.map(([k, l]) => `<button class="bgopt" data-lightbg="${k}" aria-pressed="${k === pref('lightbg', 'sun')}"><span class="bgprev" data-bg="${k}"></span><span>${l}</span></button>`).join('')}</div>
   <h2>Xem trước</h2>
   <div class="tiles"><div class="tile on"><div class="tile-head"><div><h3>Đèn trần</h3><span>Phòng khách</span></div></div><div class="tile-art"><span class="glow">${I.bulb}</span></div><div class="tile-foot"><span>Đang bật · 80%</span></div></div>
     <div class="tile"><div class="tile-head"><div><h3>Máy lạnh</h3><span>Phòng ngủ</span></div></div><div class="tile-art">${ring(26, '°', 'Đang tắt', 0)}</div><div class="tile-foot"><span>Đang tắt</span></div></div></div>`;
@@ -1353,6 +1355,11 @@ function viewTheme() {
   $app.querySelectorAll('[data-accent]').forEach((b) => (b.onclick = () => pick(b.dataset.accent)));
   document.getElementById('custom').onchange = (e) => pick(e.target.value);
   $app.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { setPref('mode', b.dataset.mode); applyTheme(); haptic('select'); viewTheme(); }));
+  $app.querySelectorAll('[data-lightbg]').forEach((b) => (b.onclick = () => {
+    setPref('lightbg', b.dataset.lightbg);
+    if (pref('mode', 'dark') === 'dark') setPref('mode', 'light'); // chọn nền sáng khi đang tối: chuyển sang sáng để thấy ngay
+    applyTheme(); haptic('select'); viewTheme();
+  }));
 }
 
 async function viewNotify() {

@@ -82,6 +82,9 @@ const PATHS = {
   log: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 3v4M17 5h4M5 17v3M3.5 18.5h3"/>',
   send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
+  shuffle: '<path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>',
+  repeat: '<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
   next: '<path d="M5 4.5l10 7.5-10 7.5z"/><path d="M19 5v14"/>',
   prev: '<path d="M19 4.5L9 12l10 7.5z"/><path d="M5 5v14"/>',
@@ -97,6 +100,8 @@ const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 // Màu nhấn người dùng chọn; chữ trên nền nhấn tự chọn đen/trắng theo độ sáng của màu.
 const ACCENTS = [['#ff6b1a', 'Cam'], ['#22d36b', 'Xanh lá'], ['#14b8a6', 'Xanh ngọc'], ['#3b82f6', 'Xanh dương'], ['#a855f7', 'Tím'], ['#f43f5e', 'Hồng']];
 const MODES = [['auto', 'Theo máy'], ['dark', 'Tối'], ['light', 'Sáng']];
+// Nền của chế độ sáng (kiểu thư thái): nền màu dịu + vài quầng sáng mờ; "Trơn" là nền xám phẳng cũ.
+const LIGHT_BGS = [['sun', 'Nắng sớm'], ['sea', 'Biển'], ['leaf', 'Vườn'], ['dusk', 'Hoàng hôn'], ['plain', 'Trơn']];
 function inkFor(hex) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? '#0b0f0d' : '#ffffff';
@@ -108,6 +113,8 @@ function applyTheme() {
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent-ink', inkFor(accent));
   root.dataset.mode = mode;
+  root.dataset.bg = pref('lightbg', 'sun');
+  root.dataset.light = mode === 'light' || (mode === 'auto' && matchMedia('(prefers-color-scheme: light)').matches) ? '1' : '';
   // Thanh trạng thái (giờ, pin) theo chế độ của app chứ không theo máy.
   T.window?.getCurrentWindow?.().setTheme(mode === 'auto' ? null : mode).catch(() => {});
 }
@@ -234,7 +241,7 @@ $tabbar.onclick = (e) => {
 };
 function tabOf(hash) {
   const p = hash.replace(/^#\/?/, '').split('/')[0];
-  return { '': '#/', ai: '#/', rooms: '#/rooms', auto: '#/auto', more: '#/more', account: '#/more', alerts: '#/' }[p] || (['devices', 'dev', 'thing'].includes(p) ? '#/devices' : null);
+  return { '': '#/', ai: '#/', music: '#/', rooms: '#/rooms', auto: '#/auto', more: '#/more', account: '#/more', alerts: '#/' }[p] || (['devices', 'dev', 'thing'].includes(p) ? '#/devices' : null);
 }
 const tabAnim = (to) => (ROOTS.indexOf(to) > ROOTS.indexOf(tabOf(location.hash)) ? 'in-left' : 'in-right');
 function shell(tabs) {
@@ -304,6 +311,7 @@ async function route() {
     const [a, b, c, d] = p;
     if (!a) return await viewHome();
     if (a === 'ai') return await viewAI();
+    if (a === 'music') return await viewMusic();
     if (a === 'rooms') {
       if (b === 'new') return await viewRoom(null);
       if (b && c === 'edit') return await viewRoom(Number(b));
