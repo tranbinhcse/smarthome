@@ -748,27 +748,19 @@ function drawScan() {
   const busy = !sc.phoneDone || !sc.lanDone;
   document.querySelector('.radar')?.classList.toggle('idle', !busy);
   const mine = (name) => S.devices.find((d) => `iNIX-${d.id.slice(-4)}` === name);
-  // Thiết bị Tuya vừa reset (phát Bluetooth): chưa đưa thẳng vào được, đám mây Tuya cấp khoá khi ghép bằng Smart Life;
-  // chạm để mở màn liên kết Smart Life rồi chọn thiết bị.
-  const near = (r) => (r > -65 ? 'rất gần' : r > -80 ? 'gần' : 'xa');
-  const phoneRows = sc.phone.map(({ name, rssi, tuya, product }) => {
-    if (tuya) {
-      return `<li class="go" data-go="#/more/tuya"><span class="lead">${I.bt}</span><div class="grow"><h3>${esc(name || 'Thiết bị Tuya')}</h3>
-        <span class="tag">${esc(['Tuya đang chờ ghép', near(Number(rssi)), product && `mã ${product}`].filter(Boolean).join(' · '))} · ghép bằng Smart Life rồi chạm để đưa vào</span></div><span class="chev">${I.chev}</span></li>`;
-    }
+  // Chỉ hiện thứ thêm được ngay. Thiết bị Tuya (lõi vẫn nhận ra) cần Smart Life cấp khoá nên không hiện ở đây: đi mục
+  // "Tuya / Smart Life" ở Kết nối khác.
+  const phoneRows = sc.phone.filter((x) => !x.tuya).map(({ name }) => {
     const d = mine(name);
     return `<li class="go" data-go="${d ? `#/dev/${esc(encodeURIComponent(d.id))}` : '#/devices/add/qr'}"><span class="lead">${I.chip}</span>
       <div class="grow"><h3>${esc(d ? devName(d) : name)}</h3><span class="tag">${d ? 'Đã có trong nhà' : 'Thiết bị iNIX mới · Quét mã QR để thêm'}</span></div><span class="chev">${I.chev}</span></li>`;
   });
   // Thiết bị điện thoại thấy trong mạng nhà.
   const ownHosts = new Set(S.things.map((t) => t.config?.host).filter(Boolean));
-  const lanList = sc.lan;
+  const lanList = sc.lan.filter((d) => d.kind !== 'tuya');
   const brandOf = (b) => (b ? b[0].toUpperCase() + b.slice(1) : '');
-  const lanRows = lanList.map((d, i) => (d.kind === 'tuya'
-    ? `<li class="go" data-go="#/more/tuya"><span class="lead">${I.plug}</span><div class="grow"><h3>Thiết bị Tuya</h3>
-      <span class="tag">${esc(d.host)} · trong mạng nhà · liên kết Smart Life để đưa vào${ownHosts.has(d.host) ? ' · đã có trong nhà' : ''}</span></div><span class="chev">${I.chev}</span></li>`
-    : `<li class="go" data-lan="${i}"><span class="lead">${I[KINDS[d.kind]?.icon || 'plug']}</span><div class="grow"><h3>${esc([KINDS[d.kind]?.label, brandOf(d.brand)].filter(Boolean).join(' '))}</h3>
-      <span class="tag">${esc(d.host)} · trong mạng nhà${ownHosts.has(d.host) ? ' · đã có trong nhà' : ''}</span></div><span class="chev">${I.chev}</span></li>`));
+  const lanRows = lanList.map((d, i) => `<li class="go" data-lan="${i}"><span class="lead">${I[KINDS[d.kind]?.icon || 'plug']}</span><div class="grow"><h3>${esc([KINDS[d.kind]?.label, brandOf(d.brand)].filter(Boolean).join(' '))}</h3>
+      <span class="tag">${esc(d.host)} · trong mạng nhà${ownHosts.has(d.host) ? ' · đã có trong nhà' : ''}</span></div><span class="chev">${I.chev}</span></li>`);
   const n = phoneRows.length + lanRows.length;
   document.getElementById('scanmsg').textContent = busy
     ? `Đang dò…${n ? ` đã thấy ${n} thiết bị` : ''}`
@@ -827,7 +819,7 @@ async function viewTuya() {
     // Liên kết thật (API §13): Mã người dùng Smart Life → máy chủ trả ảnh QR → quét bằng app Smart Life → app hỏi trạng
     // thái mỗi 2 giây tới khi "linked" / "expired". Máy chủ chạy thử (demo) liên kết ngay, không có QR.
     $app.innerHTML = `${head}<div class="devhead"><div class="pic">${I.link}</div></div>
-    <p class="muted center">Thiết bị Tuya chỉ điều khiển được bằng khoá do Tuya cấp khi ghép. Liên kết tài khoản Smart Life một lần; từ sau chạm thiết bị Tuya trong màn dò là vào thẳng danh sách để thêm.${st.body.demo ? ' (Máy chủ đang chạy thử với thiết bị mẫu.)' : ''}</p>
+    <p class="muted center">Thiết bị Tuya chỉ điều khiển được bằng khoá do Tuya cấp khi ghép. Liên kết tài khoản Smart Life một lần rồi chọn thiết bị để thêm.${st.body.demo ? ' (Máy chủ đang chạy thử với thiết bị mẫu.)' : ''}</p>
     <form id="tlink" class="panel"><label for="tcode">Mã người dùng Smart Life</label>
       <input id="tcode" required maxlength="64" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Ví dụ: aB3dE9">
       <p class="small muted">Trong app Smart Life: Tôi → Cài đặt → Tài khoản và bảo mật → Mã người dùng.</p>

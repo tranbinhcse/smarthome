@@ -176,8 +176,9 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   mọi địa chỉ /24 của Wi-Fi (bỏ 4G/VPN) trên cổng 6668 Tuya, 6053 ESPHome, 8000 Hikvision, 37777 Dahua, 554 RTSP, 80 + `/shelly`
   Shelly, khoảng 8 giây (iOS cấm multicast/broadcast khi chưa có quyền riêng của Apple nên không dùng ONVIF WS-Discovery/mDNS);
   đo thật 20/11/2026 trên mạng nhà: 7 Tuya + 5 camera Hikvision trong 8,2 s (`cargo test --lib lan::tests::live -- --ignored
-  --nocapture`). Chạm camera/ESPHome/Shelly điền sẵn form thêm (Hikvision: ISAPI cổng 80); Tuya mở màn liên kết Smart Life.
-  (2) Bluetooth điện thoại.
+  --nocapture`). Chạm camera/ESPHome/Shelly điền sẵn form thêm (Hikvision: ISAPI cổng 80).
+  (2) Bluetooth điện thoại (bo iNIX). Thiết bị Tuya (lõi vẫn nhận ra, `ble::tuya_of`) không hiện vì phải qua Smart Life: mục
+  "Tuya / Smart Life" ở Kết nối khác.
 - Màn Thêm thiết bị → Dò: một lượt quét Bluetooth 8 giây (`ble_scan`) ra cả bo iNIX lẫn thiết bị Tuya vừa reset (dịch vụ
   0xFD50/0xA201, mã hãng 0x07D0 hoặc tên "TUYA…"; mã sản phẩm đọc từ dữ liệu FD50, `ble::tuya_of` có test), cùng danh sách bo dò
   trong mạng nhà. Chạm thiết bị Tuya mở màn liên kết Smart Life (kích hoạt vẫn qua Smart Life vì đám mây Tuya cấp khoá).
