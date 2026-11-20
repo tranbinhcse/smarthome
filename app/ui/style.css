@@ -789,3 +789,20 @@ body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
   .swap-l { animation: in-left .22s cubic-bezier(.2, .9, .3, 1); }
   .swap-r { animation: in-right .22s cubic-bezier(.2, .9, .3, 1); }
 }
+
+/* Phòng: lưới 2 cột trên điện thoại, chữ tách dòng cho vừa thẻ hẹp */
+.roomgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 640px) { .roomgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .roomgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.roomgrid .room { min-height: 0; aspect-ratio: 4 / 5; }
+.room .txt span { display: block; line-height: 1.35; }
+.room .txt span.on { color: var(--accent); font-weight: 600; }
+.room .txt h3 { line-height: 1.2; margin-bottom: 2px; }
+@media (max-width: 359px) { .roomgrid { gap: 8px; } }
+
+/* Đồng hồ không khí: nền ngả màu theo mức, nút đánh dấu */
+.envhero { --lv: var(--accent); background: linear-gradient(165deg, color-mix(in srgb, var(--lv) 14%, var(--surface)), var(--surface) 70%);
+  border-color: color-mix(in srgb, var(--lv) 24%, var(--line)); }
+.envhero.good { --lv: var(--good); } .envhero.fair { --lv: var(--fair); } .envhero.bad { --lv: var(--bad); }
+.gauge .g-knob { fill: var(--surface); stroke: var(--lv, var(--accent)); stroke-width: 4; filter: drop-shadow(0 1px 3px rgb(0 0 0 / .25)); }
+.gauge svg { width: 250px; height: 163px; }

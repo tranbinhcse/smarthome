@@ -273,7 +273,7 @@ function roomCard(r) {
   const on = its.filter((i) => i.t && isOn(i.t)).length;
   const t = envOf(S.devices.filter((d) => d.room_id === r.id)).nhiet_do;
   return `<button class="room" style="background-image:url(${esc(roomImg(r))})" data-go="#/rooms/${esc(r.id)}">
-    <div class="txt"><h3>${esc(r.name)}</h3><span>${its.length} thiết bị${on ? ` · <b class="on">${on} đang bật</b>` : ''}${t != null ? ` · ${deg(t)}` : ''}</span></div></button>`;
+    <div class="txt"><h3>${esc(r.name)}</h3><span>${its.length} thiết bị${t != null ? ` · ${deg(t)}` : ''}</span>${on ? `<span class="on">${on} đang bật</span>` : ''}</div></button>`;
 }
 
 function viewRooms() {
@@ -282,7 +282,7 @@ function viewRooms() {
   const loose = items().filter((i) => i.room == null);
   $app.innerHTML = `
   ${bar('Phòng', false, can(MANAGE) ? `<button class="iconbtn accent" data-go="#/rooms/new" aria-label="Thêm phòng">${I.plus}</button>` : '', h.name)}
-  ${h.rooms.length ? floors.map((f) => `${floors.length > 1 ? `<h2>Tầng ${esc(f)}</h2>` : ''}<div class="grid">${h.rooms.filter((r) => r.floor === f).map(roomCard).join('')}</div>`).join('')
+  ${h.rooms.length ? floors.map((f) => `${floors.length > 1 ? `<h2>Tầng ${esc(f)}</h2>` : ''}<div class="roomgrid">${h.rooms.filter((r) => r.floor === f).map(roomCard).join('')}</div>`).join('')
     : `<p class="empty">Chưa có phòng nào.${can(MANAGE) ? ' <button class="link" data-go="#/rooms/new">Thêm phòng đầu tiên</button>' : ''}</p>`}
   ${loose.length ? `<h2>Chưa xếp phòng</h2>${tiles(loose)}` : ''}`;
 }
@@ -1116,11 +1116,22 @@ async function viewUsage(head, t) {
 
 // ---------- môi trường ----------
 
-function gauge(frac, big, small) {
+// Đồng hồ nửa vòng: dải màu xanh → vàng → cam → đỏ theo ngưỡng của chỉ số (lv), phần đã đạt đậm, phần còn lại mờ,
+// nút tròn ở vị trí hiện tại.
+function gauge(frac, big, small, lv = [0.33, 0.66]) {
   const f = Math.max(0, Math.min(1, frac));
-  return `<div class="gauge"><svg viewBox="0 0 230 140" aria-hidden="true"><path class="g-track" d="M20 125 A95 95 0 0 1 210 125" pathLength="100"/>
-    <path class="g-val" d="M20 125 A95 95 0 0 1 210 125" pathLength="100" stroke-dasharray="${(f * 100).toFixed(1)} 100"/>
-    <text x="115" y="104" text-anchor="middle" font-size="38" font-weight="600">${esc(big)}</text><text x="115" y="128" text-anchor="middle" font-size="14" class="g-sub">${esc(small)}</text></svg></div>`;
+  const a = Math.PI * (1 - f);
+  const kx = 115 + 95 * Math.cos(a), ky = 125 - 95 * Math.sin(a);
+  const [g, y] = lv.map((x) => Math.round(Math.max(0, Math.min(1, x)) * 100));
+  const arc = 'M20 125 A95 95 0 0 1 210 125';
+  return `<div class="gauge"><svg viewBox="0 0 230 150" aria-hidden="true">
+    <defs><linearGradient id="gaugeg" x1="20" y1="0" x2="210" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" style="stop-color:var(--good)"/><stop offset="${g}%" style="stop-color:var(--good)"/><stop offset="${Math.round((g + y) / 2)}%" style="stop-color:var(--fair)"/>
+      <stop offset="${y}%" style="stop-color:#f97316"/><stop offset="100%" style="stop-color:var(--bad)"/></linearGradient></defs>
+    <path d="${arc}" fill="none" stroke="url(#gaugeg)" stroke-width="14" stroke-linecap="round" opacity=".22"/>
+    <path d="${arc}" fill="none" stroke="url(#gaugeg)" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="${(f * 100).toFixed(1)} 100"/>
+    <circle cx="${kx.toFixed(1)}" cy="${ky.toFixed(1)}" r="10" class="g-knob"/>
+    <text x="115" y="104" text-anchor="middle" font-size="40" font-weight="650">${esc(big)}</text><text x="115" y="128" text-anchor="middle" font-size="14" class="g-sub">${esc(small)}</text></svg></div>`;
 }
 
 async function viewEnv() {
@@ -1130,7 +1141,7 @@ async function viewEnv() {
   const main = env.pm25 != null ? ['pm25', env.pm25] : env.co2 != null ? ['co2', env.co2] : null;
   const firstWith = (k) => S.devices.find((d) => d.online && d.reported?.[k] != null);
   $app.innerHTML = `${bar('Môi trường', true, liveBadge(), S.home.name)}
-  <div class="panel center ${lvl}">${main ? gauge(main[1] / READINGS[main[0]].max, nf.format(Math.round(main[1])), `${READINGS[main[0]].label} ${READINGS[main[0]].unit}`) : gauge(0, '–', 'Chưa có số đo')}
+  <div class="panel center envhero ${lvl}">${main ? gauge(main[1] / READINGS[main[0]].max, nf.format(Math.round(main[1])), `${READINGS[main[0]].label} ${READINGS[main[0]].unit}`, READINGS[main[0]].lv.map((x) => x / READINGS[main[0]].max)) : gauge(0, '–', 'Chưa có số đo')}
     <h2 style="margin:0">${esc(airWord(env))}</h2><p class="small muted">Trung bình các bộ cảm biến đang kết nối.</p></div>
   ${weather ? `<div class="panel row outdoor"><span class="lead">${I.sun}</span><div class="grow"><h3>Ngoài trời ${deg(weather.temp)}</h3><span class="tag">Độ ẩm ${nf.format(weather.humidity)}%${weather.pm25 != null ? ` · PM2.5 ${nf.format(weather.pm25)}` : ''}${weather.aqi != null ? ` · AQI ${nf.format(weather.aqi)}` : ''}</span></div></div>` : ''}
   <h2>Trong nhà</h2>
