@@ -116,13 +116,6 @@ function thingStatus(t) {
   }
 }
 
-function boardStatus(d) {
-  if (!d.online) return offline(d);
-  const v = d.reported || {};
-  return [v.nhiet_do != null && `${nf.format(v.nhiet_do)}°C`, v.do_am != null && `${nf.format(v.do_am)}%`, v.co2 != null && `CO₂ ${nf.format(v.co2)}`]
-    .filter(Boolean).join(' · ') || 'Đang kết nối';
-}
-
 // Vòng tròn số (kiểu bộ điều nhiệt trong hình mẫu): giá trị, đơn vị, dòng phụ, tỉ lệ 0–1 của cung.
 function ring(value, unit, label, frac) {
   const f = Math.max(0, Math.min(1, frac));
@@ -151,6 +144,9 @@ function thingArt(t) {
   return `<span class="glow">${I[kindOf(t).icon]}</span>`;
 }
 
+// Thiết bị đang chờ lệnh tới nơi (máy chủ nhận, hub xác nhận): ô và tấm chi tiết hiện vòng quay.
+const busyThings = new Set();
+
 function tile(it) {
   const head = `<div class="tile-head"><div><h3>${esc(it.name)}</h3><span>${esc(roomName(it.room))}</span></div>
     <button class="kebab" data-menu="${esc(it.key)}" aria-label="Tuỳ chọn cho ${esc(it.name)}">${I.dots}</button></div>`;
@@ -161,7 +157,7 @@ function tile(it) {
     const art = canToggle(t)
       ? `<button class="tile-art tap" data-tap aria-pressed="${isOn(t)}" aria-label="${esc(t.name)}: ${esc(thingStatus(t))}. Chạm để ${isOn(t) ? 'tắt' : 'bật'}, chạm hai lần để xem chi tiết">${thingArt(t)}</button>`
       : `<div class="tile-art">${thingArt(t)}</div>`;
-    return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}${canToggle(t) ? '' : ' opens'}" data-href="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
+    return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}${canToggle(t) ? '' : ' opens'}${busyThings.has(t.id) ? ' busy' : ''}" data-href="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
       ${art}<div class="tile-foot"><span>${esc(thingStatus(t))}</span></div></div>`;
   }
   const d = it.d, v = d.reported || {};
@@ -172,6 +168,35 @@ function tile(it) {
     <div class="tile-art">${art}</div><div class="tile-foot"><span>${smoke(d) ? 'Phát hiện khói' : esc(d.online ? airWord(v) : offline(d))}</span></div></div>`;
 }
 const tiles = (list) => `<div class="tiles">${list.map(tile).join('')}</div>`;
+
+// ---------- cảnh báo nổi bật: mối nguy đang diễn ra, theo phòng ----------
+
+// kind: [trường trạng thái, tiêu đề, biểu tượng, chỉ tính khi đang bật an ninh, lời khuyên]
+const HAZ = {
+  gas_sensor: ['gas', 'Rò rỉ khí gas', 'flame', false, 'Không bật, tắt công tắc hay lửa. Khoá van gas, mở cửa cho thoáng.'],
+  smoke_sensor: ['smoke', 'Phát hiện khói', 'flame', false, 'Kiểm tra ngay. Nếu có cháy: rời khỏi nhà và gọi 114.'],
+  leak_sensor: ['leak', 'Rò nước', 'drop', false, 'Khoá van nước tổng nếu nước chảy nhiều.'],
+  door_sensor: ['open', 'Cửa mở khi đang bật an ninh', 'door', true, 'Xem camera hoặc nhờ người nhà kiểm tra.'],
+  motion_sensor: ['motion', 'Có người khi đang bật an ninh', 'motion', true, 'Xem camera hoặc nhờ người nhà kiểm tra.'],
+};
+const hazardOn = (t) => { const h = HAZ[t.kind]; return !!(h && t.state?.[h[0]] && (!h[3] || S.home?.armed)); };
+// Mối nguy (đỏ) xếp trước nhắc nhở (vàng); room = id phòng thì chỉ lấy của phòng đó.
+function hazards(room) {
+  const out = (S.things || []).filter(hazardOn).map((t) => {
+    const h = HAZ[t.kind];
+    return { key: `t:${t.id}`, title: h[1], icon: h[2], lv: 'bad', where: t.name, room: t.room_id, tip: h[4] };
+  });
+  for (const d of S.devices || []) {
+    const it = { key: `d:${d.id}`, where: devName(d), room: d.room_id };
+    if (smoke(d)) out.push({ ...it, title: 'Phát hiện khói', icon: 'flame', lv: 'bad', tip: HAZ.smoke_sensor[4] });
+    else if (d.online && level('co2', d.reported?.co2) === 'bad') out.push({ ...it, title: 'CO₂ trong phòng cao', icon: 'wind', lv: 'fair', tip: 'Mở cửa hoặc bật quạt cho thoáng khí.' });
+  }
+  return (room === undefined ? out : out.filter((x) => x.room === room)).sort((a, b) => (a.lv === 'bad' ? 0 : 1) - (b.lv === 'bad' ? 0 : 1));
+}
+// Chạm thẻ cảnh báo: mở tấm chi tiết của thiết bị (không rời trang, dùng được cả trên bảng điều khiển).
+const hazCards = (list) => list.map((a) => `<button class="hz ${a.lv}" data-sheet="${esc(a.key)}" role="alert">
+  <span class="hz-ic">${I[a.icon]}</span><span class="grow"><b>${esc(a.title)}${a.room != null ? ` · ${esc(roomName(a.room))}` : ''}</b>
+  <span>${esc(a.where)}</span><small>${esc(a.tip)}</small></span>${I.chev}</button>`).join('');
 
 // Chất lượng không khí: mức kém nhất trong CO₂, bụi mịn, VOC.
 function airLevel(v) {
@@ -210,16 +235,24 @@ async function setThing(t, patch) {
   const before = t.state;
   t.state = { ...t.state, ...patch };
   haptic(LOCKS.includes(t.kind) ? 'success' : 'light');
+  busyThings.add(t.id);
   thingChanged(t);
-  const r = await api('POST', `/v1/homes/${S.home.id}/things/${t.id}/set`, patch).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
-  if ([200, 202, 204].includes(r.status)) {
-    if (r.body?.state && typeof r.body.state === 'object') { t.state = { ...t.state, ...r.body.state }; thingChanged(t); }
-    return;
+  try {
+    const r = await api('POST', `/v1/homes/${S.home.id}/things/${t.id}/set`, patch).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+    if ([200, 202, 204].includes(r.status)) {
+      if (r.body?.state && typeof r.body.state === 'object') t.state = { ...t.state, ...r.body.state };
+      // Qua hub (Wi-Fi, Bluetooth…): chờ hub xác nhận; hub báo lỗi thì trả trạng thái cũ.
+      const ack = typeof r.body?.command === 'string' ? await waitAck(r.body.command) : null;
+      if (ack && !ack.ok) { t.state = before; haptic('error'); toast(`${t.name}: ${ackErr(ack.err)}`); }
+      return;
+    }
+    t.state = before;
+    haptic('error');
+    toast(setError(t, r));
+  } finally {
+    busyThings.delete(t.id);
+    thingChanged(t);
   }
-  t.state = before;
-  thingChanged(t);
-  haptic('error');
-  toast(setError(t, r));
 }
 
 // Bấm một nút đã học (remote, thiết bị hồng ngoại/RF).
@@ -338,7 +371,7 @@ function thingControl(t) {
   const raw = t.state || {}, k = kindOf(t), on = isOn(t);
   const s = { ...raw, brightness: num(raw.brightness), temp: num(raw.temp), volume: num(raw.volume), position: num(raw.position, 0), power_w: num(raw.power_w), battery: num(raw.battery) };
   const set = (patch) => esc(JSON.stringify(patch));
-  const big = (label) => `<div class="stage${on ? ' on' : ''}"><span class="glow big">${I[k.icon]}</span><p data-ts="${esc(t.id)}">${esc(label || thingStatus(t))}</p></div>`;
+  const big = (label) => `<div class="stage${on ? ' on' : ''}${busyThings.has(t.id) ? ' busy' : ''}"><span class="glow big">${I[k.icon]}</span><p data-ts="${esc(t.id)}">${esc(label || thingStatus(t))}</p></div>`;
   const power = `<button class="ptile${s.on ? ' on' : ''}" data-set="${set({ on: !s.on })}">${I.power}<span>Nguồn<b>${s.on ? 'Bật' : 'Tắt'}</b></span></button>`;
   const tileOf = (ic, label, value) => `<div class="ptile">${I[ic]}<span>${label}<b>${esc(value)}</b></span></div>`;
   const battery = s.battery != null ? tileOf('battery', 'Pin', `${s.battery}%`) : '';
@@ -605,6 +638,14 @@ function onUpdate(e) {
 
 const showing = (t) => location.hash.startsWith(`#/thing/${t.id}`) || !!document.querySelector(`.dsheet[data-thing="${t.id}"]`);
 
+// Khoá cuộn trang bên dưới khi tấm đang mở (iOS bỏ qua overflow:hidden của body nên ghim body tại chỗ).
+let lockY = null;
+function lockPage(on) {
+  const b = document.body.style;
+  if (on && lockY == null) { lockY = window.scrollY; Object.assign(b, { position: 'fixed', top: `${-lockY}px`, left: '0', right: '0' }); }
+  else if (!on && lockY != null) { Object.assign(b, { position: '', top: '', left: '', right: '' }); window.scrollTo(0, lockY); lockY = null; }
+}
+
 function openSheet(key) {
   closeSheet(true);
   const t = key.startsWith('t:') ? findThing(Number(key.slice(2))) : null;
@@ -623,6 +664,7 @@ function openSheet(key) {
     <button class="wide" data-full="${esc(href)}">${t ? 'Lịch, điện năng, cài đặt' : 'Điều khiển, lịch sử, cài đặt'} ${I.chev}</button>
   </section>`;
   document.body.append(box);
+  lockPage(true);
   drawSheet();
   haptic('light');
   requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
@@ -673,6 +715,7 @@ function drawSheet() {
 
 function closeSheet(now) {
   const box = document.querySelector('.dwrap');
+  lockPage(false);
   if (!box) return;
   if (now) return box.remove();
   box.classList.remove('open');

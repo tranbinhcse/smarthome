@@ -71,7 +71,7 @@ Máy chủ thử và bo giả lập: xem `cloud/README.md` (PostgreSQL tạm d�
 
 ```bash
 cd src-tauri && cargo test
-node tests/ui-escape.js ui   # dữ liệu máy chủ độc (id, loại phòng/thiết bị) không chèn được mã vào trang
+node tests/ui-escape.js ui   # dữ liệu máy chủ độc (id, loại phòng/thiết bị, tên trong thẻ cảnh báo) không chèn được mã
 ```
 
 - `ble/srp.rs`: vector RFC 5054 phụ lục B (k, x, v, u, A, S); verifier khớp mảng `sec2_verifier` trong ví dụ
@@ -143,6 +143,16 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 - Vị trí nhà: toạ độ từ `tauri-plugin-geolocation`; bật "Tự báo khi về hoặc rời nhà" thì mỗi lần mở app so khoảng cách
   và gọi `POST …/presence` khi đổi trạng thái (không chạy nền khi app đóng).
 - Màn nào máy chủ chưa có route (404/405) thì hiện "sắp có".
+- Cảnh báo nổi bật (thẻ đỏ nhấp nháy, kèm lời khuyên): rò gas, khói, rò nước luôn hiện; cửa mở và chuyển động chỉ khi đang
+  bật an ninh; CO₂ cao là nhắc nhở màu vàng. Hiện ở Trang chủ, chi tiết phòng, bảng điều khiển; ô phòng có viền đỏ.
+  Chạm thẻ mở tấm chi tiết của thiết bị. Trạng thái đổi qua SSE thì trang vẽ lại ngay.
+- Trang chủ: nhóm "Tất cả" gồm mục Yêu thích (ô ghim qua menu ⋮) rồi toàn bộ thiết bị. Trên màn rộng (≥1000 px) cột trái cố định, cột thiết
+  bị giãn theo cửa sổ; trang Thiết bị và chi tiết phòng cũng là lưới ô (chạm biểu tượng để bật/tắt, chạm hai lần mở tấm).
+- Lật trang bằng vuốt: phần tử của trang cũ được chuyển (không chép) sang lớp ghost để iOS vẫn gửi sự kiện chạm tới khi
+  thả tay; ngón thứ hai hoặc `touchcancel` huỷ lượt lật. Tấm chi tiết mở thì trang dưới bị ghim, không cuộn theo.
+- Đang xử lý: chạy kịch bản có vòng quay quanh biểu tượng tới khi các bo xác nhận, xong loé màu nhấn, lỗi viền đỏ;
+  bật/tắt thiết bị qua hub có vòng quay trên ô (và tấm chi tiết) tới khi hub xác nhận, hub báo lỗi thì trả trạng thái cũ.
+  Vòng quay chỉ hiện nếu chờ quá 0,15 s. Điện thoại: Thao tác nhanh và Phòng nằm trước lưới thiết bị.
 
 ## Bảng điều khiển (iPad gắn tường)
 

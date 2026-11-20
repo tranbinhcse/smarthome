@@ -93,9 +93,12 @@ function bindScenes(scenes, rerender) {
 async function runScene(sc, out, btn) {
   if (btn.classList.contains('running')) return;
   btn.disabled = true;
-  btn.classList.add('running');
+  btn.classList.remove('ok', 'err');
+  btn.classList.add('running'); // vòng quay quanh biểu tượng tới khi các bo xác nhận
+  btn.setAttribute('aria-busy', 'true');
   haptic('medium');
   if (out) say(out, 'Đang chạy…');
+  let fine = false;
   try {
     const r = await api('POST', `/v1/homes/${S.home.id}/scenes/${sc.id}/run`);
     if (r.status !== 200) return say(out, errOf(r), 'err');
@@ -107,11 +110,15 @@ async function runScene(sc, out, btn) {
       .concat(acks.flatMap((a, i) => (a && !a.ok ? [`${who(sent[i])}: ${ackErr(a.err)}`] : [])));
     const ok = acks.filter((a) => a?.ok).length + res.filter((x) => !x.command && !x.error).length;
     const waiting = acks.filter((a) => !a).length;
-    haptic(problems.length ? 'error' : 'success');
+    fine = !problems.length;
+    haptic(fine ? 'success' : 'error');
     say(out, problems.length ? `${sc.name}: ${problems.join('; ')}.` : `Đã chạy "${sc.name}"${waiting ? `, ${waiting} việc chưa được xác nhận` : ''}.`, problems.length ? 'err' : 'ok');
   } finally {
     btn.disabled = false;
     btn.classList.remove('running');
+    btn.removeAttribute('aria-busy');
+    btn.classList.add(fine ? 'ok' : 'err'); // xong: loé màu nhấn; lỗi: viền đỏ
+    setTimeout(() => btn.classList.remove('ok', 'err'), 1400);
   }
 }
 

@@ -283,7 +283,8 @@ async function route() {
   const p = seg();
   S.swipe = null;
   S.pager = null;
-  document.body.classList.toggle('homepage', !p.length);
+  // Trang có ảnh đầu trang tràn lên tai thỏ: trang chủ, chi tiết phòng.
+  document.body.classList.toggle('homepage', !p.length || (p[0] === 'rooms' && /^\d+$/.test(p[1] || '') && !p[2]));
   try {
     if (S.locked) { shell(false); return await viewLock(); }
     if (!S.logged || p[0] === 'login') { shell(false); return await viewLogin(); }
@@ -379,7 +380,9 @@ let touch = null;
 let pager = null;
 const $ptr = document.getElementById('ptr');
 const HEAD = '.top, .greet, .homesel, .utabs, .seg, .search';
-const swipeTo = (s, dx) => (s.x < 28 && dx > 0 && !ROOTS.includes(location.hash || '#/') ? 'back' : dx < 0 ? S.swipe?.left : S.swipe?.right);
+// Vuốt từ mép trái: quay lại trang trước; không có trang trước (mở thẳng vào trang con) thì về trang gốc của tab.
+const edgeBack = () => (stack.length > 1 ? 'back' : tabOf(location.hash) || '#/');
+const swipeTo = (s, dx) => (s.x < 28 && dx > 0 && !ROOTS.includes(location.hash || '#/') ? edgeBack() : dx < 0 ? S.swipe?.left : S.swipe?.right);
 async function goReplace(h) {
   history.replaceState(null, '', h);
   stack[stack.length - 1] = h;
@@ -390,13 +393,14 @@ const nextRoute = () => new Promise((ok) => {
   addEventListener('hashchange', h);
 });
 function pagerStart(to, dir) {
-  const ghost = $app.cloneNode(true);
-  ghost.removeAttribute('id');
-  ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-  ghost.classList.remove('in-left', 'in-right', 'dragging', 'settle', 'paging');
-  ghost.classList.add('ghost');
-  ghost.setAttribute('aria-hidden', 'true');
+  // Chuyển chính các phần tử của trang cũ sang lớp ghost (không chép): phần tử dưới ngón tay vẫn nằm trong trang nên
+  // iOS tiếp tục gửi touchmove/touchend. Chép rồi vẽ lại trang thì phần tử đó bị gỡ, sự kiện chạm mất, trang kẹt giữa chừng.
   const r = $app.getBoundingClientRect();
+  const ghost = document.createElement('main');
+  ghost.className = 'ghost';
+  ghost.append(...$app.childNodes);
+  ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  ghost.setAttribute('aria-hidden', 'true');
   Object.assign(ghost.style, { top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, margin: '0', maxWidth: 'none' });
   document.body.append(ghost);
   const p = { ghost, to, dir, from: location.hash || '#/', y: window.scrollY };
@@ -420,6 +424,8 @@ function pagerMove(dx) {
 }
 async function pagerEnd(commit) {
   const p = pager;
+  if (!p || p.ending) return;
+  p.ending = true;
   const W = window.innerWidth;
   await p.ready;
   p.ghost.classList.add('settle');
@@ -478,6 +484,9 @@ function ipEnd(st, commit) {
   }, 230);
 }
 document.addEventListener('touchstart', (e) => {
+  // Ngón thứ hai chạm xuống giữa lúc lật trang: huỷ lượt lật, không để trang kẹt giữa chừng.
+  if (touch?.ip) ipEnd(touch.ip, false);
+  if (pager) pagerEnd(false);
   const t = e.touches[0];
   if (pager || e.touches.length !== 1 || scanning || document.querySelector('.modal')) return (touch = null);
   const free = !e.target.closest('input, select, textarea, .hscroll, .noswipe, [type="range"]');
@@ -534,7 +543,7 @@ document.addEventListener('touchend', () => {
     if (commit) haptic('select');
     return ipEnd(s.ip, commit);
   }
-  if (s.to === 'none' || !pager) {
+  if (s.to === 'none' || !pager || pager.ending) {
     $app.classList.add('settle');
     $app.style.setProperty('--dx', '0px');
     setTimeout(() => $app.classList.remove('dragging', 'settle'), 220);
@@ -547,7 +556,7 @@ document.addEventListener('touchend', () => {
 });
 document.addEventListener('touchcancel', () => {
   if (touch?.ip) ipEnd(touch.ip, false);
-  if (pager && touch?.axis === 'x') pagerEnd(false);
+  if (pager) pagerEnd(false);
   touch = null;
   $app.classList.remove('dragging', 'settle');
   $app.style.setProperty('--dx', '0px');
@@ -576,6 +585,8 @@ document.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-back]')) return back();
   const sw = ev.target.closest('[data-swap]');
   if (sw) { haptic('select'); return nav(sw.dataset.swap, { replace: true, anim: sw.dataset.anim || '' }); }
+  const hz = ev.target.closest('[data-sheet]');
+  if (hz) return openSheet(hz.dataset.sheet);
   const el = ev.target.closest('[data-go]');
   if (!el) return;
   // Nút/ô nhập nằm trong một thẻ bấm được: để nút xử lý, không mở trang.

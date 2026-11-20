@@ -644,8 +644,11 @@ function onEvent(e) {
   } else if (e.type === 'thing') {
     const t = findThing(idNum(e.id));
     if (!t) return;
+    const was = hazardOn(t);
     t.state = { ...t.state, ...e.state };
     if ('online' in e) t.online = e.online;
+    // Gas, khói, rò nước… vừa xuất hiện hoặc hết: vẽ lại để thẻ cảnh báo hiện / ẩn ngay.
+    if (hazardOn(t) !== was && isLive()) return route();
     thingChanged(t);
   } else if (e.type === 'thing_event') {
     const t = findThing(idNum(e.id));
@@ -661,7 +664,7 @@ function onEvent(e) {
     if (!location.hash.replace('#/', '') && isLive()) route();
   } else if (e.type === 'security') {
     if (S.home) S.home.armed = !!e.armed;
-    if (location.hash === '#/more/security' && isLive()) route();
+    if (isLive()) route();
   } else if (e.type === 'learned') {
     onLearned(e);
   } else if (e.type === 'found') {

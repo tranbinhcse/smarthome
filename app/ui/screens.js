@@ -62,11 +62,10 @@ async function viewHome() {
   const unread = notes.filter((n) => n.ts > Number(pref(`seen:${h.id}`, 0))).length;
   if (S.home !== h) return;
   const all = items();
-  const cats = CATS.filter(([k]) => k === 'all' || ['light', 'security', 'climate'].includes(k) || all.some((i) => i.group === k));
+  const cats = CATS.filter(([k]) => ['all', 'light', 'security', 'climate'].includes(k) || all.some((i) => i.group === k));
   const cat = cats.some(([k]) => k === S.homeCat) ? S.homeCat : 'all';
-  const shown = cat === 'all' ? all.filter((i) => isFav(i.key)) : all.filter((i) => i.group === cat);
   const env = envOf(S.devices);
-  const fire = S.devices.filter(smoke);
+  const haz = hazards();
   const lost = all.filter((i) => !i.online).length;
   const askNotify = isPhone() && pref('notify-ask', '') !== 'done';
   $app.innerHTML = `<div class="home-cols"><div class="home-a">
@@ -76,7 +75,7 @@ async function viewHome() {
       <div class="grow"><span>${greeting()},</span><b>${esc(myName())}</b></div>
       ${liveBadge()}
       <button class="iconbtn" id="addmenu" aria-label="Thêm">${I.plus}</button>
-      <button class="iconbtn" data-go="#/alerts" aria-label="Thông báo${unread ? `, ${unread} tin mới` : ''}">${I.bell}${fire.length || unread ? '<i class="pip"></i>' : ''}</button>
+      <button class="iconbtn" data-go="#/alerts" aria-label="Thông báo${unread ? `, ${unread} tin mới` : ''}">${I.bell}${haz.length || unread ? '<i class="pip"></i>' : ''}</button>
     </header>
     <button class="homesel" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
     <button class="hero-env" data-go="#/more/env" aria-label="Môi trường trong nhà">
@@ -84,7 +83,7 @@ async function viewHome() {
       <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div>
     </button>
   </section>
-  ${fire.map((d) => `<div class="alarm" data-go="#/dev/${esc(encodeURIComponent(d.id))}">${I.flame} Phát hiện khói: ${esc(devName(d))}${d.room_id ? ` · ${esc(roomName(d.room_id))}` : ''}</div>`).join('')}
+  ${hazCards(haz)}
   ${airCards(env, weather)}
   ${lost ? `<button class="notice" data-go="#/devices/offline">${I.alert}<span>${lost} thiết bị mất kết nối</span>${I.chev}</button>` : ''}
   ${askNotify ? `<div class="panel ask"><span class="lead">${I.bell}</span><div class="grow"><h3>Nhận cảnh báo ngay trên máy</h3><span class="tag">Khói, rò nước, cửa mở khi vắng nhà.</span></div>
@@ -122,11 +121,7 @@ async function viewHome() {
     b.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
     swapIn(document.getElementById('homecat'), catBody(S.homeCat, cats), dir);
   }));
-  $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = async () => {
-    b.classList.add('ran');
-    await runScene(scenes.find((x) => String(x.id) === b.dataset.quick), null, b);
-    setTimeout(() => b.classList.remove('ran'), 1200);
-  }));
+  $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = () => runScene(scenes.find((x) => String(x.id) === b.dataset.quick), null, b)));
   const non = document.getElementById('non');
   if (non) non.onclick = async () => {
     setPref('notify-ask', 'done');
@@ -266,9 +261,12 @@ function drawSpark(el, pts) {
 
 function catBody(cat, cats) {
   const all = items();
-  const shown = cat === 'all' ? all.filter((i) => isFav(i.key)) : all.filter((i) => i.group === cat);
-  return `<div class="row between"><h2>${cat === 'all' ? 'Thiết bị yêu thích' : esc((cats.find(([k]) => k === cat) || [, ''])[1])}</h2><button class="link" data-go="#/devices">Xem tất cả</button></div>
-  ${shown.length ? tiles(shown) : `<p class="empty">${all.length ? (cat === 'all' ? 'Chạm ⋮ trên một thiết bị để thêm vào yêu thích.' : 'Chưa có thiết bị nhóm này.') : 'Nhà chưa có thiết bị.'}
+  // "Tất cả": thiết bị yêu thích (ghim qua menu ⋮) ở trên, rồi toàn bộ thiết bị.
+  const fav = cat === 'all' ? all.filter((i) => isFav(i.key)) : [];
+  const shown = cat === 'all' ? all : all.filter((i) => i.group === cat);
+  return `${fav.length ? `<div class="row between"><h2>Yêu thích</h2><button class="link" data-go="#/devices">Danh sách</button></div>${tiles(fav)}` : ''}
+  <div class="row between"><h2>${cat === 'all' ? 'Tất cả thiết bị' : esc((cats.find(([k]) => k === cat) || [, ''])[1])}</h2>${fav.length ? '' : '<button class="link" data-go="#/devices">Danh sách</button>'}</div>
+  ${shown.length ? tiles(shown) : `<p class="empty">${all.length ? 'Chưa có thiết bị nhóm này.' : 'Nhà chưa có thiết bị.'}
     ${can(MANAGE) ? `<br><button class="link" data-go="#/devices/add">Thêm thiết bị</button>` : ''}</p>`}`;
 }
 // Thay nội dung một vùng và cho riêng vùng đó trượt vào (không vẽ lại cả trang).
@@ -294,8 +292,9 @@ function roomCard(r) {
   const its = items().filter((i) => i.room === r.id);
   const on = its.filter((i) => i.t && isOn(i.t)).length;
   const t = envOf(S.devices.filter((d) => d.room_id === r.id)).nhiet_do;
-  return `<button class="room" style="background-image:url(${esc(roomImg(r))})" data-go="#/rooms/${esc(r.id)}">
-    <div class="txt"><h3>${esc(r.name)}</h3><span>${its.length} thiết bị${t != null ? ` · ${deg(t)}` : ''}</span>${on ? `<span class="on">${on} đang bật</span>` : ''}</div></button>`;
+  const hz = hazards(r.id)[0];
+  return `<button class="room${hz ? ' hzr' : ''}" style="background-image:url(${esc(roomImg(r))})" data-go="#/rooms/${esc(r.id)}">
+    <div class="txt"><h3>${esc(r.name)}</h3><span>${its.length} thiết bị${t != null ? ` · ${deg(t)}` : ''}</span>${hz ? `<span class="hzb">${I.alert} ${esc(hz.title)}</span>` : on ? `<span class="on">${on} đang bật</span>` : ''}</div></button>`;
 }
 
 function viewRooms() {
@@ -325,6 +324,7 @@ function viewRoomDetail(id) {
   </div>
   <div class="pager">${prev ? `<button data-swap="#/rooms/${prev.id}" data-anim="in-right">${I.back} ${esc(prev.name)}</button>` : '<span></span>'}
     <span>${i + 1}/${rooms.length}</span>${next ? `<button data-swap="#/rooms/${next.id}" data-anim="in-left">${esc(next.name)} ${I.chev}</button>` : '<span></span>'}</div>
+  ${hazCards(hazards(id))}
   ${its.length ? tiles(its) : `<p class="empty">Phòng chưa có thiết bị.${can(MANAGE) ? ' <button class="link" data-go="#/devices/add">Thêm thiết bị</button>' : ''}</p>`}`;
 }
 
@@ -343,10 +343,7 @@ function viewDevices(filter) {
     const list = items().filter((i) => (f === 'all' || (f === 'online') === i.online) && (!q || `${i.name} ${roomName(i.room)}`.toLowerCase().includes(q)));
     document.getElementById('devlist').innerHTML = list.length ? GROUPS.map(([g, l, ic]) => {
       const rows = list.filter((i) => i.group === g);
-      return rows.length ? `<h2>${I[ic]} ${l} <span class="tag">${rows.length}</span></h2><ul class="list">${rows.map((i) => `
-        <li class="go" data-go="${esc(i.href)}"><span class="lead${i.online ? '' : ' off'}">${I[i.icon]}</span>
-        <div class="grow"><h3>${esc(i.name)}</h3><span class="tag">${esc(roomName(i.room))} · <span ${i.t ? `data-ts="${i.t.id}"` : ''}>${esc(i.t ? thingStatus(i.t) : boardStatus(i.d))}</span></span></div>
-        ${i.t ? toggleOf(i.t) : ''}<span class="chev">${I.chev}</span></li>`).join('')}</ul>` : '';
+      return rows.length ? `<h2>${I[ic]} ${l} <span class="tag">${rows.length}</span></h2>${tiles(rows)}` : '';
     }).join('') : `<p class="empty">${q ? 'Không thấy thiết bị nào khớp.' : f === 'offline' ? 'Mọi thiết bị đều đang kết nối.' : 'Chưa có thiết bị.'}</p>`;
   };
   draw();
@@ -1361,7 +1358,6 @@ async function viewPanel() {
   const all = items();
   const shown = room === 'fav' ? all.filter((i) => isFav(i.key)) : all.filter((i) => i.room === room);
   const cams = S.things.filter((t) => t.kind === 'camera');
-  const fire = S.devices.filter(smoke);
   const c = clockText();
   const armed = !!S.home.armed;
   $app.innerHTML = `<div class="pwrap">
@@ -1373,7 +1369,7 @@ async function viewPanel() {
       ${weather ? `<span class="sky-${sky(weather)[0]}">${I[sky(weather)[0]]}<b>${deg(weather.temp)}</b><small>${esc(sky(weather)[1])}</small></span>` : ''}
     </button>
     ${airCards(env, weather).replace(/<div class="row between">.*?<\/div>/s, '')}
-    ${fire.map((d) => `<div class="alarm">${I.flame} Phát hiện khói: ${esc(devName(d))}</div>`).join('')}
+    ${hazCards(hazards())}
     ${can(HISTORY) ? `<button class="parm${armed ? ' on' : ''}" id="parm">${I.shield}<span>${armed ? 'Đang bật an ninh' : 'An ninh đang tắt'}<small>${armed ? 'Chạm để tắt' : 'Chạm để bật khi ra khỏi nhà'}</small></span></button>` : ''}
     <button class="link small pexit" id="pexit">${I.logout} Thoát bảng điều khiển</button>
   </aside>
@@ -1446,6 +1442,7 @@ function openEnvSheet() {
     <div class="readings">${Object.keys(env).map((k) => `<div class="reading"><div class="k">${level(k, env[k]) ? `<span class="lv ${level(k, env[k])}"></span>` : ''}${esc(READINGS[k].label)}</div><div class="v">${nf.format(Math.round(env[k] * 10) / 10)}<small>${READINGS[k].unit}</small></div></div>`).join('')}</div>
   </section>`;
   document.body.append(box);
+  lockPage(true);
   requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
   box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('.cancel')) closeSheet(); });
 }
