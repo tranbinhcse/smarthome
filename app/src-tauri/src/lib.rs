@@ -523,7 +523,8 @@ pub fn run() {
             .plugin(tauri_plugin_google_auth::init())
             .plugin(tauri_plugin_passkey::init())
             .plugin(tauri_plugin_haptics::init())
-            .plugin(tauri_plugin_geolocation::init());
+            .plugin(tauri_plugin_geolocation::init())
+            .plugin(tauri_plugin_stt::init());
     }
     #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
     {

@@ -233,10 +233,12 @@ function sheet(title, items) {
 const TABS = [['#/', 'Trang chủ', 'home'], ['#/rooms', 'Phòng', 'rooms'], ['#/auto', 'Tự động', 'auto'], ['#/devices', 'Thiết bị', 'chip'], ['#/more', 'Khác', 'menu']];
 const ROOTS = TABS.map((t) => t[0]);
 const $tabbar = document.getElementById('tabbar');
-$tabbar.innerHTML = TABS.map(([h, l, ic]) => `<button data-tab="${h}">${I[ic]}<span>${l}</span></button>`).join('');
+// Thanh bên (iPad, máy tính): nút tài khoản ở góc dưới; điện thoại vào tài khoản qua tab Khác.
+$tabbar.innerHTML = TABS.map(([h, l, ic]) => `<button data-tab="${h}">${I[ic]}<span>${l}</span></button>`).join('')
+  + '<button class="tab-me" data-go="#/account" aria-label="Tài khoản"><span class="avatar"></span></button>';
 $tabbar.onclick = (e) => {
   const b = e.target.closest('button');
-  if (!b) return;
+  if (!b?.dataset.tab) return; // nút tài khoản đi qua bộ xử lý data-go chung
   haptic('select');
   if (location.hash === b.dataset.tab) { $app.scrollTo({ top: 0, behavior: 'smooth' }); return window.scrollTo({ top: 0, behavior: 'smooth' }); }
   nav(b.dataset.tab, { replace: true, anim: tabAnim(b.dataset.tab) });
@@ -251,6 +253,9 @@ function shell(tabs) {
   document.body.classList.toggle('bare', !tabs);
   const cur = tabOf(location.hash);
   $tabbar.querySelectorAll('[data-tab]').forEach((b) => (b.dataset.tab === cur ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  const me = $tabbar.querySelector('.tab-me');
+  me.querySelector('.avatar').textContent = S.logged ? myName().slice(0, 1).toUpperCase() : '';
+  location.hash.startsWith('#/account') ? me.setAttribute('aria-current', 'page') : me.removeAttribute('aria-current');
 }
 
 async function addMenu() {
@@ -355,6 +360,7 @@ async function route() {
     $app.classList.remove('dragging', 'settle');
     $app.style.removeProperty('--dx');
     if (S.home) { camThumbs(); fillSparks(); }
+    fabUpdate();
     if (nextAnim) {
       $app.classList.remove('in-left', 'in-right');
       void $app.offsetWidth;

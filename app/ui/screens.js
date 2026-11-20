@@ -66,14 +66,11 @@ async function viewHome() {
   $app.innerHTML = `<div class="home-cols"><div class="home-a">
   <section class="homehero" style="background-image:url(img/home.jpg)">
     <header class="greet">
-      <span class="avatar" aria-hidden="true">${esc(myName().slice(0, 1).toUpperCase())}</span>
-      <div class="grow"><b>${esc(myName())}</b></div>
+      <button class="homesel grow" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
       ${liveBadge()}
-      <button class="iconbtn" data-go="#/ai" aria-label="Trợ lý iNIX">${I.spark}</button>
       <button class="iconbtn" id="addmenu" aria-label="Thêm">${I.plus}</button>
       <button class="iconbtn" data-go="#/alerts" aria-label="Thông báo${unread ? `, ${unread} tin mới` : ''}">${I.bell}${haz.length || unread ? '<i class="pip"></i>' : ''}</button>
     </header>
-    <button class="homesel" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
     <button class="hero-env" data-go="#/more/env" aria-label="Môi trường trong nhà">
       <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div>
     </button>

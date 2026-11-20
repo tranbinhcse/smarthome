@@ -63,6 +63,8 @@ targets:
         NSFaceIDUsageDescription: iNIX dùng Face ID để mở khoá app và đăng nhập bằng passkey.
         NSLocalNetworkUsageDescription: iNIX kết nối máy chủ và thiết bị trong mạng nhà.
         ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: iNIX dùng micro khi bạn bấm nút trợ lý để ra lệnh bằng giọng nói.
+        NSSpeechRecognitionUsageDescription: iNIX chuyển lời bạn nói thành chữ để trợ lý hiểu lệnh điều khiển nhà.
         NSLocationWhenInUseUsageDescription: iNIX dùng vị trí để lưu toạ độ nhà và tự báo khi bạn về hoặc rời nhà (chạy tự động hoá theo vị trí).
     entitlements:
       path: inix-app_iOS/inix-app_iOS.entitlements

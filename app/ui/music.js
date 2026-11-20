@@ -171,12 +171,14 @@ function playerHtml(z, zones) {
   const nextRepeat = { off: 'context', context: 'track', track: 'off' }[z.repeat];
   return `<header class="np-head"><button class="iconbtn cancel" aria-label="Đóng">${I.down}</button><b>Đang phát</b>
     <button class="iconbtn" data-mpickopen aria-label="Chọn phòng phát">${I.speaker}</button></header>
-  <div class="np-disc${playing ? ' spin' : ''}"><span class="np-art"${zoneArt(z)}>${I.music}</span></div>
+  <div class="np-disc${playing && t?.art ? ' spin' : ''}"><span class="np-art"${zoneArt(z)}>${I.music}</span></div>
   <div class="np-title"><div class="grow"><b>${esc(t?.title || 'Chưa phát nhạc')}</b><span>${esc([t?.artist, roomName(z.room)].filter(Boolean).join(' · '))}</span></div>${heart(z, 'iconbtn mheart')}</div>
   ${t?.duration ? `${waveHtml(z)}<div class="ptimes"><span data-mel="${z.room}">${mtime(mpos(z))}</span><span>${mtime(t.duration)}</span></div>` : ''}
-  <div class="pctl">${sp ? `<button class="${z.shuffle ? 'on' : ''}" data-mdo="shuffle" data-mval="${!z.shuffle}" data-mroom="${z.room}" aria-pressed="${z.shuffle}" aria-label="Trộn bài">${I.shuffle}</button>
+  ${z.local ? localExtras(z) : ''}
+  <div class="pctl">${z.local ? localSkip(z, 'prev') : ''}${sp ? `<button class="${z.shuffle ? 'on' : ''}" data-mdo="shuffle" data-mval="${!z.shuffle}" data-mroom="${z.room}" aria-pressed="${z.shuffle}" aria-label="Trộn bài">${I.shuffle}</button>
     <button data-mdo="prev" data-mroom="${z.room}" aria-label="Bài trước">${I.prev}</button>` : ''}${playBtn(z, 'pmain')}${sp ? `<button data-mdo="next" data-mroom="${z.room}" aria-label="Bài tiếp">${I.next}</button>
-    <button class="${z.repeat !== 'off' ? 'on' : ''}${z.repeat === 'track' ? ' one' : ''}" data-mdo="repeat" data-mval="${nextRepeat}" data-mroom="${z.room}" aria-label="Lặp lại: ${{ off: 'tắt', context: 'cả danh sách', track: 'một bài' }[z.repeat]}">${I.repeat}</button>` : ''}</div>
+    <button class="${z.repeat !== 'off' ? 'on' : ''}${z.repeat === 'track' ? ' one' : ''}" data-mdo="repeat" data-mval="${nextRepeat}" data-mroom="${z.room}" aria-label="Lặp lại: ${{ off: 'tắt', context: 'cả danh sách', track: 'một bài' }[z.repeat]}">${I.repeat}</button>` : ''}${z.local ? localSkip(z, 'next') : ''}</div>
+
   <div class="pvol"><span>${I.speaker}</span><input type="range" min="0" max="100" value="${z.volume}" data-mvol="${z.room}" aria-label="Âm lượng ${esc(roomName(z.room))}"><b data-mvolv="${z.room}">${z.volume}%</b></div>
   <div class="np-rooms" hidden>${zones.length > 1 ? `<h3 class="psub">Phát ở phòng khác</h3><ul class="list pzones">${zones.filter((x) => x.room !== z.room).map((x) => `<li>
     <div class="grow"><div class="row between"><h3>${esc(roomName(x.room))}</h3><span class="tag">${esc(x.state === 'playing' ? x.track?.title || 'Đang phát' : 'Không phát')}</span></div>
@@ -184,6 +186,19 @@ function playerHtml(z, zones) {
     ${sp ? `<button class="mbtn" data-mdo="transfer" data-mroom="${x.room}" aria-label="Chuyển nhạc sang ${esc(roomName(x.room))}">${I.next}</button>` : ''}${playBtn(x)}</li>`).join('')}</ul>` : '<p class="muted small">Chỉ có một phòng có loa.</p>'}</div>
   ${sp ? '<div class="np-queue" data-mqueue></div>' : ''}`;
 }
+// Loa trong nhà (chưa có Spotify qua máy chủ): nguồn phát, và với loa hồng ngoại thì bài trước/tiếp, tắt tiếng bằng nút đã
+// học. Nút dùng chung bộ xử lý data-set / data-press của thiết bị (cha có data-thing).
+function localExtras(z) {
+  const t = findThing(z.thing);
+  if (!t) return '';
+  const src = t.state?.source;
+  return `<div class="np-local" data-thing="${esc(t.id)}"><div class="seg np-src">${Object.entries(SOURCES).map(([v, l]) => `<button aria-selected="${src === v}" data-set="${esc(JSON.stringify({ source: v, on: true }))}">${l}</button>`).join('')}</div>
+    ${viaIr(t) ? `<button class="iconbtn np-mute" data-press="mute" aria-label="Tắt tiếng">${I.speaker}</button>` : ''}</div>`;
+}
+const localSkip = (z, dir) => {
+  const t = findThing(z.thing);
+  return t && viaIr(t) ? `<span data-thing="${esc(t.id)}"><button data-press="${dir}" aria-label="${dir === 'next' ? 'Bài tiếp' : 'Bài trước'}">${I[dir]}</button></span>` : '';
+};
 function openPlayer(room) {
   if (!zoneOf(room)) return;
   mountSheet(`<section class="dsheet player" role="dialog" aria-modal="true" aria-label="Đang phát" data-key="music:${room}">

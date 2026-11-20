@@ -1,6 +1,6 @@
 {
   "identifier": "mobile",
-  "description": "Quét mã QR trên nhãn; đăng nhập Google, Zalo (phiên trình duyệt), passkey; rung phản hồi; vị trí nhà (tự báo về/rời nhà).",
+  "description": "Quét mã QR trên nhãn; đăng nhập Google, Zalo (phiên trình duyệt), passkey; rung phản hồi; vị trí nhà (tự báo về/rời nhà); nghe lệnh giọng nói cho trợ lý.",
   "platforms": [
     "iOS",
     "android"
@@ -19,6 +19,13 @@
     "haptics:allow-selection-feedback",
     "geolocation:allow-get-current-position",
     "geolocation:allow-check-permissions",
-    "geolocation:allow-request-permissions"
+    "geolocation:allow-request-permissions",
+    "stt:allow-is-available",
+    "stt:allow-check-permission",
+    "stt:allow-request-permission",
+    "stt:allow-start-listening",
+    "stt:allow-stop-listening",
+    "stt:allow-register-listener",
+    "stt:allow-remove-listener"
   ]
 }
