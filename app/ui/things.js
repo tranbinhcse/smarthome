@@ -274,6 +274,7 @@ function toggleThing(t) {
 
 // Trạng thái đổi (bấm hoặc sự kiện sống): trang của chính nó thì vẽ lại, nơi khác thay ô tại chỗ.
 function thingChanged(t) {
+  if (t.kind === 'speaker' && S.music?.local) musicChanged();
   if (document.querySelector(`.dsheet[data-thing="${t.id}"]`)) drawSheet();
   if (location.hash.startsWith(`#/thing/${t.id}`)) {
     if (isLive()) route();

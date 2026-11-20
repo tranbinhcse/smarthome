@@ -26,8 +26,14 @@ const hz = hazCards(hazards());
 S.music = { zones: [{ room_id: 7, state: 'playing', volume: 40, source: '"><img src=x>', position_s: 3, track: { id: '1"x', title: '"><img src=x>', artist: '<img src=x>', album: '"><img src=x>', duration_s: 200 } },
   { room_id: evil, state: 'playing' }].map(cleanZone).filter(Boolean) };
 const mu = musicSlot(null) + musicSection(7) + playerHtml(S.music.zones[0], S.music.zones);
+// Máy chủ chưa có API nhạc: vùng nhạc lấy từ loa trong nhà (tên loa do máy chủ gửi).
+const saved = { things: S.things, music: S.music };
+S.things = S.things.concat([{ id: 12, kind: 'speaker', name: '"><img src=x>', room_id: 7, state: { on: true, volume: 30, source: '"><img src=x>' } }]);
+S.music = { local: true, get zones() { return localZones(); } };
+const lo = musicSlot(null) + playerHtml(S.music.zones[0], S.music.zones);
+Object.assign(S, saved);
 const bad = /onmouseover|onerror|<img|<b>/.test(html) || /onmouseover|onerror|<img/.test(hz) || !hz.includes('Rò rỉ khí gas')
-  || /onmouseover|<img/.test(mu) || !mu.includes('&lt;img') || S.music.zones.length !== 1;
+  || /onmouseover|<img/.test(mu) || !mu.includes('&lt;img') || S.music.zones.length !== 1 || /onmouseover|<img/.test(lo) || !lo.includes('&lt;img');
 console.log(bad ? 'ĐỎ: có chỗ chèn được mã' : 'XANH: không chèn được mã', '| phòng:', rooms.length, 'bo:', S.devices.length, 'thiết bị:', S.things.length, '| ảnh:', roomImg(rooms[0]));
 process.exitCode = bad ? 1 : 0;
 `;

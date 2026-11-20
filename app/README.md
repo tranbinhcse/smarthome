@@ -149,7 +149,8 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   phòng); tab Cài đặt liệt kê thiết bị đang liên kết (`via_device`). Còi vẫn dùng được trong kịch bản, tự động hoá.
 - Nhạc theo phòng (`music.js`, hợp đồng đề xuất ở ghi chú chung §9: `GET …/music`, `POST …/music/{phòng} {do}`,
   `GET …/music/{phòng}/art`, SSE `music`): thẻ nhạc ở Trang chủ (phòng đang phát + chip phòng khác), chi tiết phòng,
-  bộ điều khiển; trình phát dạng tấm (bìa, tiến độ, trước/phát/tiếp, âm lượng từng phòng). Máy chủ trả 404 thì ẩn hết.
+  bộ điều khiển; trình phát dạng tấm (bìa, tiến độ, trước/phát/tiếp, âm lượng từng phòng). Máy chủ chưa có API nhạc (404)
+  thì mỗi phòng có loa (thiết bị `speaker`) là một vùng: phát/tạm dừng, âm lượng qua API thiết bị (loa hồng ngoại bấm +/−).
 - Trợ lý iNIX (`ai.js`, nút ✦ ở đầu Trang chủ và mục Khác): gửi `POST …/assistant {text, history}` (đề xuất §10); máy chủ
   chưa có thì tự hiểu lệnh tiếng Việt trên máy: bật/tắt, mở/đóng theo tên thiết bị, loại, phòng, "tất cả"; đặt nhiệt độ máy
   lạnh; mở/khoá cửa (vẫn hỏi Face ID); chạy kịch bản; hỏi nhiệt độ, độ ẩm, không khí, thiết bị đang bật. Mic: nút đọc chính

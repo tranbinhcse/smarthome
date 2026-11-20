@@ -1,7 +1,8 @@
 // ---------- nhạc theo phòng ----------
 // Hợp đồng đề xuất cho máy chủ (ghi chú chung §9): GET …/music → {zones}, POST …/music/{room} {do, level?, position_s?},
 // GET …/music/{room}/art (ảnh bìa, lõi đổi thành data:), SSE {type:"music", zone}. Một vùng = một phòng có loa.
-// S.music: null chưa tải, false máy chủ chưa hỗ trợ (ẩn mọi phần nhạc), {zones}.
+// S.music: null chưa tải, {zones} từ máy chủ, hoặc {local:true} khi máy chủ chưa có API nhạc: mỗi phòng có loa (thiết bị loại
+// speaker) là một vùng, phát/tạm dừng và âm lượng gửi qua API thiết bị (không có tên bài, không chuyển bài).
 
 const M_STATES = ['playing', 'paused', 'stopped'];
 const M_SOURCES = { library: 'Thư viện nhạc', spotify: 'Spotify', radio: 'Radio', bluetooth: 'Bluetooth' };
@@ -18,10 +19,19 @@ function cleanZone(z) {
     position: num(z.position_s, 0), at: num(z.at, Date.now() / 1000),
   };
 }
+function localZones() {
+  const seen = new Set();
+  return (S.things || []).filter((t) => t.kind === 'speaker' && t.room_id != null && !seen.has(t.room_id) && seen.add(t.room_id)).map((t) => ({
+    room: t.room_id, thing: t.id, local: true, state: t.online === false ? 'stopped' : isOn(t) ? 'playing' : 'paused',
+    volume: Math.max(0, Math.min(100, Math.round(num(t.state?.volume, 0)))), source: mstr(t.state?.source),
+    track: { id: `t${t.id}`, title: t.name, artist: SOURCES[t.state?.source] || '', album: '', duration: null, art: false }, position: 0, at: Date.now() / 1000,
+  }));
+}
 async function loadMusic() {
-  if (S.music === false || !S.home) return S.music;
+  if (!S.home) return S.music;
   const r = await api('GET', `/v1/homes/${S.home.id}/music`).catch(() => null);
-  if (unsupported(r)) return (S.music = false);
+  // Getter: luôn tính lại từ trạng thái loa hiện tại (sự kiện thiết bị cập nhật S.things).
+  if (unsupported(r)) return (S.music = { local: true, get zones() { return localZones(); } });
   if (r.status === 200) S.music = { zones: (Array.isArray(r.body?.zones) ? r.body.zones : []).map(cleanZone).filter(Boolean) };
   return S.music;
 }
@@ -41,8 +51,8 @@ function musicCard(z, others = []) {
   return `<div class="mcard ${z.state}" data-mopen="${z.room}">
     <span class="mart" data-art="${z.room}">${I.music}${z.state === 'playing' ? '<i class="eq"><i></i><i></i><i></i></i>' : ''}</span>
     <span class="mtxt"><b>${esc(t?.title || 'Chưa phát nhạc')}</b><span>${esc([t?.artist, roomName(z.room)].filter(Boolean).join(' · '))}</span></span>
-    <button class="mbtn" data-mdo="prev" data-mroom="${z.room}" aria-label="Bài trước">${I.prev}</button>${playBtn(z, 'mbtn mmain')}
-    <button class="mbtn" data-mdo="next" data-mroom="${z.room}" aria-label="Bài tiếp">${I.next}</button>
+    ${z.local ? '' : `<button class="mbtn" data-mdo="prev" data-mroom="${z.room}" aria-label="Bài trước">${I.prev}</button>`}${playBtn(z, 'mbtn mmain')}
+    ${z.local ? '' : `<button class="mbtn" data-mdo="next" data-mroom="${z.room}" aria-label="Bài tiếp">${I.next}</button>`}
     <i class="mbar"><i data-mprog="${z.room}" style="width:${mfrac(z).toFixed(1)}%"></i></i>
   </div>${others.length ? `<div class="hscroll mothers">${others.map((o) => `<button class="chip" data-mopen="${o.room}">${I.music}${esc(roomName(o.room))}</button>`).join('')}</div>` : ''}`;
 }
@@ -63,14 +73,14 @@ function musicSection(room = null) {
 // Trình phát đầy đủ (tấm trượt lên, kiểu app nghe nhạc): bìa lớn, tiến độ, nút, âm lượng phòng, các phòng khác.
 function playerHtml(z, zones) {
   const t = z.track, playing = z.state === 'playing';
-  return `<header class="dhead"><div class="grow"><h2>${esc(roomName(z.room))}</h2><span class="tag">${esc(M_SOURCES[z.source] || 'Nhạc')}</span></div>
+  return `<header class="dhead"><div class="grow"><h2>${esc(roomName(z.room))}</h2><span class="tag">${esc(z.local ? SOURCES[z.source] || 'Loa' : M_SOURCES[z.source] || 'Nhạc')}</span></div>
     <button class="iconbtn cancel" aria-label="Đóng">${I.x}</button></header>
   ${zones.length > 1 ? `<div class="hscroll">${zones.map((x) => `<button class="chip" aria-pressed="${x.room === z.room}" data-mzone="${x.room}">${x.state === 'playing' ? I.music : ''}${esc(roomName(x.room))}</button>`).join('')}</div>` : ''}
   <div class="pcover${playing ? ' on' : ''}" data-art="${z.room}">${I.music}</div>
   <div class="ptitle"><b>${esc(t?.title || 'Chưa phát nhạc')}</b><span>${esc([t?.artist, t?.album].filter(Boolean).join(' · ') || 'Chọn nhạc trên loa hoặc ứng dụng nghe nhạc')}</span></div>
   ${t?.duration ? `<input type="range" class="pseek" min="0" max="${Math.round(t.duration)}" value="${Math.round(mpos(z))}" data-mseek="${z.room}" aria-label="Vị trí trong bài">
   <div class="ptimes"><span data-mel="${z.room}">${mtime(mpos(z))}</span><span>${mtime(t.duration)}</span></div>` : ''}
-  <div class="pctl"><button data-mdo="prev" data-mroom="${z.room}" aria-label="Bài trước">${I.prev}</button>${playBtn(z, 'pmain')}<button data-mdo="next" data-mroom="${z.room}" aria-label="Bài tiếp">${I.next}</button></div>
+  <div class="pctl">${z.local ? playBtn(z, 'pmain') : `<button data-mdo="prev" data-mroom="${z.room}" aria-label="Bài trước">${I.prev}</button>${playBtn(z, 'pmain')}<button data-mdo="next" data-mroom="${z.room}" aria-label="Bài tiếp">${I.next}</button>`}</div>
   <div class="pvol"><span>${I.speaker}</span><input type="range" min="0" max="100" value="${z.volume}" data-mvol="${z.room}" aria-label="Âm lượng ${esc(roomName(z.room))}"><b data-mvolv="${z.room}">${z.volume}%</b></div>
   ${zones.length > 1 ? `<h3 class="psub">Âm lượng từng phòng</h3><ul class="list pzones">${zones.filter((x) => x.room !== z.room).map((x) => `<li>
     <div class="grow"><div class="row between"><h3>${esc(roomName(x.room))}</h3><span class="tag">${esc(x.state === 'playing' ? x.track?.title || 'Đang phát' : 'Không phát')}</span></div>
@@ -103,6 +113,14 @@ function musicChanged() {
 async function musicCmd(room, what, extra = {}) {
   const z = zoneOf(room);
   if (!z) return;
+  if (z.local) {
+    // Loa trong nhà: bật/tắt và âm lượng qua API thiết bị (loa hồng ngoại không đặt được số, bấm nút +/−).
+    const t = findThing(z.thing);
+    if (!t) return;
+    if (what === 'play' || what === 'pause') await setThing(t, { on: what === 'play' });
+    else if (what === 'volume') await (viaIr(t) ? press(t, extra.level > z.volume ? 'vol_up' : 'vol_down') : setThing(t, { volume: extra.level }));
+    return musicChanged();
+  }
   const before = { ...z }, now = Date.now() / 1000;
   if (what === 'play') Object.assign(z, { state: 'playing', at: now });
   if (what === 'pause') Object.assign(z, { position: mpos(z), state: 'paused', at: now });
