@@ -171,6 +171,10 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   lạnh; mở/khoá cửa (vẫn hỏi Face ID); chạy kịch bản; hỏi nhiệt độ, độ ẩm, không khí, thiết bị đang bật. Mic: nút đọc chính
   tả của bàn phím iOS/Android. Phép thử: `node tests/ai-intent.js ui` (quét mọi từ chỉ loại + câu thường gặp).
 - Thao tác nhanh: Trang chủ (màn rộng: đầu cột phải) và chi tiết phòng (kịch bản có điều khiển thiết bị trong phòng).
+- Tuya / Smart Life (Khác → Tuya / Smart Life, API §13, feat/cloud 0d7a9d1): nhập Mã người dùng Smart Life → máy chủ trả
+  ảnh QR → quét bằng app Smart Life (cùng máy thì "Lưu ảnh mã QR" qua bảng chia sẻ rồi quét bằng máy khác) → app hỏi
+  `GET …/tuya/link` mỗi 2 giây tới khi liên kết / hết hạn (180 giây). Máy chủ chạy thử (demo) liên kết ngay. Sau đó chọn
+  thiết bị (công tắc nhiều nút tách từng nút), chọn bo điều khiển và phòng rồi thêm. `local_key` không bao giờ tới app.
 - Ảnh nhà / ảnh phòng (API §12, feat/cloud d14bbd7): chọn ở form Thêm/Sửa phòng, khi tạo nhà, hoặc Khác → Nhà của tôi
   (chọn xong lưu luôn). App cắt giữa khung 16:10 (tối đa 1600×1000) và nén JPEG ≤ 500 KB, gửi `POST …/photo {image}`;
   `photo` (số phiên bản) trên nhà/phòng là khoá bộ nhớ đệm; SSE `photo` đổi ảnh ngay ở máy khác. Máy chủ chưa có route thì

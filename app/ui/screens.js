@@ -797,6 +797,35 @@ function drawScan() {
 }
 
 // Tuya / Smart Life: GET /v1/me/tuya → {configured, demo, linked}; danh sách; đưa vào nhà qua một bo.
+// Mã QR đăng nhập Smart Life + hỏi trạng thái. Mỗi lần lấy mã mới thì vòng hỏi cũ dừng (tuyaRun); rời trang cũng dừng.
+let tuyaRun = 0;
+function tuyaQr(qr, seconds) {
+  const run = ++tuyaRun, box = document.getElementById('tqr'), until = Date.now() + seconds * 1000;
+  box.innerHTML = `<div class="panel tqr"><img src="${esc(qr)}" alt="Mã QR đăng nhập Smart Life">
+    <p class="center">Mở app Smart Life, bấm nút quét ở góc trên rồi quét mã này. Đang dùng chính máy này thì lưu ảnh mã và quét bằng máy khác (iPad, điện thoại người nhà).</p>
+    <p class="center small muted" id="tleft">Còn ${seconds} giây</p>
+    <div class="actions"><button type="button" class="wide" id="tsave">Lưu ảnh mã QR</button></div></div>`;
+  document.activeElement?.blur(); // ẩn bàn phím
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('tsave').onclick = async () => {
+    const [meta, b64] = qr.split(',');
+    const f = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'ma-qr-smart-life.png', { type: meta.slice(5, meta.indexOf(';')) });
+    if (!navigator.canShare?.({ files: [f] })) return toast('Máy này chưa lưu được ảnh từ app, hãy quét bằng máy khác.');
+    try { await navigator.share({ files: [f], title: 'Mã QR Smart Life' }); } catch {}
+  };
+  const tick = async () => {
+    if (run !== tuyaRun || !box.isConnected) return;
+    const r = await api('GET', '/v1/me/tuya/link').catch(() => null);
+    if (run !== tuyaRun || !box.isConnected) return;
+    const left = Math.round((until - Date.now()) / 1000);
+    if (r?.body?.state === 'linked') { haptic('success'); toast('Đã liên kết Smart Life.'); return viewTuya(); }
+    if (r?.body?.state === 'expired' || left <= 0) { box.innerHTML = '<p class="center muted">Mã QR đã hết hạn. Bấm "Lấy mã QR" để lấy mã mới.</p>'; return; }
+    document.getElementById('tleft').textContent = `Còn ${left} giây`;
+    setTimeout(tick, 2000);
+  };
+  setTimeout(tick, 2000);
+}
+
 async function viewTuya() {
   const head = bar('Tuya / Smart Life', true);
   const st = await api('GET', '/v1/me/tuya').catch(() => null);
@@ -806,15 +835,22 @@ async function viewTuya() {
     return;
   }
   if (!st.body.linked) {
+    // Liên kết thật (API §13): Mã người dùng Smart Life → máy chủ trả ảnh QR → quét bằng app Smart Life → app hỏi trạng
+    // thái mỗi 2 giây tới khi "linked" / "expired". Máy chủ chạy thử (demo) liên kết ngay, không có QR.
     $app.innerHTML = `${head}<div class="devhead"><div class="pic">${I.link}</div></div>
     <p class="muted center">Đăng nhập Smart Life một lần, chọn thiết bị, iNIX tự xếp vào phòng.${st.body.demo ? ' (Máy chủ đang chạy thử với thiết bị mẫu.)' : ''}</p>
-    <div class="actions"><button class="primary wide" id="link">Liên kết tài khoản Smart Life</button></div>`;
-    document.getElementById('link').onclick = async () => {
-      const p = await api('POST', '/v1/me/tuya/link');
+    <form id="tlink" class="panel"><label for="tcode">Mã người dùng Smart Life</label>
+      <input id="tcode" required maxlength="64" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Ví dụ: aB3dE9">
+      <p class="small muted">Trong app Smart Life: Tôi → Cài đặt → Tài khoản và bảo mật → Mã người dùng.</p>
+      <div class="actions"><button class="primary wide">Lấy mã QR</button></div></form>
+    <div id="tqr"></div>`;
+    document.getElementById('tlink').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const p = await api('POST', '/v1/me/tuya/link', { user_code: document.getElementById('tcode').value.trim() });
       if (![200, 201].includes(p.status)) return toast(errOf(p));
-      if (p.body?.url) { try { await native.authSession(p.body.url, 'inix'); } catch (e) { if (!/cancel|huỷ/i.test(msgOf(e))) toast(msgOf(e)); } }
-      haptic('success');
-      viewTuya();
+      if (p.body?.linked) { haptic('success'); return viewTuya(); }
+      if (!PHOTO_RE.test(p.body?.qr_image || '')) return toast('Máy chủ chưa gửi mã QR, thử lại sau.');
+      tuyaQr(p.body.qr_image, Number(p.body.expires_in) || 180);
     };
     return;
   }
