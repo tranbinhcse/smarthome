@@ -1,6 +1,6 @@
 {
   "identifier": "mobile",
-  "description": "Quét mã QR trên nhãn; đăng nhập Google, Zalo (phiên trình duyệt), passkey; rung phản hồi khi chạm.",
+  "description": "Quét mã QR trên nhãn; đăng nhập Google, Zalo (phiên trình duyệt), passkey; rung phản hồi; vị trí nhà (tự báo về/rời nhà).",
   "platforms": [
     "iOS",
     "android"
@@ -16,6 +16,9 @@
     "passkey:allow-authenticate",
     "haptics:allow-impact-feedback",
     "haptics:allow-notification-feedback",
-    "haptics:allow-selection-feedback"
+    "haptics:allow-selection-feedback",
+    "geolocation:allow-get-current-position",
+    "geolocation:allow-check-permissions",
+    "geolocation:allow-request-permissions"
   ]
 }

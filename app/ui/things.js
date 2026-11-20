@@ -1,6 +1,6 @@
 // Thiết bị trong nhà (things: đèn, rèm, máy lạnh, khoá…) và bo iNIX, gom chung thành "mục" để hiện ô, danh sách.
-// API things theo bản đề nghị cho máy chủ (side-session-notes/app-can-api-thiet-bi-day-du.md mục 1);
-// máy chủ chưa có route → S.support.things = false, chỉ hiện bo.
+// Hợp đồng: cloud/README.md (bảng route), ghi chú backend-thiet-bi-hub-2026-11-20.md. Bo là hub: thing đi qua bo
+// bằng `link` (wifi, ble, ir, rf, zigbee, matter, rs485) hoặc là thiết bị ảo (`virtual`, đặt là đổi ngay).
 
 const KINDS = {
   light: { label: 'Đèn', icon: 'bulb', group: 'light', on: true },
@@ -8,69 +8,110 @@ const KINDS = {
   rgb: { label: 'Đèn màu', icon: 'bulb', group: 'light', on: true },
   ac: { label: 'Máy lạnh', icon: 'snow', group: 'climate', on: true },
   fan: { label: 'Quạt', icon: 'fan', group: 'climate', on: true },
+  air_purifier: { label: 'Máy lọc không khí', icon: 'wind', group: 'climate', on: true },
+  climate_sensor: { label: 'Cảm biến nhiệt ẩm', icon: 'thermo', group: 'climate' },
   curtain: { label: 'Rèm cửa', icon: 'curtain', group: 'curtain' },
   tv: { label: 'TV', icon: 'tv', group: 'media', on: true },
   speaker: { label: 'Loa', icon: 'speaker', group: 'media', on: true },
+  remote: { label: 'Remote hồng ngoại, RF', icon: 'remote', group: 'media' },
   door_lock: { label: 'Khoá cửa', icon: 'lock', group: 'security' },
   gate: { label: 'Cổng', icon: 'gate', group: 'security' },
-  camera: { label: 'Camera', icon: 'cam', group: 'security' },
+  rolling_door: { label: 'Cửa cuốn', icon: 'garage', group: 'security' },
+  camera: { label: 'Camera', icon: 'cam', group: 'security', on: true },
   door_sensor: { label: 'Cảm biến cửa', icon: 'door', group: 'security' },
   motion_sensor: { label: 'Cảm biến chuyển động', icon: 'motion', group: 'security' },
   smoke_sensor: { label: 'Cảm biến khói', icon: 'flame', group: 'security' },
+  gas_sensor: { label: 'Cảm biến gas', icon: 'flame', group: 'security' },
   leak_sensor: { label: 'Cảm biến rò nước', icon: 'drop', group: 'security' },
   switch: { label: 'Công tắc', icon: 'switch', group: 'other', on: true },
   plug: { label: 'Ổ cắm', icon: 'plug', group: 'other', on: true },
   water_heater: { label: 'Bình nóng lạnh', icon: 'heater', group: 'other', on: true },
-  energy_meter: { label: 'Đồng hồ điện', icon: 'bolt', group: 'other' },
   valve: { label: 'Van nước', icon: 'drop', group: 'other', on: true },
   pump: { label: 'Máy bơm tưới', icon: 'sprout', group: 'other', on: true },
+  energy_meter: { label: 'Đồng hồ điện', icon: 'bolt', group: 'energy' },
+  solar: { label: 'Điện mặt trời', icon: 'sun', group: 'energy' },
+  battery: { label: 'Pin lưu trữ', icon: 'battery', group: 'energy' },
 };
 const GROUPS = [['light', 'Chiếu sáng', 'bulb'], ['climate', 'Khí hậu', 'snow'], ['curtain', 'Rèm cửa', 'curtain'], ['media', 'Giải trí', 'speaker'],
-  ['security', 'An ninh & Camera', 'shield'], ['sensor', 'Cảm biến iNIX', 'chip'], ['other', 'Khác', 'plug']];
+  ['security', 'An ninh & Camera', 'shield'], ['energy', 'Điện năng', 'bolt'], ['sensor', 'Bo iNIX', 'chip'], ['other', 'Khác', 'plug']];
+const LINKS = { wifi: 'Wi-Fi', ble: 'Bluetooth', ir: 'Hồng ngoại', rf: 'Sóng RF', zigbee: 'Zigbee', matter: 'Matter', rs485: 'RS485' };
 const T_AC_MODES = [['cool', 'Làm mát', 'snow'], ['heat', 'Sưởi', 'sun'], ['dry', 'Hút ẩm', 'drop'], ['fan', 'Quạt', 'fan'], ['auto', 'Tự động', 'auto']];
 const T_FANS = [['1', 'Gió 1'], ['2', 'Gió 2'], ['3', 'Gió 3'], ['auto', 'Tự động']];
-const LIGHT_MODES = [[3000, 'Ấm'], [4000, 'Trung tính'], [6000, 'Lạnh']];
+const SPEEDS = [['1', 'Tốc độ 1'], ['2', 'Tốc độ 2'], ['3', 'Tốc độ 3']];
+const SOURCES = { local: 'Trong máy', online: 'Trực tuyến', bluetooth: 'Bluetooth', aux: 'AUX' };
 const COLORS = ['#ffffff', '#ffd27a', '#ff6b1a', '#f43f5e', '#a855f7', '#3b82f6', '#14b8a6', '#22d36b'];
+// Khoá cửa, cổng, cửa cuốn: khách và thợ lắp không điều khiển (máy chủ trả 403), app ẩn luôn nút.
+const LOCKS = ['door_lock', 'gate', 'rolling_door'];
+const BUTTONS = { power: 'Nguồn', on: 'Bật', off: 'Tắt', vol_up: 'Âm lượng +', vol_down: 'Âm lượng −', mute: 'Tắt tiếng', ch_up: 'Kênh +',
+  ch_down: 'Kênh −', source: 'Nguồn vào', open: 'Mở', close: 'Đóng', stop: 'Dừng', lock: 'Khoá', unlock: 'Mở khoá', brightness_up: 'Sáng hơn',
+  brightness_down: 'Tối hơn', ok: 'OK', menu: 'Menu', back: 'Quay lại', up: 'Lên', down: 'Xuống', left: 'Trái', right: 'Phải' };
+const BUTTON_BASE = { vol: 'Âm lượng', ch: 'Kênh', echo: 'Vang', mic: 'Micro', brightness: 'Độ sáng', temp: 'Nhiệt độ', speed: 'Tốc độ', bass: 'Trầm', treble: 'Bổng' };
+function buttonName(b) {
+  if (BUTTONS[b]) return BUTTONS[b];
+  if (/^temp_\d+$/.test(b)) return `${b.slice(5)}°C`;
+  const ud = /^([a-z0-9]+)_(up|down)$/.exec(b);
+  if (ud && BUTTON_BASE[ud[1]]) return `${BUTTON_BASE[ud[1]]} ${ud[2] === 'up' ? '+' : '−'}`;
+  if (/^(mode|fan|speed)_/.test(b)) return `${{ mode: 'Chế độ', fan: 'Gió', speed: 'Tốc độ' }[b.split('_')[0]]} ${b.split('_').slice(1).join(' ')}`;
+  return b.replace(/_/g, ' ');
+}
 
+// Số từ máy chủ ép về số trước khi chèn vào trang.
+const num = (v, d) => (v != null && Number.isFinite(Number(v)) ? Number(v) : d);
 const findThing = (id) => S.things.find((t) => t.id === id);
 const roomName = (id) => S.home.rooms.find((r) => r.id === id)?.name || 'Chưa xếp phòng';
 const kindOf = (t) => KINDS[t.kind] || KINDS.switch;
+const mayControl = (t) => !LOCKS.includes(t.kind) || !['guest', 'installer'].includes(S.home.role);
+const viaIr = (t) => t.link === 'ir' || t.link === 'rf';
+const linkText = (t) => (t.virtual || !t.link ? 'Thiết bị ảo' : `${LINKS[t.link] || t.link}${t.via_device ? ` qua ${nameOf(t.via_device)}` : ''}`);
 
 const itemOf = (t) => ({ key: `t:${t.id}`, name: t.name, room: t.room_id, online: t.online !== false, group: kindOf(t).group, icon: kindOf(t).icon, href: `#/thing/${t.id}`, t });
 const itemOfDev = (d) => ({ key: `d:${d.id}`, name: devName(d), room: d.room_id, online: d.online, group: 'sensor', icon: 'chip', href: `#/dev/${encodeURIComponent(d.id)}`, d });
 const items = () => S.things.map(itemOf).concat(S.devices.map(itemOfDev));
 
-// "Đang bật" theo nghĩa hiển thị (ô sáng màu nhấn): đèn bật, rèm mở, khoá đã khoá, cổng mở.
+// "Đang bật" theo nghĩa hiển thị (ô sáng màu nhấn): đèn bật, rèm mở, khoá đã khoá, cổng mở, cảm biến báo.
 function isOn(t) {
   const s = t.state || {};
-  if (t.kind === 'curtain') return s.position > 0;
-  if (t.kind === 'door_lock') return !!s.locked;
-  if (t.kind === 'gate' || t.kind === 'door_sensor') return !!s.open;
-  if (t.kind === 'motion_sensor') return !!s.motion;
-  if (t.kind === 'smoke_sensor') return !!s.smoke;
-  if (t.kind === 'leak_sensor') return !!s.leak;
-  return !!s.on;
+  switch (t.kind) {
+    case 'curtain': return num(s.position, 0) > 0;
+    case 'door_lock': return !!s.locked;
+    case 'gate': case 'rolling_door': case 'door_sensor': return !!s.open;
+    case 'motion_sensor': return !!s.motion;
+    case 'smoke_sensor': return !!s.smoke;
+    case 'leak_sensor': return !!s.leak;
+    case 'gas_sensor': return !!s.gas;
+    case 'solar': return num(s.pv_w, 0) > 0;
+    case 'remote': case 'climate_sensor': case 'energy_meter': case 'battery': return false;
+    default: return !!s.on;
+  }
 }
 
 function thingStatus(t) {
   const s = t.state || {};
   if (t.online === false) return 'Mất kết nối';
-  const on = (extra) => (s.on ? ['Đang bật', extra].filter(Boolean).join(' · ') : 'Đang tắt');
+  const on = (...extra) => (s.on ? ['Đang bật', ...extra].filter(Boolean).join(' · ') : 'Đang tắt');
+  const low = s.battery != null && num(s.battery, 100) < 20 ? ` · pin yếu ${num(s.battery)}%` : '';
   switch (t.kind) {
-    case 'dimmer': case 'rgb': return on(s.brightness != null && `${s.brightness}%`);
-    case 'plug': return on(s.power_w != null && `${nf.format(s.power_w)} W`);
-    case 'fan': return on(s.fan && `Gió ${s.fan}`);
-    case 'tv': case 'speaker': return on(s.volume != null && `Âm lượng ${s.volume}%`);
-    case 'ac': return s.on ? `${s.temp ?? '–'}°C · ${(T_AC_MODES.find((m) => m[0] === s.mode) || [, 'Đang chạy'])[1]}` : 'Đang tắt';
-    case 'curtain': return s.position > 0 ? `Mở ${s.position}%` : 'Đã đóng';
-    case 'door_lock': return s.locked ? 'Đã khoá' : 'Đang mở khoá';
-    case 'gate': return s.open ? 'Đang mở' : 'Đã đóng';
-    case 'door_sensor': return s.open ? 'Cửa đang mở' : 'Cửa đóng';
-    case 'motion_sensor': return s.motion ? 'Có chuyển động' : s.last_motion ? `Chuyển động ${ago(s.last_motion)}` : 'Yên tĩnh';
-    case 'smoke_sensor': return s.smoke ? 'Phát hiện khói' : 'Bình thường';
-    case 'leak_sensor': return s.leak ? 'Phát hiện rò nước' : 'Khô ráo';
-    case 'energy_meter': return `${nf.format(s.power_w ?? 0)} W`;
-    case 'camera': return 'Camera';
+    case 'dimmer': case 'rgb': return on(s.brightness != null && `${num(s.brightness)}%`);
+    case 'plug': return on(s.power_w != null && `${nf.format(num(s.power_w, 0))} W`);
+    case 'fan': return on(s.speed && `Tốc độ ${s.speed}`);
+    case 'air_purifier': return on(s.speed && (s.speed === 'auto' ? 'Tự động' : `Tốc độ ${s.speed}`), s.pm25 != null && `PM2.5 ${num(s.pm25)}`);
+    case 'tv': return on(s.volume != null && `Âm lượng ${num(s.volume)}%`);
+    case 'speaker': return on(SOURCES[s.source], s.volume != null && `${num(s.volume)}%`);
+    case 'ac': return s.on ? `${num(s.temp, '–')}°C · ${(T_AC_MODES.find((m) => m[0] === s.mode) || [, 'Đang chạy'])[1]}` : 'Đang tắt';
+    case 'curtain': return num(s.position, 0) > 0 ? `Mở ${num(s.position)}%` : 'Đã đóng';
+    case 'door_lock': return (s.locked ? 'Đã khoá' : 'Đang mở khoá') + low;
+    case 'gate': case 'rolling_door': return s.open ? 'Đang mở' : 'Đã đóng';
+    case 'door_sensor': return (s.open ? 'Cửa đang mở' : 'Cửa đóng') + low;
+    case 'motion_sensor': return (s.motion ? 'Có chuyển động' : s.last_motion ? `Chuyển động ${ago(num(s.last_motion, 0))}` : 'Yên tĩnh') + low;
+    case 'smoke_sensor': return (s.smoke ? 'Phát hiện khói' : 'Bình thường') + low;
+    case 'gas_sensor': return (s.gas ? 'Phát hiện gas' : 'Bình thường') + low;
+    case 'leak_sensor': return (s.leak ? 'Phát hiện rò nước' : 'Khô ráo') + low;
+    case 'climate_sensor': return `${nf.format(num(s.temp, 0))}°C · ${nf.format(num(s.humidity, 0))}%` + low;
+    case 'energy_meter': return `${nf.format(num(s.power_w, 0))} W${s.voltage != null ? ` · ${nf.format(num(s.voltage, 0))} V` : ''}`;
+    case 'solar': return `${nf.format(num(s.pv_w, 0))} W · hôm nay ${nf.format(num(s.today_kwh, 0))} kWh`;
+    case 'battery': return `${num(s.soc, 0)}% · ${num(s.power_w, 0) < 0 ? 'đang sạc' : num(s.power_w, 0) > 0 ? 'đang cấp điện' : 'nghỉ'}`;
+    case 'camera': return s.on === false ? 'Đang tắt' : s.motion ? 'Có chuyển động' : 'Đang hoạt động';
+    case 'remote': return LINKS[t.link] || 'Remote';
     default: return on();
   }
 }
@@ -91,24 +132,28 @@ function ring(value, unit, label, frac) {
 }
 
 function toggleOf(t) {
-  const k = kindOf(t);
-  if (t.online === false) return '';
-  if (k.on || ['curtain', 'gate', 'door_lock'].includes(t.kind)) {
+  if (t.online === false || !mayControl(t)) return '';
+  if (kindOf(t).on || ['curtain', ...LOCKS].includes(t.kind)) {
     return `<button class="switch" role="switch" aria-checked="${isOn(t)}" data-toggle="${esc(t.id)}" aria-label="${esc(t.name)}: ${esc(thingStatus(t))}"></button>`;
   }
   return '';
+}
+
+function thingArt(t) {
+  const s = t.state || {};
+  if (t.kind === 'ac' && s.temp != null) return ring(num(s.temp), '°', s.on ? (T_AC_MODES.find((m) => m[0] === s.mode) || [, 'Đang chạy'])[1] : 'Đang tắt', s.on ? (num(s.temp, 16) - 16) / 14 : 0);
+  if (t.kind === 'climate_sensor') return ring(nf.format(num(s.temp, 0)), '°', `Độ ẩm ${nf.format(num(s.humidity, 0))}%`, (num(s.temp, 10) - 10) / 30);
+  if (t.kind === 'battery') return ring(num(s.soc, 0), '%', num(s.power_w, 0) < 0 ? 'Đang sạc' : 'Đang cấp', num(s.soc, 0) / 100);
+  return `<span class="glow">${I[kindOf(t).icon]}</span>`;
 }
 
 function tile(it) {
   const head = `<div class="tile-head"><div><h3>${esc(it.name)}</h3><span>${esc(roomName(it.room))}</span></div>
     <button class="kebab" data-menu="${esc(it.key)}" aria-label="Tuỳ chọn cho ${esc(it.name)}">${I.dots}</button></div>`;
   if (it.t) {
-    const t = it.t, s = t.state || {};
-    const art = t.kind === 'ac' && s.temp != null
-      ? ring(s.temp, '°', s.on ? (T_AC_MODES.find((m) => m[0] === s.mode) || [, 'Đang chạy'])[1] : 'Đang tắt', s.on ? (s.temp - 16) / 14 : 0)
-      : `<span class="glow">${I[kindOf(t).icon]}</span>`;
+    const t = it.t;
     return `<div class="tile${isOn(t) ? ' on' : ''}${it.online ? '' : ' lost'}" data-go="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
-      <div class="tile-art">${art}</div><div class="tile-foot"><span>${esc(thingStatus(t))}</span>${toggleOf(t)}</div></div>`;
+      <div class="tile-art">${thingArt(t)}</div><div class="tile-foot"><span>${esc(thingStatus(t))}</span>${toggleOf(t)}</div></div>`;
   }
   const d = it.d, v = d.reported || {};
   const art = d.online && v.nhiet_do != null
@@ -131,7 +176,7 @@ const airWord = (v) => AIR[airLevel(v)];
 
 const favKey = () => `fav:${S.home.id}`;
 function favs() {
-  try { return JSON.parse(pref(favKey(), 'null')) || items().slice(0, 4).map((i) => i.key); } catch { return []; }
+  try { return JSON.parse(pref(favKey(), 'null')) || items().filter((i) => i.t && kindOf(i.t).on).slice(0, 4).map((i) => i.key); } catch { return []; }
 }
 const isFav = (key) => favs().includes(key);
 function setFav(key, on) {
@@ -141,28 +186,47 @@ function setFav(key, on) {
 
 // ---------- điều khiển ----------
 
+function setError(t, r) {
+  if (r.status === 409) return viaIr(t) ? 'Bo phát hồng ngoại/RF đang mất kết nối, hoặc nút này chưa được học.' : 'Bo điều khiển thiết bị này đang mất kết nối.';
+  if (r.status === 403) return 'Bạn không có quyền điều khiển thiết bị này.';
+  return errOf(r);
+}
+
+// Phản hồi 202: thiết bị ảo {state}; qua hub {command} (trạng thái về qua SSE "thing"); IR/RF {commands, state}.
 async function setThing(t, patch) {
-  if ((t.kind === 'door_lock' && patch.locked === false) || (t.kind === 'gate' && patch.open === true)) {
-    if (!(await confirmUser(`${t.kind === 'gate' ? 'Mở' : 'Mở khoá'} ${t.name}`))) return;
+  if (!mayControl(t)) return toast('Khách và thợ lắp không điều khiển khoá cửa, cổng, cửa cuốn.');
+  if ((t.kind === 'door_lock' && patch.locked === false) || (['gate', 'rolling_door'].includes(t.kind) && patch.open === true)) {
+    if (!(await confirmUser(`${t.kind === 'door_lock' ? 'Mở khoá' : 'Mở'} ${t.name}`))) return;
   }
   const before = t.state;
   t.state = { ...t.state, ...patch };
-  haptic(['door_lock', 'gate'].includes(t.kind) ? 'success' : 'light');
+  haptic(LOCKS.includes(t.kind) ? 'success' : 'light');
   thingChanged(t);
   const r = await api('POST', `/v1/homes/${S.home.id}/things/${t.id}/set`, patch).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
-  if (![200, 202, 204].includes(r.status)) {
-    t.state = before;
-    thingChanged(t);
-    haptic('error');
-    toast(unsupported(r) ? 'Máy chủ chưa hỗ trợ điều khiển thiết bị này.' : errOf(r));
+  if ([200, 202, 204].includes(r.status)) {
+    if (r.body?.state && typeof r.body.state === 'object') { t.state = { ...t.state, ...r.body.state }; thingChanged(t); }
+    return;
   }
+  t.state = before;
+  thingChanged(t);
+  haptic('error');
+  toast(setError(t, r));
+}
+
+// Bấm một nút đã học (remote, thiết bị hồng ngoại/RF).
+async function press(t, button) {
+  if (!mayControl(t)) return toast('Khách và thợ lắp không điều khiển khoá cửa, cổng, cửa cuốn.');
+  haptic('light');
+  const r = await api('POST', `/v1/homes/${S.home.id}/things/${t.id}/press`, { button }).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+  if (![200, 202].includes(r.status)) { haptic('error'); return toast(setError(t, r)); }
+  if (r.body?.state && typeof r.body.state === 'object') { t.state = { ...t.state, ...r.body.state }; thingChanged(t); }
 }
 
 function toggleThing(t) {
   const s = t.state || {};
-  if (t.kind === 'curtain') return setThing(t, { position: s.position > 0 ? 0 : 100 });
+  if (t.kind === 'curtain') return setThing(t, { position: num(s.position, 0) > 0 ? 0 : 100 });
   if (t.kind === 'door_lock') return setThing(t, { locked: !s.locked });
-  if (t.kind === 'gate') return setThing(t, { open: !s.open });
+  if (t.kind === 'gate' || t.kind === 'rolling_door') return setThing(t, { open: !s.open });
   return setThing(t, { on: !s.on });
 }
 
@@ -173,7 +237,7 @@ function thingChanged(t) {
     return;
   }
   document.querySelectorAll(`[data-tile="t:${t.id}"]`).forEach((el) => (el.outerHTML = tile(itemOf(t))));
-  document.querySelectorAll(`[data-toggle="${esc(t.id)}"]`).forEach((el) => el.setAttribute('aria-checked', isOn(t)));
+  document.querySelectorAll(`[data-toggle="${t.id}"]`).forEach((el) => el.setAttribute('aria-checked', isOn(t)));
   document.querySelectorAll(`[data-ts="${t.id}"]`).forEach((el) => (el.textContent = thingStatus(t)));
 }
 
@@ -201,7 +265,10 @@ document.addEventListener('click', (ev) => {
   const mn = ev.target.closest('[data-menu]');
   if (mn) return itemMenu(mn.dataset.menu);
   const st = ev.target.closest('[data-set]');
-  if (st) { const t = findThing(Number(st.closest('[data-thing]')?.dataset.thing)); if (t) setThing(t, JSON.parse(st.dataset.set)); return; }
+  const host = () => findThing(Number(ev.target.closest('[data-thing]')?.dataset.thing));
+  if (st) { const t = host(); if (t) setThing(t, JSON.parse(st.dataset.set)); return; }
+  const pr = ev.target.closest('[data-press]');
+  if (pr) { const t = host(); if (t) press(t, pr.dataset.press); return; }
   const cp = ev.target.closest('[data-copy]');
   if (cp) copy(cp.dataset.copy);
 });
@@ -231,64 +298,135 @@ async function viewThing(t, tab) {
   if (tab === 'schedule') return viewSchedule(head, { thing: t.id }, (a) => mentions(a, 'thing', t.id));
   if (tab === 'usage') return viewUsage(head, t);
   if (tab === 'settings') return viewThingSettings(head, t);
-  $app.innerHTML = `${head}<div data-thing="${esc(t.id)}" class="thing">${t.online === false ? '<p class="notice">Thiết bị đang mất kết nối; lệnh sẽ không tới được.</p>' : ''}${thingControl(t)}</div>`;
+  $app.innerHTML = `${head}<div data-thing="${esc(t.id)}" class="thing">
+    ${t.online === false ? '<p class="notice">Thiết bị đang mất kết nối; lệnh sẽ không tới được.</p>' : ''}
+    ${mayControl(t) ? '' : '<p class="notice">Khách và thợ lắp xem được trạng thái nhưng không điều khiển khoá cửa, cổng, cửa cuốn.</p>'}
+    ${thingControl(t)}<div id="codes"></div></div>`;
+  if (t.kind === 'camera') loadSnapshot(t);
+  if (viaIr(t) && mayControl(t)) loadCodes(t);
 }
-
-// Số từ máy chủ ép về số trước khi chèn vào trang.
-const num = (v, d) => (v != null && Number.isFinite(Number(v)) ? Number(v) : d);
 
 function thingControl(t) {
   const raw = t.state || {}, k = kindOf(t), on = isOn(t);
-  const s = { ...raw, brightness: num(raw.brightness), temp: num(raw.temp), volume: num(raw.volume), position: num(raw.position, 0), power_w: num(raw.power_w), color_temp: num(raw.color_temp), off_at: num(raw.off_at) };
+  const s = { ...raw, brightness: num(raw.brightness), temp: num(raw.temp), volume: num(raw.volume), position: num(raw.position, 0), power_w: num(raw.power_w), battery: num(raw.battery) };
   const set = (patch) => esc(JSON.stringify(patch));
-  const big = (label) => `<div class="stage${on ? ' on' : ''}"><span class="glow big">${I[k.icon]}</span><p data-ts="${t.id}">${esc(label || thingStatus(t))}</p></div>`;
+  const big = (label) => `<div class="stage${on ? ' on' : ''}"><span class="glow big">${I[k.icon]}</span><p data-ts="${esc(t.id)}">${esc(label || thingStatus(t))}</p></div>`;
   const power = `<button class="ptile${s.on ? ' on' : ''}" data-set="${set({ on: !s.on })}">${I.power}<span>Nguồn<b>${s.on ? 'Bật' : 'Tắt'}</b></span></button>`;
+  const tileOf = (ic, label, value) => `<div class="ptile">${I[ic]}<span>${label}<b>${esc(value)}</b></span></div>`;
+  const battery = s.battery != null ? tileOf('battery', 'Pin', `${s.battery}%`) : '';
   const slider = (key, val, min, max, label, unit = '%') => `<div class="slider panel"><div class="row between"><span>${label}</span><b><span data-rv="${key}">${val ?? min}</span>${unit}</b></div>
     <div class="row">${I.sun}<input type="range" min="${min}" max="${max}" value="${val ?? min}" data-range="${key}" aria-label="${label}">${I.sun}</div></div>`;
-  const timer = k.on ? `<button class="panel rowbtn" data-timer="${t.id}"><span>Hẹn giờ tắt<b>${s.off_at ? `Tắt lúc ${new Date(s.off_at * 1000).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : 'Chưa hẹn'}</b></span>${I.chev}</button>` : '';
+  // Hồng ngoại/RF không đặt được giá trị tuyệt đối: dùng nút tăng/giảm đã học.
+  const steps = (key, label) => `<div class="ptiles three"><button class="ptile" data-press="${key}_down">${I.x}<span>${label} −</span></button>
+    <button class="ptile" data-press="mute">${I.speaker}<span>Tắt tiếng</span></button><button class="ptile" data-press="${key}_up">${I.plus}<span>${label} +</span></button></div>`;
+  const seg = (key, opts, cur, extra = {}) => `<div class="seg">${opts.map(([v, l]) => `<button aria-selected="${String(cur) === v}" data-set="${set({ [key]: v, ...extra })}">${l}</button>`).join('')}</div>`;
   switch (t.kind) {
-    case 'dimmer': case 'rgb': case 'light':
-      return `${big()}<div class="ptiles">${power}${t.kind === 'light' ? '' : `<div class="ptile">${I.sun}<span>Độ sáng<b>${s.brightness ?? 100}%</b></span></div>`}</div>
-        ${t.kind === 'light' ? '' : slider('brightness', s.brightness ?? 100, 1, 100, 'Độ sáng')}
-        ${t.kind === 'light' ? '' : `<h2>Chế độ ánh sáng</h2><div class="modes">${LIGHT_MODES.map(([kv, l]) => `<button class="mode${s.color_temp === kv ? ' on' : ''}" data-set="${set({ color_temp: kv, on: true })}">${I.sun}<span>${l}<small>${kv}K</small></span></button>`).join('')}</div>`}
-        ${t.kind === 'rgb' ? `<h2>Màu</h2><div class="swatches">${COLORS.map((c) => `<button class="swatch" style="background:${c}" aria-pressed="${s.color === c}" aria-label="Màu ${c}" data-set="${set({ color: c, on: true })}"></button>`).join('')}</div>` : ''}${timer}`;
-    case 'ac':
-      return `<div class="stage${s.on ? ' on' : ''}">${ring(s.temp ?? 26, '°C', s.on ? (T_AC_MODES.find((m) => m[0] === s.mode) || [, 'Đang chạy'])[1] : 'Đang tắt', s.on ? ((s.temp ?? 26) - 16) / 14 : 0)}
-        <div class="row center"><button class="round" data-set="${set({ temp: Math.max(16, (s.temp ?? 26) - 1), on: true })}" aria-label="Giảm nhiệt độ">−</button><button class="round" data-set="${set({ temp: Math.min(30, (s.temp ?? 26) + 1), on: true })}" aria-label="Tăng nhiệt độ">+</button></div></div>
-        <div class="ptiles">${power}<div class="ptile">${I.thermo}<span>Nhiệt độ đặt<b>${s.temp ?? '–'}°C</b></span></div></div>
-        <h2>Chế độ</h2><div class="modes five">${T_AC_MODES.map(([m, l, ic]) => `<button class="mode${s.mode === m ? ' on' : ''}" data-set="${set({ mode: m, on: true })}">${I[ic]}<span>${l}</span></button>`).join('')}</div>
-        <h2>Tốc độ gió</h2><div class="seg">${T_FANS.map(([f, l]) => `<button aria-selected="${String(s.fan) === f}" data-set="${set({ fan: f })}">${l}</button>`).join('')}</div>${timer}`;
-    case 'fan':
-      return `${big()}<div class="ptiles">${power}</div><h2>Tốc độ</h2><div class="seg">${T_FANS.map(([f, l]) => `<button aria-selected="${String(s.fan) === f}" data-set="${set({ fan: f, on: true })}">${l}</button>`).join('')}</div>${timer}`;
-    case 'tv': case 'speaker':
-      return `${big()}<div class="ptiles">${power}</div>${slider('volume', s.volume ?? 30, 0, 100, 'Âm lượng')}${timer}`;
+    case 'light': return `${big()}<div class="ptiles">${power}</div>`;
+    case 'dimmer': case 'rgb':
+      return `${big()}<div class="ptiles">${power}${tileOf('sun', 'Độ sáng', `${s.brightness ?? 100}%`)}</div>
+        ${viaIr(t) ? `<div class="ptiles"><button class="ptile" data-press="brightness_down">${I.moon}<span>Tối hơn</span></button><button class="ptile" data-press="brightness_up">${I.sun}<span>Sáng hơn</span></button></div>` : slider('brightness', s.brightness ?? 100, 1, 100, 'Độ sáng')}
+        ${t.kind === 'rgb' ? `<h2>Màu</h2><div class="swatches">${COLORS.map((c) => `<button class="swatch" style="background:${c}" aria-pressed="${raw.color === c}" aria-label="Màu ${c}" data-set="${set({ color: c, on: true })}"></button>`).join('')}</div>` : ''}`;
+    case 'ac': {
+      const temp = s.temp ?? 26;
+      return `<div class="stage${s.on ? ' on' : ''}">${ring(temp, '°C', s.on ? (T_AC_MODES.find((m) => m[0] === raw.mode) || [, 'Đang chạy'])[1] : 'Đang tắt', s.on ? (temp - 16) / 14 : 0)}
+        <div class="row center"><button class="round" data-set="${set({ temp: Math.max(16, temp - 1), on: true })}" aria-label="Giảm nhiệt độ">−</button><button class="round" data-set="${set({ temp: Math.min(30, temp + 1), on: true })}" aria-label="Tăng nhiệt độ">+</button></div></div>
+        <div class="ptiles">${power}${tileOf('thermo', 'Nhiệt độ đặt', `${temp}°C`)}</div>
+        <h2>Chế độ</h2><div class="modes five">${T_AC_MODES.map(([m, l, ic]) => `<button class="mode${raw.mode === m ? ' on' : ''}" data-set="${set({ mode: m, on: true })}">${I[ic]}<span>${l}</span></button>`).join('')}</div>
+        <h2>Tốc độ gió</h2>${seg('fan', T_FANS, raw.fan)}`;
+    }
+    case 'fan': return `${big()}<div class="ptiles">${power}</div><h2>Tốc độ</h2>${seg('speed', SPEEDS, raw.speed, { on: true })}`;
+    case 'air_purifier':
+      return `${big()}<div class="ptiles">${power}${raw.pm25 != null ? tileOf('wind', 'Bụi mịn PM2.5', `${num(raw.pm25)} µg/m³`) : ''}</div>
+        <h2>Tốc độ</h2>${seg('speed', SPEEDS.concat([['auto', 'Tự động']]), raw.speed, { on: true })}`;
+    case 'tv': return `${big()}<div class="ptiles">${power}</div>${viaIr(t) ? steps('vol', 'Âm lượng') : slider('volume', s.volume ?? 30, 0, 100, 'Âm lượng')}`;
+    case 'speaker':
+      return `${big()}<div class="ptiles">${power}</div>${viaIr(t) ? steps('vol', 'Âm lượng') : slider('volume', s.volume ?? 30, 0, 100, 'Âm lượng')}
+        <h2>Nguồn phát</h2>${seg('source', Object.entries(SOURCES), raw.source, { on: true })}`;
     case 'curtain':
-      return `${big(s.position > 0 ? `Đang mở ${s.position}%` : 'Đã đóng')}${slider('position', s.position ?? 0, 0, 100, 'Độ mở')}
-        <div class="ptiles three"><button class="ptile" data-set="${set({ position: 100 })}">${I.curtain}<span>Mở hết</span></button><button class="ptile" data-set="${set({ position: 50 })}">${I.pause}<span>Mở nửa</span></button><button class="ptile" data-set="${set({ position: 0 })}">${I.x}<span>Đóng</span></button></div>`;
-    case 'door_lock': case 'gate': {
+      return `${big(s.position > 0 ? `Đang mở ${s.position}%` : 'Đã đóng')}${viaIr(t)
+        ? `<div class="ptiles three"><button class="ptile" data-press="open">${I.curtain}<span>Mở</span></button><button class="ptile" data-press="stop">${I.pause}<span>Dừng</span></button><button class="ptile" data-press="close">${I.x}<span>Đóng</span></button></div>`
+        : `${slider('position', s.position, 0, 100, 'Độ mở')}<div class="ptiles three"><button class="ptile" data-set="${set({ position: 100 })}">${I.curtain}<span>Mở hết</span></button><button class="ptile" data-set="${set({ position: 50 })}">${I.pause}<span>Mở nửa</span></button><button class="ptile" data-set="${set({ position: 0 })}">${I.x}<span>Đóng</span></button></div>`}`;
+    case 'door_lock': case 'gate': case 'rolling_door': {
       const lock = t.kind === 'door_lock';
-      const shut = lock ? s.locked : !s.open;
-      return `<div class="stage${shut ? ' on' : ''}"><button class="bigbtn" data-set="${set(lock ? { locked: !s.locked } : { open: !s.open })}" aria-label="${shut ? (lock ? 'Mở khoá' : 'Mở cổng') : (lock ? 'Khoá' : 'Đóng cổng')}">${I[shut ? 'lock' : 'unlock']}</button>
-        <p data-ts="${t.id}">${esc(thingStatus(t))}</p><p class="small muted">${shut ? `Chạm để ${lock ? 'mở khoá' : 'mở cổng'}; cần xác nhận bằng ${bioName()}.` : `Chạm để ${lock ? 'khoá' : 'đóng cổng'}.`}</p></div>`;
+      const shut = lock ? raw.locked : !raw.open;
+      const what = lock ? ['mở khoá', 'khoá'] : ['mở', 'đóng'];
+      return `<div class="stage${shut ? ' on' : ''}"><button class="bigbtn" ${mayControl(t) ? `data-set="${set(lock ? { locked: !raw.locked } : { open: !raw.open })}"` : 'disabled'} aria-label="${shut ? what[0] : what[1]}">${I[shut ? 'lock' : 'unlock']}</button>
+        <p data-ts="${esc(t.id)}">${esc(thingStatus(t))}</p>${mayControl(t) ? `<p class="small muted">${shut ? `Chạm để ${what[0]}; cần xác nhận bằng ${bioName()}.` : `Chạm để ${what[1]}.`}</p>` : ''}</div>
+        ${battery ? `<div class="ptiles">${battery}</div>` : ''}`;
     }
     case 'camera':
-      return `<div class="camview">${I.cam}<p>Xem trực tiếp sẽ có khi máy chủ hỗ trợ luồng camera.</p></div>`;
+      return `<div class="camview" id="snap">${I.cam}<p>Đang tải ảnh…</p></div>
+        <div class="ptiles">${power}<button class="ptile" id="live">${I.play}<span>Xem trực tiếp<b>Trong mạng nhà</b></span></button></div>
+        <button class="wide" id="resnap">${I.auto} Chụp lại</button>`;
+    case 'climate_sensor':
+      return `<div class="stage">${ring(nf.format(raw.temp ?? 0), '°C', 'Nhiệt độ', (num(raw.temp, 10) - 10) / 30)}</div>
+        <div class="ptiles">${tileOf('drop', 'Độ ẩm', `${nf.format(num(raw.humidity, 0))}%`)}${battery}</div>`;
     case 'energy_meter':
-      return `${big(`${nf.format(s.power_w ?? 0)} W đang dùng`)}<button class="panel rowbtn" data-go="#/more/energy"><span>Điện năng tiêu thụ<b>Xem chi tiết</b></span>${I.chev}</button>`;
+      return `${big(`${nf.format(s.power_w ?? 0)} W đang dùng`)}<div class="ptiles">${raw.voltage != null ? tileOf('bolt', 'Điện áp', `${nf.format(num(raw.voltage, 0))} V`) : ''}</div>
+        <button class="panel rowbtn" data-go="#/more/energy"><span>Điện năng tiêu thụ<b>Xem chi tiết</b></span>${I.chev}</button>`;
+    case 'solar':
+      return `${big(`${nf.format(num(raw.pv_w, 0))} W đang phát`)}<div class="ptiles">${tileOf('sun', 'Hôm nay', `${nf.format(num(raw.today_kwh, 0))} kWh`)}</div>`;
+    case 'battery':
+      return `<div class="stage on">${ring(num(raw.soc, 0), '%', num(raw.power_w, 0) < 0 ? 'Đang sạc' : num(raw.power_w, 0) > 0 ? 'Đang cấp điện' : 'Nghỉ', num(raw.soc, 0) / 100)}</div>
+        <div class="ptiles">${tileOf('bolt', num(raw.power_w, 0) < 0 ? 'Công suất sạc' : 'Công suất cấp', `${nf.format(Math.abs(num(raw.power_w, 0)))} W`)}</div>`;
+    case 'remote':
+      return `${big(linkText(t))}<p class="small muted center">Bấm các nút đã học bên dưới.</p>`;
     default:
-      return k.on ? `${big()}<div class="ptiles">${power}${t.kind === 'plug' && s.power_w != null ? `<div class="ptile">${I.bolt}<span>Công suất<b>${nf.format(s.power_w)} W</b></span></div>` : ''}</div>${timer}`
-        : `${big()}${s.last_motion ? `<p class="small muted center">Lần gần nhất: ${ago(s.last_motion)}</p>` : ''}`;
+      return k.on ? `${big()}<div class="ptiles">${power}${t.kind === 'plug' && s.power_w != null ? tileOf('bolt', 'Công suất', `${nf.format(s.power_w)} W`) : ''}</div>`
+        : `${big()}<div class="ptiles">${raw.last_motion ? tileOf('clock', 'Lần gần nhất', ago(num(raw.last_motion, 0))) : ''}${battery}</div>`;
   }
 }
 
-document.addEventListener('click', async (ev) => {
-  const b = ev.target.closest('[data-timer]');
-  if (!b) return;
-  const t = findThing(Number(b.dataset.timer));
-  const m = await sheet('Tự tắt sau', [[15, '15 phút'], [30, '30 phút'], [60, '1 giờ'], [120, '2 giờ'], [240, '4 giờ']].map(([v, l]) => ({ key: v, label: l, icon: 'clock' }))
-    .concat(t.state?.off_at ? [{ key: -1, label: 'Huỷ hẹn giờ', icon: 'x', danger: true }] : []));
-  if (m) setThing(t, m > 0 ? { off_in: m * 60, off_at: Math.round(Date.now() / 1000) + m * 60 } : { off_in: 0, off_at: null });
-});
+// Ảnh chụp camera (lõi trả {image: data:…}); xem trực tiếp: RTSP chỉ dùng trong mạng nhà.
+async function loadSnapshot(t) {
+  const box = document.getElementById('snap');
+  const r = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/snapshot`).catch(() => null);
+  if (!box || !location.hash.startsWith(`#/thing/${t.id}`)) return;
+  if (r?.status === 200 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.body?.image || '')) {
+    box.innerHTML = `<img alt="Ảnh chụp ${esc(t.name)}" src="${r.body.image}"><span class="camtime">${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>`;
+  } else box.innerHTML = `${I.cam}<p>${esc(r?.status === 404 ? 'Camera chưa có ảnh.' : r ? errOf(r) : 'Không tải được ảnh.')}</p>`;
+  const again = document.getElementById('resnap');
+  if (again) again.onclick = () => { haptic('light'); loadSnapshot(t); };
+  const live = document.getElementById('live');
+  if (live) live.onclick = async () => {
+    const s = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/stream`).catch(() => null);
+    if (s?.status !== 200) return toast(s?.status === 403 ? 'Bạn không có quyền xem trực tiếp camera này.' : 'Không lấy được luồng camera.');
+    if (await ask('Xem trực tiếp trong app sắp có. Hiện có thể chép địa chỉ RTSP để mở bằng VLC khi ở trong mạng nhà.', { ok: 'Chép địa chỉ' })) copy(s.body.rtsp);
+  };
+}
+
+// Nút đã học của thiết bị hồng ngoại/RF: bấm; chủ nhà, quản trị, thợ lắp học thêm.
+async function loadCodes(t) {
+  const r = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/codes`).catch(() => null);
+  const box = document.getElementById('codes');
+  if (!box || !location.hash.startsWith(`#/thing/${t.id}`)) return;
+  const codes = r?.status === 200 ? r.body.codes || [] : [];
+  box.innerHTML = `<h2>Nút đã học</h2>
+    ${codes.length ? `<div class="keys">${codes.map((c) => `<button data-press="${esc(c.button)}">${esc(buttonName(c.button))}</button>`).join('')}</div>` : '<p class="small muted">Chưa có nút nào.</p>'}
+    ${can(MANAGE) ? `<div class="actions"><button class="wide" id="learn">${I.plus} Học nút mới</button></div><p class="result" data-result></p>` : ''}`;
+  const learn = document.getElementById('learn');
+  if (learn) learn.onclick = async () => {
+    const name = await ask('Tên nút (chữ thường không dấu, số, dấu gạch dưới), ví dụ: power, vol_up, open', { input: true, ok: 'Bắt đầu học' });
+    const button = (name || '').trim().toLowerCase();
+    if (!button) return;
+    if (!/^[a-z0-9_]{1,32}$/.test(button)) return toast('Tên nút chỉ gồm a–z, 0–9 và dấu gạch dưới.');
+    const p = await api('POST', `/v1/homes/${S.home.id}/things/${t.id}/learn`, { button });
+    if (![200, 202].includes(p.status)) return toast(setError(t, p));
+    S.learningBtn = { thing: t.id, button, until: Date.now() + 30000 };
+    haptic('medium');
+    say(box.querySelector('[data-result]'), `Hướng remote vào bo và bấm nút "${buttonName(button)}" trong 30 giây.`);
+  };
+}
+
+// Sự kiện {type:"learned", thing, button}.
+function onLearned(e) {
+  const t = findThing(idNum(e.thing));
+  if (!t) return;
+  if (S.learningBtn?.thing === t.id) S.learningBtn = null;
+  haptic('success');
+  toast(`Đã học nút "${buttonName(String(e.button || ''))}" cho ${t.name}.`);
+  if (location.hash === `#/thing/${t.id}`) loadCodes(t);
+}
 
 async function viewThingSettings(head, t) {
   const autos = await loadAutos();
@@ -302,7 +440,7 @@ async function viewThingSettings(head, t) {
   <ul class="list" style="margin-top:14px">
     <li><div class="grow"><h3>Yêu thích</h3><span class="tag">Hiện trên Trang chủ</span></div><button class="switch" role="switch" aria-checked="${isFav(`t:${t.id}`)}" id="fav" aria-label="Yêu thích"></button></li>
     <li class="go" data-swap="#/thing/${t.id}/schedule"><div class="grow"><h3>Tự động hoá liên quan</h3><span class="tag">${autos ? `${n} tự động hoá` : 'Sắp có'}</span></div><span class="chev">${I.chev}</span></li>
-    ${t.via_device ? `<li class="go" data-go="#/dev/${esc(encodeURIComponent(t.via_device))}"><div class="grow"><h3>Điều khiển qua</h3><span class="tag">${esc(nameOf(t.via_device))}</span></div><span class="chev">${I.chev}</span></li>` : ''}
+    <li ${t.via_device ? `class="go" data-go="#/dev/${esc(encodeURIComponent(t.via_device))}"` : ''}><div class="grow"><h3>Kết nối</h3><span class="tag">${esc(linkText(t))}${t.has_secret ? ' · có mật khẩu (lưu mã hoá)' : ''}</span></div>${t.via_device ? `<span class="chev">${I.chev}</span>` : ''}</li>
     <li><div class="grow"><h3>Chia sẻ thiết bị</h3><span class="tag">Cho người ngoài nhà dùng riêng thiết bị này</span></div><span class="soon">sắp có</span></li>
   </ul>
   ${can(MANAGE) ? '<div class="actions"><button class="danger wide" id="tdel">Xoá thiết bị</button></div>' : ''}`;
@@ -396,7 +534,7 @@ async function viewUpdate(d) {
     return;
   }
   const u = r.body;
-  const fresh = !u.latest || u.latest === u.current;
+  const fresh = u.available != null ? !u.available : !u.latest || u.latest === u.current;
   $app.innerHTML = `${bar('Cập nhật phần mềm', true, '', devName(d))}
   <div class="devhead"><div class="pic">${I.update}</div><h2>${fresh ? 'Đã là bản mới nhất' : `Có bản mới ${esc(u.latest)}`}</h2><span class="tag">Đang dùng ${esc(u.current || d.fw || '–')}</span></div>
   ${fresh ? '' : `<div class="panel"><h3>Có gì mới</h3><ul class="notes">${(u.notes || []).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
@@ -430,6 +568,6 @@ function onUpdate(e) {
   const bar_ = document.querySelector('.progress i');
   const out = document.querySelector('[data-result]');
   if (e.percent != null && bar_) bar_.style.width = `${e.percent}%`;
-  if (e.done) { S.updating = null; haptic('success'); say(out, 'Đã cập nhật xong. Thiết bị đang khởi động lại.', 'ok'); }
+  if (e.done || e.version) { S.updating = null; haptic('success'); say(out, `Đã cập nhật xong${e.version ? ` lên ${e.version}` : ''}. Thiết bị đang khởi động lại.`, 'ok'); }
   if (e.error) { S.updating = null; haptic('error'); say(out, `Cập nhật không thành công: ${e.error}`, 'err'); }
 }

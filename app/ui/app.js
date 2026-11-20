@@ -28,6 +28,7 @@ const READINGS = {
   uptime: { label: 'Đã chạy', unit: '' },
 };
 const ORDER = Object.keys(READINGS);
+const ROOM_KINDS = { living: 'Phòng khách', bedroom: 'Phòng ngủ', kitchen: 'Bếp', dining: 'Phòng ăn', office: 'Phòng làm việc', garden: 'Sân vườn, ban công', bathroom: 'Phòng tắm', other: 'Khác' };
 
 const AC_MODES = [['mode_cool', 'Làm mát'], ['mode_heat', 'Sưởi'], ['mode_dry', 'Hút ẩm'], ['mode_fan', 'Quạt'], ['mode_auto', 'Tự động']];
 const AC_FANS = [['fan_1', 'Gió 1'], ['fan_2', 'Gió 2'], ['fan_3', 'Gió 3'], ['fan_auto', 'Gió tự động']];
@@ -171,8 +172,8 @@ async function ensureHome(id, force) {
     throw new Error(h.status === 404 ? 'Bạn không còn là thành viên của nhà này.' : errOf(h));
   }
   const changed = S.home?.id !== id;
-  if (changed) Object.assign(S, { scenes: null, autos: null, weather: undefined, homeCat: 'all' });
-  S.home = { ...h.body, rooms: (h.body.rooms || []).map((r) => ({ ...r, id: idNum(r.id), floor: idNum(r.floor) ?? 1 })).filter((r) => r.id != null) };
+  if (changed) Object.assign(S, { scenes: null, autos: null, weather: undefined, notes: null, discover: null, homeCat: 'all' });
+  S.home = { ...h.body, rooms: (h.body.rooms || []).map((r) => ({ ...r, id: idNum(r.id), floor: idNum(r.floor) ?? 1, kind: ROOM_KINDS[r.kind] ? r.kind : null })).filter((r) => r.id != null) };
   S.devices = (st.body.devices || []).filter((d) => DEV_ID.test(d.id)).map((d) => ({ ...d, room_id: idNum(d.room_id) }));
   S.support.things = th?.status === 200;
   S.things = (S.support.things ? th.body.things || [] : [])
@@ -203,6 +204,7 @@ function viewRoom(id) {
   ${bar(room ? 'Sửa phòng' : 'Thêm phòng', true)}
   <form id="room" class="panel">
     <label for="rname">Tên phòng</label><input id="rname" required maxlength="64" placeholder="Ví dụ: Phòng khách" value="${esc(room?.name ?? '')}">
+    <label for="rkind">Loại phòng</label><select id="rkind">${Object.entries(ROOM_KINDS).map(([k, l]) => `<option value="${k}"${k === (room?.kind || roomKind({ name: room?.name || '' })) ? ' selected' : ''}>${l}</option>`).join('')}</select>
     <label for="floor">Tầng</label><input id="floor" type="number" value="${esc(room?.floor ?? 1)}" min="-5" max="100" inputmode="numeric">
     <div class="actions row"><button class="primary">${room ? 'Lưu' : 'Thêm phòng'}</button>${room ? '<button type="button" class="danger" id="rdel">Xoá phòng</button>' : ''}</div>
   </form>`;
@@ -213,7 +215,7 @@ function viewRoom(id) {
   };
   document.getElementById('room').onsubmit = async (ev) => {
     ev.preventDefault();
-    const body = { name: document.getElementById('rname').value.trim(), floor: Number(document.getElementById('floor').value) || 1 };
+    const body = { name: document.getElementById('rname').value.trim(), floor: Number(document.getElementById('floor').value) || 1, kind: document.getElementById('rkind').value };
     const r = room ? await api('PATCH', `/v1/homes/${h.id}/rooms/${room.id}`, body) : await api('POST', `/v1/homes/${h.id}/rooms`, body);
     if (![201, 204].includes(r.status)) return toast(errOf(r));
     done(room ? 'Đã lưu phòng.' : 'Đã thêm phòng.');
@@ -487,6 +489,11 @@ function viewMembers() {
   <ul class="list">${members.map((m) => `<li><div class="grow"><h3>${esc(m.name || m.email || phoneText(m.phone))}</h3>
     <span class="tag">${ROLES[m.role] || esc(m.role)}${m.name ? ` · ${esc(m.email || phoneText(m.phone))}` : ''}${m.expires ? ` · hết hạn ${new Date(m.expires * 1000).toLocaleDateString('vi-VN')}` : ''}</span></div>
     ${m.role !== 'owner' && !(m.role === 'admin' && h.role !== 'owner') ? `<button class="link danger" data-remove="${esc(m.id)}">Gỡ</button>` : ''}</li>`).join('')}</ul>
+  <h2>Mời bằng liên kết</h2>
+  <form id="inv" class="panel"><p class="small muted" style="margin-top:0">Gửi liên kết qua Zalo, tin nhắn… Người nhận mở app iNIX, vào Khác → Nhà của tôi → nhập mã. Liên kết dùng một lần, hết hạn sau 7 ngày.</p>
+    <div class="row"><select id="irole" aria-label="Vai trò">${roles.map((r) => `<option value="${r}">${ROLES[r]}</option>`).join('')}</select>
+    <input id="idays" type="number" min="1" max="365" value="7" inputmode="numeric" aria-label="Số ngày được vào (khách, thợ lắp)" hidden></div>
+    <div class="actions"><button class="primary wide">${I.share} Tạo và gửi liên kết mời</button></div></form>
   <h2>Thêm thành viên</h2>
   <form id="add" class="panel">
     <label for="memail">Email hoặc số điện thoại đã có tài khoản iNIX</label><input id="memail" required autocomplete="off">
@@ -495,6 +502,16 @@ function viewMembers() {
     <p class="small muted" style="margin-top:10px">Khách và thợ lắp tự hết quyền sau số ngày đã chọn.</p>
     <div class="actions"><button class="primary">Thêm thành viên</button></div>
   </form>`;
+  const irole = document.getElementById('irole'), idays = document.getElementById('idays');
+  irole.onchange = () => (idays.hidden = !['guest', 'installer'].includes(irole.value));
+  document.getElementById('inv').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = { role: irole.value, ...(idays.hidden ? {} : { days: Number(idays.value) }) };
+    const r = await api('POST', `/v1/homes/${h.id}/invites`, body);
+    if (![200, 201].includes(r.status)) return toast(errOf(r));
+    haptic('success');
+    await share(`Mời bạn vào nhà "${h.name}" trên app iNIX (${ROLES[body.role]}). Mở liên kết hoặc nhập mã ${r.body.code} trong app: ${r.body.link}`, 'Lời mời iNIX');
+  };
   const role = document.getElementById('mrole');
   const days = document.getElementById('daysbox');
   role.onchange = () => (days.hidden = !['guest', 'installer'].includes(role.value));
@@ -630,10 +647,25 @@ function onEvent(e) {
     t.state = { ...t.state, ...e.state };
     if ('online' in e) t.online = e.online;
     thingChanged(t);
+  } else if (e.type === 'thing_event') {
+    const t = findThing(idNum(e.id));
+    if (t && e.event === 'motion') { t.state = { ...t.state, last_motion: num(e.ts, Date.now() / 1000) }; thingChanged(t); }
   } else if (e.type === 'alert') {
     const t = findThing(idNum(e.thing));
-    const what = { smoke: ['smoke', 'Phát hiện khói'], leak: ['leak', 'Phát hiện rò nước'], open: ['door', 'Cửa vừa mở'], motion: ['door', 'Có chuyển động'] }[e.event] || ['door', 'Cảnh báo an ninh'];
-    raiseAlert(what[0], what[1], t ? `${t.name} · ${roomName(t.room_id)}` : '');
+    const what = { smoke: ['smoke', 'Phát hiện khói'], gas: ['smoke', 'Phát hiện rò gas'], leak: ['leak', 'Phát hiện rò nước'], open: ['door', 'Cửa vừa mở'], motion: ['door', 'Có chuyển động'] }[e.event] || ['door', 'Cảnh báo an ninh'];
+    raiseAlert(what[0], what[1], typeof e.text === 'string' ? e.text : t ? `${t.name} · ${roomName(t.room_id)}` : '');
+    S.notes = null;
+  } else if (e.type === 'notify') {
+    S.notes = null;
+    if (e.level === 'urgent' || e.level === 'warn') raiseAlert(e.level === 'urgent' ? 'smoke' : 'door', 'iNIX', typeof e.text === 'string' ? e.text : '');
+    if (!location.hash.replace('#/', '') && isLive()) route();
+  } else if (e.type === 'security') {
+    if (S.home) S.home.armed = !!e.armed;
+    if (location.hash === '#/more/security' && isLive()) route();
+  } else if (e.type === 'learned') {
+    onLearned(e);
+  } else if (e.type === 'found') {
+    onFound(e);
   } else if (e.type === 'update') {
     onUpdate(e);
   } else if (e.type === 'event' && d && e.event?.type === 'ir_learned' && S.learning?.device === d.id && Date.now() < S.learning.until) {

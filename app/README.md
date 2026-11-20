@@ -127,15 +127,22 @@ Cấu hình lúc dịch (biến môi trường, không ghi vào kho):
 Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). Một bản dựng chạy cả iPhone và iPad
 (`TARGETED_DEVICE_FAMILY "1,2"`): dưới 768 px là thanh tab dưới đáy, từ 768 px là thanh bên trái, lưới ô tự tăng cột.
 
-- Thanh tab: Trang chủ · Phòng · (+) · Tự động · Khác. Nút "+" mở tấm: thêm thiết bị, kịch bản, lịch, phòng, mời người.
+- Thanh tab (chủ nhà duyệt theo hình "iNIX Smart — Tính năng đầy đủ"): Trang chủ · Phòng · Tự động · Thiết bị · Khác.
+  Nút "+" ở đầu Trang chủ mở tấm: thêm thiết bị, kịch bản, lịch, phòng, mời người.
 - Vuốt ngang: giữa các tab; giữa các phòng; giữa tab Điều khiển/Lịch/Sử dụng/Cài đặt của thiết bị. Vuốt từ mép trái để quay
   lại. Kéo xuống ở đầu trang để tải lại.
 - Khác → Giao diện: màu chủ đạo (6 màu + tự chọn), chế độ Theo máy/Tối/Sáng; lưu trên máy, thanh trạng thái đổi theo.
 - Tận dụng máy: rung phản hồi (`tauri-plugin-haptics`), Face ID/vân tay trước khi mở khoá cửa, mở cổng, tắt an ninh
   (lệnh `confirm`), thông báo của hệ điều hành cho khói/rò nước/cửa mở (`tauri-plugin-notification`), bảng chia sẻ để
   gửi lời mời và mã nhận thiết bị, quét Bluetooth tìm bo mới (lệnh `ble_scan`), ô giờ/ngày của máy, tự điền mã OTP.
-- Màn cần API máy chủ chưa có (thiết bị trong nhà, tự động hoá, an ninh, thời tiết, năng lượng, cập nhật phần mềm,
-  Tuya) gọi đúng route trong bản đề nghị gửi phiên máy chủ; máy chủ trả 404 thì hiện "sắp có".
+- Thiết bị trong nhà đi qua bo iNIX làm hub (`link`: Wi-Fi, Bluetooth, hồng ngoại, RF, Zigbee, Matter, RS485) hoặc là
+  thiết bị ảo. Thêm thủ công theo loại + kênh + giao thức, hoặc để bo dò thiết bị trong mạng nhà. Thiết bị hồng ngoại/RF
+  dùng nút đã học (bấm, học nút mới). Khách và thợ lắp không thấy nút điều khiển khoá cửa, cổng, cửa cuốn.
+- Camera: ảnh chụp (lõi trả `{image: "data:image/jpeg;base64,…"}` cho phản hồi là ảnh); xem trực tiếp chỉ chép địa chỉ RTSP.
+- Tự động hoá: giờ, số đo, sự kiện, vị trí (về/rời nhà); điều kiện khung giờ, người ở nhà, an ninh; nhánh Thì/Không thì.
+- Vị trí nhà: toạ độ từ `tauri-plugin-geolocation`; bật "Tự báo khi về hoặc rời nhà" thì mỗi lần mở app so khoảng cách
+  và gọi `POST …/presence` khi đổi trạng thái (không chạy nền khi app đóng).
+- Màn nào máy chủ chưa có route (404/405) thì hiện "sắp có".
 
 ## Hợp đồng với firmware
 
@@ -148,5 +155,6 @@ có `?d=…&c=…`).
 
 - Chạy thật Google, Apple, Zalo, passkey: cần client ID, app ID Zalo, trang chuyển tiếp và tệp xác minh trên `inix.vn`.
 - Chọn hãng máy lạnh (`config`), quét Wi-Fi qua bo (`prov-scan`).
-- Thông báo đẩy khi app đã tắt hẳn (cần máy chủ gửi APNs/FCM); xem camera trực tiếp.
+- Thông báo đẩy khi app đã tắt hẳn (máy chủ đã lưu mã đẩy, chờ APNs/FCM); xem camera trực tiếp trong app;
+  báo về/rời nhà khi app đang đóng (cần geofence nền); mở app từ liên kết mời `inix.vn/moi/…`.
 - Phần Bluetooth chưa chạy với bo thật (chưa có firmware); đã test lớp mã hoá và giao thức bằng bo giả.

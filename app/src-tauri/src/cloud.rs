@@ -34,6 +34,14 @@ impl Cloud {
         }
         let res = rq.send().await.map_err(|_| OFFLINE.to_string())?;
         let status = res.status().as_u16();
+        // Ảnh chụp camera (JPEG/PNG): trả `{image: "data:…;base64,…"}` để giao diện gắn thẳng vào <img>.
+        let ct = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        if let Some(ty) = image_type(&ct) {
+            use base64::Engine;
+            let bytes = res.bytes().await.map_err(|_| OFFLINE.to_string())?;
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            return Ok((status, json!({ "image": format!("data:{ty};base64,{b64}") })));
+        }
         let text = res.text().await.map_err(|_| OFFLINE.to_string())?;
         Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
     }
@@ -168,6 +176,16 @@ impl Pkce {
 /// không lấy khoá Bluetooth (khoá không ra khỏi lõi).
 /// Phần đường dẫn (trước `?`) không được có `%` hay `\`: `%2e%2e`, `local%2Dkey` sẽ lách bộ lọc chuỗi, nên chỉ
 /// nhận đường dẫn mà bộ chuẩn hoá URL giữ nguyên.
+/// Chỉ nhận đúng vài kiểu ảnh; kiểu lạ (kể cả có ký tự chèn) coi như không phải ảnh.
+fn image_type(content_type: &str) -> Option<&'static str> {
+    match content_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" => Some("image/jpeg"),
+        "image/png" => Some("image/png"),
+        "image/webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
 pub fn allowed(method: &str, path: &str) -> bool {
     let route = path.split('?').next().unwrap_or_default();
     let normalized = reqwest::Url::parse(&format!("http://h{path}")).map(|u| u.path() == route).unwrap_or(false);
@@ -186,6 +204,15 @@ pub fn allowed(method: &str, path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_types_are_allowlisted() {
+        assert_eq!(image_type("image/jpeg"), Some("image/jpeg"));
+        assert_eq!(image_type("Image/PNG; charset=binary"), Some("image/png"));
+        assert_eq!(image_type("image/svg+xml"), None);
+        assert_eq!(image_type("image/jpeg\";x=\""), None);
+        assert_eq!(image_type("application/json"), None);
+    }
 
     #[test]
     fn sse_split_across_chunks() {

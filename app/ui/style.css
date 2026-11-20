@@ -274,12 +274,6 @@ button .ico, .btn .ico { width: 20px; height: 20px; vertical-align: -4px; }
 .iconbtn .ico { width: 22px; height: 22px; }
 .tag .dot { width: 8px; height: 8px; }
 
-/* nút "+" nổi giữa thanh tab */
-#tabbar .fab { flex: 0 0 auto; width: 58px; height: 58px; min-height: 58px; border-radius: 50%; padding: 0; margin: -22px 6px 0; background: var(--accent); color: var(--accent-ink);
-  box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 45%, transparent); display: grid; place-items: center; }
-#tabbar .fab .ico { width: 28px; height: 28px; stroke-width: 2.2; }
-@media (min-width: 768px) { #tabbar .fab { margin: 6px auto 10px; order: -1; } }
-
 /* lời chào, chọn nhà */
 .greet { display: flex; align-items: center; gap: 12px; padding: 16px 0 6px; }
 .greet .grow span { display: block; font-size: 14px; color: var(--muted); }
@@ -496,3 +490,23 @@ details summary { cursor: pointer; color: var(--accent); min-height: 32px; }
 .row.between > * { flex: 0 1 auto; }
 .roomhero .top .sub { color: rgb(255 255 255 / .8); }
 button.soft { background: var(--accent-soft); color: var(--accent); border-color: transparent; font-weight: 650; }
+
+/* nút remote đã học, ảnh camera */
+.keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 640px) { .keys { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.keys button { min-height: 56px; border-radius: 16px; background: var(--surface); font-size: 14px; }
+.keys button:active { background: var(--accent-soft); color: var(--accent); }
+.camview { position: relative; overflow: hidden; padding: 0; }
+.camview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.camview > p, .camview > .ico { margin: 0; }
+.camtime { position: absolute; left: 10px; bottom: 10px; background: rgb(0 0 0 / .55); color: #fff; font-size: 12px; padding: 3px 8px; border-radius: 8px; }
+.camcard { background: #0a0a0b center/cover no-repeat; position: relative; overflow: hidden; }
+.camcard.shot > .ico { display: none; }
+.camcard.shot span, .camcard.shot small { position: relative; z-index: 1; text-shadow: 0 1px 3px rgb(0 0 0 / .8); color: #fff; }
+.camcard.shot { place-items: end start; }
+.camcard.shot::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 50%, rgb(0 0 0 / .65)); }
+.seg.four button { font-size: 14px; padding: 6px 2px; }
+h3.wrap { white-space: normal; overflow: visible; font-weight: 500; font-size: 15px; }
+.greet .live { font-size: 0; gap: 0; }
+.greet .grow { min-width: 0; }
+.greet .grow b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

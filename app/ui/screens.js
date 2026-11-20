@@ -48,7 +48,7 @@ function mentions(a, key, val) {
 // ---------- trang chủ ----------
 
 const CATS = [['all', 'Tất cả', 'rooms'], ['light', 'Chiếu sáng', 'bulb'], ['security', 'An ninh', 'shield'], ['climate', 'Khí hậu', 'snow'],
-  ['curtain', 'Rèm cửa', 'curtain'], ['media', 'Giải trí', 'speaker'], ['sensor', 'Cảm biến', 'chip'], ['other', 'Khác', 'plug']];
+  ['curtain', 'Rèm cửa', 'curtain'], ['media', 'Giải trí', 'speaker'], ['energy', 'Điện năng', 'bolt'], ['sensor', 'Bo iNIX', 'chip'], ['other', 'Khác', 'plug']];
 
 function greeting() {
   const h = new Date().getHours();
@@ -58,7 +58,8 @@ const myName = () => S.me?.name || (S.me?.email || '').split('@')[0] || phoneTex
 
 async function viewHome() {
   const h = S.home;
-  const [scenes, weather] = await Promise.all([S.scenes || loadScenes().catch(() => []), loadWeather()]);
+  const [scenes, weather, notes] = await Promise.all([S.scenes || loadScenes().catch(() => []), loadWeather(), loadNotes()]);
+  const unread = notes.filter((n) => n.ts > Number(pref(`seen:${h.id}`, 0))).length;
   if (S.home !== h) return;
   const all = items();
   const cats = CATS.filter(([k]) => k === 'all' || ['light', 'security', 'climate'].includes(k) || all.some((i) => i.group === k));
@@ -73,7 +74,8 @@ async function viewHome() {
     <span class="avatar" aria-hidden="true">${esc(myName().slice(0, 1).toUpperCase())}</span>
     <div class="grow"><span>${greeting()},</span><b>${esc(myName())}</b></div>
     ${liveBadge()}
-    <button class="iconbtn" data-go="#/more/security" aria-label="Cảnh báo và an ninh">${I.bell}${fire.length ? '<i class="pip"></i>' : ''}</button>
+    <button class="iconbtn" id="addmenu" aria-label="Thêm">${I.plus}</button>
+    <button class="iconbtn" data-go="#/alerts" aria-label="Thông báo${unread ? `, ${unread} tin mới` : ''}">${I.bell}${fire.length || unread ? '<i class="pip"></i>' : ''}</button>
   </header>
   <button class="homesel" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
   ${fire.map((d) => `<div class="alarm" data-go="#/dev/${esc(encodeURIComponent(d.id))}">${I.flame} Phát hiện khói: ${esc(devName(d))}${d.room_id ? ` · ${esc(roomName(d.room_id))}` : ''}</div>`).join('')}
@@ -94,6 +96,7 @@ async function viewHome() {
   ${h.rooms.length ? `<div class="row between"><h2>Phòng</h2><button class="link" data-go="#/rooms">Xem tất cả</button></div>
   <div class="hscroll rooms-strip">${h.rooms.map(roomCard).join('')}</div>` : ''}`;
   document.getElementById('homesel').onclick = pickHome;
+  document.getElementById('addmenu').onclick = addMenu;
   $app.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { haptic('select'); S.homeCat = b.dataset.cat; viewHome(); }));
   $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = async () => {
     b.classList.add('ran');
@@ -109,6 +112,46 @@ async function viewHome() {
   };
   const nl = document.getElementById('nlater');
   if (nl) nl.onclick = () => { setPref('notify-ask', 'done'); viewHome(); };
+}
+
+// Thông báo của nhà (máy chủ giữ 50 tin gần nhất); đánh dấu đã xem theo máy.
+async function loadNotes(force) {
+  if (S.notes && !force) return S.notes;
+  const r = await api('GET', `/v1/homes/${S.home.id}/notifications`).catch(() => null);
+  return (S.notes = r?.status === 200 ? r.body.notifications || [] : []);
+}
+const LEVEL_ICON = { urgent: 'alert', warn: 'alert', info: 'info' };
+
+async function viewAlerts() {
+  const notes = await loadNotes(true);
+  const seen = Number(pref(`seen:${S.home.id}`, 0));
+  setPref(`seen:${S.home.id}`, String(Math.max(seen, ...notes.map((n) => n.ts))));
+  $app.innerHTML = `${bar('Thông báo', true, `<button class="iconbtn" data-go="#/more/notify" aria-label="Cài đặt thông báo">${I.gear}</button>`, S.home.name)}
+  ${notes.length ? `<ul class="list">${notes.map((n) => {
+    const t = findThing(idNum(n.thing));
+    return `<li ${t ? `class="go" data-go="#/thing/${esc(t.id)}"` : ''}><span class="lead${['urgent', 'warn'].includes(n.level) ? ' off' : ''}">${I[LEVEL_ICON[n.level] || 'bell']}</span>
+      <div class="grow"><h3 class="wrap">${esc(n.text)}</h3><span class="tag">${esc(ago(num(n.ts, 0)))}${t ? ` · ${esc(t.name)}` : ''}</span></div>${n.ts > seen ? '<span class="dot on"></span>' : ''}</li>`;
+  }).join('')}</ul>` : '<p class="empty">Chưa có thông báo.</p>'}
+  ${can(HISTORY) ? `<div class="actions"><button class="wide" data-go="#/more/activity">${I.log} Nhật ký hoạt động</button></div>` : ''}`;
+}
+
+async function viewActivity(before) {
+  const r = await api('GET', `/v1/homes/${S.home.id}/activity${before ? `?before=${Number(before)}` : ''}`);
+  const list = r.status === 200 ? r.body.activity || [] : [];
+  const rows = list.map((a) => `<li><span class="lead">${I.log}</span><div class="grow"><h3 class="wrap">${esc(a.text)}</h3>
+    <span class="tag">${esc(a.user_name || 'Hệ thống')} · ${esc(new Date(num(a.ts, 0) * 1000).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }))}</span></div></li>`).join('');
+  if (before) {
+    document.getElementById('actlist')?.insertAdjacentHTML('beforeend', rows);
+  } else {
+    $app.innerHTML = `${bar('Nhật ký hoạt động', true, '', S.home.name)}
+    ${r.status === 200 ? `<ul class="list" id="actlist">${rows || '<li class="muted">Chưa có hoạt động.</li>'}</ul>` : `<p class="empty">${esc(errOf(r))}</p>`}
+    <div class="actions"><button class="wide" id="older" hidden>Xem cũ hơn</button></div>`;
+  }
+  const older = document.getElementById('older');
+  if (older) {
+    older.hidden = list.length < 100;
+    older.onclick = () => viewActivity(num(list[list.length - 1].ts, 0));
+  }
 }
 
 async function pickHome() {
@@ -164,7 +207,7 @@ function viewDevices(filter) {
   if (filter) S.devFilter = filter;
   const f = S.devFilter || 'all';
   $app.innerHTML = `
-  ${bar('Thiết bị', true, can(MANAGE) ? `<button class="iconbtn accent" data-go="#/devices/add" aria-label="Thêm thiết bị">${I.plus}</button>` : '')}
+  ${bar('Thiết bị', !!filter, can(MANAGE) ? `<button class="iconbtn accent" data-go="#/devices/add" aria-label="Thêm thiết bị">${I.plus}</button>` : '')}
   <label class="search">${I.search}<input type="search" id="q" placeholder="Tìm theo tên hoặc phòng" enterkeyhint="search" autocomplete="off" value="${esc(S.devQuery || '')}" aria-label="Tìm thiết bị"></label>
   <div class="seg" role="tablist">${[['all', 'Tất cả'], ['online', 'Đang kết nối'], ['offline', 'Mất kết nối']].map(([k, l]) => `<button role="tab" aria-selected="${k === f}" data-f="${k}">${l}</button>`).join('')}</div>
   <div id="devlist"></div>`;
@@ -198,13 +241,14 @@ function viewAdd() {
     <p class="center" id="scanmsg">Đang tìm thiết bị iNIX quanh đây qua Bluetooth…</p>
     <p class="small muted center">Bật thiết bị và để điện thoại cách thiết bị dưới 2 mét.</p>
     <ul class="list" id="found" hidden></ul>
-    <div class="actions stack"><button class="primary wide" data-go="#/devices/add/qr">${I.qr} Quét mã QR trên nhãn</button><button class="wide" id="rescan">${I.bt} Tìm lại</button></div>`
+    <div class="actions stack"><button class="primary wide" data-go="#/devices/add/qr">${I.qr} Quét mã QR trên nhãn</button><button class="wide" id="rescan">${I.bt} Tìm lại</button></div>
+    ${hubSection()}`
   : `
     <h2>Thiết bị iNIX</h2>
     <div class="kinds"><button data-go="#/devices/add/qr">${I.chip}<span>Bộ cảm biến iNIX</span><small>Quét mã QR</small></button></div>
     ${groups.map(([g, l]) => `<h2>${l}</h2><div class="kinds">${Object.entries(KINDS).filter(([, k]) => k.group === g).map(([key, k]) => `<button data-kind="${key}" class="${S.support.things ? '' : 'soon-off'}">${I[k.icon]}<span>${k.label}</span></button>`).join('')}</div>`).join('')}
     <h2>Kết nối khác</h2>
-    <ul class="list"><li class="go" data-kind="camera"><span class="lead">${I.cam}</span><div class="grow"><h3>Camera IP</h3><span class="tag">Nhập địa chỉ camera trong mạng nhà</span></div><span class="chev">${I.chev}</span></li>
+    <ul class="list"><li class="go" data-kind="camera"><span class="lead">${I.cam}</span><div class="grow"><h3>Camera IP</h3><span class="tag">ONVIF hoặc RTSP, qua bo iNIX trong nhà</span></div><span class="chev">${I.chev}</span></li>
       <li class="go" data-go="#/more/tuya"><span class="lead">${I.link}</span><div class="grow"><h3>Tuya / Smart Life</h3><span class="tag">Đưa thiết bị từ app Smart Life sang iNIX</span></div><span class="chev">${I.chev}</span></li></ul>`}`;
   $app.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { haptic('select'); S.addMode = b.dataset.mode; viewAdd(); }));
   $app.querySelectorAll('[data-kind]').forEach((b) => (b.onclick = () => {
@@ -214,6 +258,7 @@ function viewAdd() {
   if (mode === 'auto') {
     document.getElementById('rescan').onclick = bleScan;
     bleScan();
+    bindHub();
   }
 }
 
@@ -365,43 +410,283 @@ function viewAddQR() {
   $('more_').onclick = () => { S.add = null; nav('#/devices/add', { replace: true }); };
 }
 
-// Thêm thiết bị trong nhà (đèn, rèm, camera IP…): POST …/things.
+// Kênh nối và giao thức mỗi kênh (cloud/src/hub.rs LINKS); ô cấu hình theo giao thức.
+const PROTOS = {
+  wifi: [['tuya', 'Tuya / Smart Life'], ['onvif', 'Camera ONVIF'], ['rtsp', 'Camera RTSP'], ['shelly', 'Shelly'], ['esphome', 'ESPHome'], ['http', 'HTTP']],
+  ble: [['tuya_ble', 'Tuya Bluetooth'], ['xiaomi', 'Xiaomi'], ['switchbot', 'SwitchBot'], ['generic', 'Khác']],
+  ir: [['learned', 'Học từng nút'], ['ac', 'Máy lạnh theo hãng']],
+  rf: [['learned', 'Học từng nút']],
+  zigbee: [['zcl', 'Zigbee']],
+  matter: [['matter', 'Matter']],
+  rs485: [['modbus', 'Modbus']],
+};
+const FIELDS = {
+  tuya: ['host', 'uid', 'local_key'], onvif: ['host', 'port', 'user', 'password'], rtsp: ['host', 'port', 'path', 'user', 'password'],
+  shelly: ['host', 'user', 'password'], esphome: ['host', 'port', 'password'], http: ['host', 'port', 'path'],
+  tuya_ble: ['mac', 'uid', 'local_key'], xiaomi: ['mac'], switchbot: ['mac'], generic: ['mac'],
+  learned: ['brand'], ac: ['brand'], zcl: ['mac'], matter: ['node'], modbus: ['addr', 'brand', 'model'],
+};
+const FIELD_LABEL = { host: 'Địa chỉ IP trong mạng nhà', port: 'Cổng', user: 'Tài khoản', password: 'Mật khẩu', uid: 'Mã thiết bị (device ID)',
+  local_key: 'Local key', mac: 'Địa chỉ MAC', path: 'Đường dẫn', brand: 'Hãng', model: 'Model', node: 'Node ID', addr: 'Địa chỉ Modbus', freq: 'Tần số (MHz)' };
+const NUM_FIELDS = ['port', 'addr', 'node', 'freq'];
+// Kênh hợp lý nhất cho từng loại khi thêm thủ công.
+function defaultLink(kind) {
+  if (kind === 'ac') return ['ir', 'ac'];
+  if (['tv', 'speaker', 'fan', 'remote'].includes(kind)) return ['ir', 'learned'];
+  if (['curtain', 'gate', 'rolling_door'].includes(kind)) return ['rf', 'learned'];
+  if (kind === 'camera') return ['wifi', 'onvif'];
+  if (/_sensor$/.test(kind)) return ['ble', 'xiaomi'];
+  if (['solar', 'battery'].includes(kind)) return ['rs485', 'modbus'];
+  if (kind === 'energy_meter') return ['wifi', 'shelly'];
+  return ['wifi', 'tuya'];
+}
+const hubs = () => S.devices.filter((d) => d.online);
+
+// Thêm thiết bị trong nhà (POST …/things), qua một bo làm hub; S.addPrefill do màn dò thiết bị điền sẵn.
 function viewAddThing(kind) {
   const k = KINDS[kind];
   if (!k || !can(MANAGE)) return nav('#/devices/add', { replace: true });
-  const cam = kind === 'camera';
-  $app.innerHTML = `${bar(`Thêm ${k.label.toLowerCase()}`, true)}
-  <div class="devhead"><div class="pic">${I[k.icon]}</div></div>
-  <form class="panel" id="thing">
-    <label for="tname">Tên</label><input id="tname" required maxlength="64" placeholder="Ví dụ: ${esc(k.label)} phòng khách">
-    <label for="troom">Phòng</label>${roomSelect('troom', null)}
-    ${cam ? `<label for="curl">Địa chỉ luồng (RTSP) hoặc IP camera</label><input id="curl" required autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="rtsp://192.168.1.20:554/stream1">
-      <div class="row"><div class="grow"><label for="cuser">Tài khoản</label><input id="cuser" autocapitalize="none" autocomplete="off"></div><div class="grow"><label for="cpass">Mật khẩu</label><input id="cpass" type="password" autocomplete="off"></div></div>
-      <label for="cbrand">Hãng</label><select id="cbrand">${['Hikvision', 'Dahua', 'Imou', 'Ezviz', 'TP-Link Tapo', 'Khác'].map((b) => option(b, b, '')).join('')}</select>
-      <p class="small muted">Mật khẩu camera được máy chủ lưu mã hoá.</p>`
-    : S.devices.length ? `<label for="tvia">Điều khiển qua bo (hồng ngoại, RF)</label><select id="tvia"><option value="">Thiết bị tự nối mạng</option>${S.devices.map((d) => option(d.id, devName(d), '')).join('')}</select>` : ''}
-    <div class="actions"><button class="primary wide">Thêm vào ${esc(S.home.name)}</button></div><p class="result" data-result></p>
-  </form>`;
-  document.getElementById('thing').onsubmit = async (ev) => {
-    ev.preventDefault();
-    const v = (id) => document.getElementById(id)?.value.trim();
-    const body = { kind, name: v('tname'), room_id: v('troom') ? Number(v('troom')) : null };
-    if (cam) Object.assign(body, { url: v('curl'), user: v('cuser'), password: document.getElementById('cpass').value, brand: v('cbrand') });
-    else if (v('tvia')) body.via_device = v('tvia');
-    const r = await api('POST', `/v1/homes/${S.home.id}/things`, body).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
-    if (unsupported(r)) return say($app.querySelector('[data-result]'), 'Máy chủ chưa hỗ trợ thêm loại thiết bị này.', 'err');
-    if (![200, 201].includes(r.status)) return say($app.querySelector('[data-result]'), errOf(r), 'err');
+  const pre = S.addPrefill?.kind === kind ? S.addPrefill : null;
+  const [l0, p0] = defaultLink(kind);
+  const st = { link: pre?.link || l0, protocol: pre?.config?.protocol || p0, via: pre?.via_device || hubs()[0]?.id || S.devices[0]?.id || '', cfg: { ...(pre?.config || {}) } };
+  const render = () => {
+    const name = document.getElementById('tname')?.value ?? pre?.name ?? '';
+    const room = document.getElementById('troom')?.value ?? '';
+    const fields = (FIELDS[st.protocol] || []).concat(st.link === 'rf' ? ['freq'] : []);
+    $app.innerHTML = `${bar(`Thêm ${k.label.toLowerCase()}`, true)}
+    <div class="devhead"><div class="pic">${I[k.icon]}</div></div>
+    <form class="panel" id="thing">
+      <label for="tname">Tên</label><input id="tname" required maxlength="64" placeholder="Ví dụ: ${esc(k.label)} phòng khách" value="${esc(name)}">
+      <label for="troom">Phòng</label>${roomSelect('troom', room ? Number(room) : null)}
+      <label for="tlink">Kết nối</label><select id="tlink">${Object.keys(PROTOS).map((l) => option(l, LINKS[l], st.link)).join('')}${option('', 'Không kết nối (thiết bị ảo để thử)', st.link)}</select>
+      ${st.link ? `<label for="tvia">Qua bo iNIX</label><select id="tvia">${S.devices.map((d) => option(d.id, `${devName(d)}${d.online ? '' : ' (mất kết nối)'}`, st.via)).join('')}</select>
+        <label for="tproto">Giao thức</label><select id="tproto">${PROTOS[st.link].map(([v, l]) => option(v, l, st.protocol)).join('')}</select>
+        ${fields.map((f) => f === 'freq' ? `<label for="c-freq">${FIELD_LABEL.freq}</label><select id="c-freq" data-cfg="freq">${[315, 433, 868].map((v) => option(v, `${v} MHz`, st.cfg.freq ?? 433)).join('')}</select>`
+          : `<label for="c-${f}">${FIELD_LABEL[f]}</label><input id="c-${f}" data-cfg="${f}" ${['password', 'local_key'].includes(f) ? 'type="password"' : NUM_FIELDS.includes(f) ? 'type="number" inputmode="numeric"' : ''} autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(st.cfg[f] ?? '')}">`).join('')}
+        ${st.link === 'ir' || st.link === 'rf' ? '<p class="small muted">Thêm xong, vào trang thiết bị → "Học nút mới" và bấm từng nút trên remote cũ hướng vào bo.</p>' : ''}
+        ${fields.some((f) => ['password', 'local_key'].includes(f)) ? '<p class="small muted">Mật khẩu và local key được máy chủ lưu mã hoá, không gửi lại về app.</p>' : ''}` : ''}
+      <div class="actions"><button class="primary wide">Thêm vào ${esc(S.home.name)}</button></div><p class="result" data-result></p>
+    </form>`;
+    const $ = (id) => document.getElementById(id);
+    $app.querySelectorAll('[data-cfg]').forEach((el) => (el.onchange = el.oninput = () => (st.cfg[el.dataset.cfg] = el.value)));
+    $('tlink').onchange = (e) => { st.link = e.target.value; st.protocol = st.link ? PROTOS[st.link][0][0] : ''; render(); };
+    if ($('tproto')) $('tproto').onchange = (e) => { st.protocol = e.target.value; render(); };
+    if ($('tvia')) $('tvia').onchange = (e) => (st.via = e.target.value);
+    $('thing').onsubmit = async (ev) => {
+      ev.preventDefault();
+      const out = $app.querySelector('[data-result]');
+      const body = { kind, name: $('tname').value.trim(), room_id: $('troom').value ? Number($('troom').value) : null };
+      if (st.link) {
+        if (!st.via) return say(out, 'Nhà chưa có bo iNIX để làm cầu nối.', 'err');
+        const config = { protocol: st.protocol };
+        for (const f of fields) {
+          const v = String(st.cfg[f] ?? '').trim();
+          if (v) config[f] = NUM_FIELDS.includes(f) ? Number(v) : v;
+        }
+        Object.assign(body, { link: st.link, via_device: st.via, config });
+      }
+      const r = await api('POST', `/v1/homes/${S.home.id}/things`, body).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+      if (![200, 201].includes(r.status)) return say(out, errOf(r), 'err');
+      S.addPrefill = null;
+      await ensureHome(S.home.id, true);
+      haptic('success');
+      toast(`Đã thêm ${body.name}.`);
+      nav(`#/thing/${idNum(r.body.id)}`, { replace: true });
+    };
+  };
+  render();
+}
+
+// Dò thiết bị qua bo (máy chủ không thấy mạng nhà): POST …/discover, kết quả qua SSE "found" hoặc GET …/found.
+function hubSection() {
+  const list = hubs();
+  return `<h2>Tìm qua bo iNIX</h2>
+  <div class="panel"><p class="small muted" style="margin-top:0">Bo iNIX dò thiết bị Wi-Fi, Bluetooth, Zigbee, Matter trong nhà rồi đưa vào app.</p>
+    ${list.length ? `<div class="row"><select id="hub" aria-label="Bo dò">${list.map((d) => option(d.id, devName(d), S.discover?.board)).join('')}</select>
+      <select id="hlink" aria-label="Kênh">${['wifi', 'ble', 'zigbee', 'matter'].map((l) => option(l, LINKS[l], S.discover?.link || 'wifi')).join('')}</select></div>
+      <div class="actions"><button class="wide" id="hdisc">${I.search} Dò thiết bị</button></div><ul class="list" id="hfound" hidden></ul>`
+    : '<p class="small muted">Chưa có bo iNIX nào đang kết nối.</p>'}</div>`;
+}
+function bindHub() {
+  const b = document.getElementById('hdisc');
+  if (!b) return;
+  if (S.discover?.items) drawFound();
+  b.onclick = async () => {
+    const board = document.getElementById('hub').value, link = document.getElementById('hlink').value;
+    S.discover = { board, link, items: null };
+    const box = document.getElementById('hfound');
+    box.hidden = false;
+    box.innerHTML = '<li class="muted">Bo đang dò, khoảng 30 giây…</li>';
+    haptic('light');
+    const r = await api('POST', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(board)}/discover`, { link });
+    if (![200, 202].includes(r.status)) { box.innerHTML = `<li class="muted">${esc(r.status === 409 ? 'Bo đang mất kết nối.' : errOf(r))}</li>`; return; }
+    setTimeout(async () => {
+      if (S.discover?.board !== board || S.discover.items) return;
+      const f = await api('GET', `/v1/homes/${S.home.id}/devices/${encodeURIComponent(board)}/found`).catch(() => null);
+      if (f?.status === 200 && f.body.link === link) onFound(f.body);
+    }, 8000);
+  };
+}
+function onFound(e) {
+  if (!S.discover || e.device !== S.discover.board || e.link !== S.discover.link) return;
+  S.discover.items = Array.isArray(e.items) ? e.items : [];
+  haptic(S.discover.items.length ? 'success' : 'warning');
+  drawFound();
+}
+function drawFound() {
+  const box = document.getElementById('hfound');
+  if (!box) return;
+  box.hidden = false;
+  const known = new Set(S.things.map((t) => t.config?.uid).filter(Boolean));
+  box.innerHTML = S.discover.items.map((it, i) => `<li class="go" data-found="${i}"><span class="lead">${I[KINDS[it.kind]?.icon || 'plug']}</span>
+    <div class="grow"><h3>${esc(it.name || it.uid)}</h3><span class="tag">${esc([KINDS[it.kind]?.label, it.brand, it.host || it.mac].filter(Boolean).join(' · '))}${known.has(it.uid) ? ' · đã có trong nhà' : ''}</span></div><span class="chev">${I.chev}</span></li>`).join('')
+    || '<li class="muted">Không thấy thiết bị mới. Kiểm tra thiết bị đã bật và ở gần bo.</li>';
+  box.querySelectorAll('[data-found]').forEach((li) => (li.onclick = () => {
+    const it = S.discover.items[Number(li.dataset.found)];
+    const kind = KINDS[it.kind] ? it.kind : 'switch';
+    const config = { protocol: it.protocol };
+    for (const f of ['host', 'port', 'mac', 'uid', 'brand', 'model']) if (it[f] != null) config[f] = it[f];
+    S.addPrefill = { kind, name: it.name || '', link: S.discover.link, via_device: S.discover.board, config };
+    nav(`#/devices/add/${kind}`);
+  }));
+}
+
+// Tuya / Smart Life: GET /v1/me/tuya → {configured, demo, linked}; danh sách; đưa vào nhà qua một bo.
+async function viewTuya() {
+  const head = bar('Tuya / Smart Life', true);
+  const st = await api('GET', '/v1/me/tuya').catch(() => null);
+  if (unsupported(st) || !st.body?.configured) {
+    $app.innerHTML = `${head}<div class="devhead"><div class="pic">${I.link}</div></div>
+    <p class="empty">Đưa thiết bị đang dùng app Smart Life hoặc Tuya sang iNIX: máy chủ chưa được cấu hình kết nối Tuya.</p>`;
+    return;
+  }
+  if (!st.body.linked) {
+    $app.innerHTML = `${head}<div class="devhead"><div class="pic">${I.link}</div></div>
+    <p class="muted center">Đăng nhập Smart Life một lần, chọn thiết bị, iNIX tự xếp vào phòng.${st.body.demo ? ' (Máy chủ đang chạy thử với thiết bị mẫu.)' : ''}</p>
+    <div class="actions"><button class="primary wide" id="link">Liên kết tài khoản Smart Life</button></div>`;
+    document.getElementById('link').onclick = async () => {
+      const p = await api('POST', '/v1/me/tuya/link');
+      if (![200, 201].includes(p.status)) return toast(errOf(p));
+      if (p.body?.url) { try { await native.authSession(p.body.url, 'inix'); } catch (e) { if (!/cancel|huỷ/i.test(msgOf(e))) toast(msgOf(e)); } }
+      haptic('success');
+      viewTuya();
+    };
+    return;
+  }
+  const r = await api('GET', '/v1/me/tuya/devices');
+  const list = Array.isArray(r.body) ? r.body : r.body?.devices || [];
+  $app.innerHTML = `${head}
+  <p class="muted">Chọn thiết bị muốn đưa vào ${esc(S.home.name)}.</p>
+  <ul class="list">${list.map((d) => `<li><span class="lead">${I[KINDS[d.kind]?.icon || 'plug']}</span><div class="grow"><h3>${esc(d.name)}</h3><span class="tag">${esc([KINDS[d.kind]?.label || d.kind, LINKS[d.link], d.room_hint].filter(Boolean).join(' · '))}</span></div>
+    ${d.imported ? '<span class="tag">Đã thêm</span>' : `<input type="checkbox" class="pick" data-tuya="${esc(d.id)}" checked aria-label="Chọn ${esc(d.name)}">`}</li>`).join('') || '<li class="muted">Tài khoản chưa có thiết bị.</li>'}</ul>
+  ${can(MANAGE) ? `<label for="tvia">Qua bo iNIX</label><select id="tvia">${S.devices.map((d) => option(d.id, devName(d), hubs()[0]?.id)).join('')}</select>
+    <label for="troom">Xếp vào phòng (để trống: theo gợi ý)</label>${roomSelect('troom', null)}
+    <div class="actions"><button class="primary wide" id="import">Thêm thiết bị đã chọn</button></div>` : '<p class="small muted">Chủ nhà, quản trị hoặc thợ lắp mới thêm được thiết bị.</p>'}
+  <p class="center"><button class="link danger" id="unlink">Gỡ liên kết Smart Life</button></p>`;
+  const imp = document.getElementById('import');
+  if (imp) imp.onclick = async () => {
+    const ids = [...$app.querySelectorAll('[data-tuya]:checked')].map((x) => x.dataset.tuya);
+    if (!ids.length) return toast('Chọn ít nhất một thiết bị.');
+    const room = document.getElementById('troom').value;
+    const p = await api('POST', `/v1/homes/${S.home.id}/tuya/import`, { ids, via_device: document.getElementById('tvia').value, ...(room ? { room_id: Number(room) } : {}) });
+    if (![200, 201].includes(p.status)) return toast(errOf(p));
     await ensureHome(S.home.id, true);
     haptic('success');
-    toast(`Đã thêm ${body.name}.`);
-    nav(`#/thing/${r.body.id}`, { replace: true });
+    toast(`Đã thêm ${ids.length} thiết bị.`);
+    nav('#/devices', { replace: true });
+  };
+  document.getElementById('unlink').onclick = async () => {
+    if (!(await ask('Gỡ liên kết tài khoản Smart Life? Thiết bị đã thêm vẫn ở trong nhà.', { ok: 'Gỡ liên kết' }))) return;
+    const p = await api('DELETE', '/v1/me/tuya');
+    if (![200, 204].includes(p.status)) return toast(errOf(p));
+    viewTuya();
+  };
+}
+
+// ---------- vị trí nhà, tự báo về/rời nhà ----------
+
+// Vị trí hiện tại: plugin của máy (iOS/Android), máy tính dùng API trình duyệt.
+async function position() {
+  try {
+    let p = await invoke('plugin:geolocation|check_permissions');
+    if (p.location !== 'granted') p = await invoke('plugin:geolocation|request_permissions', { permissions: ['location'] });
+    if (p.location !== 'granted') throw new Error('chưa được cho phép dùng vị trí');
+    const r = await invoke('plugin:geolocation|get_current_position', { options: { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 } });
+    return { lat: r.coords.latitude, lon: r.coords.longitude };
+  } catch (e) {
+    if (!navigator.geolocation || /cho phép/.test(msgOf(e))) throw e;
+    return new Promise((ok, no) => navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude }), () => no(new Error('không lấy được vị trí')), { timeout: 10000 }));
+  }
+}
+function meters(a, b) {
+  const R = 6371000, rad = Math.PI / 180;
+  const x = Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+const presenceOn = () => S.home && pref(`presence:${S.home.id}`, '0') === '1';
+let presenceAt = 0;
+// Khi mở app hoặc quay lại app: đo khoảng cách tới nhà, đổi trạng thái thì báo máy chủ (chạy tự động hoá "về/rời nhà").
+async function checkPresence(force) {
+  const h = S.home;
+  if (!presenceOn() || !can(HISTORY) || h.lat == null || h.lon == null || (!force && Date.now() - presenceAt < 5 * 60000)) return;
+  presenceAt = Date.now();
+  try {
+    const here = await position();
+    const present = meters(here, { lat: Number(h.lat), lon: Number(h.lon) }) <= num(h.radius_m, 150);
+    if (!force && pref(`present:${h.id}`, '') === String(present)) return;
+    const r = await api('POST', `/v1/homes/${h.id}/presence`, { present });
+    if ([200, 204].includes(r.status)) setPref(`present:${h.id}`, String(present));
+  } catch {}
+}
+
+function viewPlace() {
+  const h = S.home;
+  const owner = can(PEOPLE);
+  const where = h.lat != null ? `${Number(h.lat).toFixed(5)}, ${Number(h.lon).toFixed(5)}` : 'Chưa đặt';
+  $app.innerHTML = `${bar('Vị trí nhà', true, '', h.name)}
+  <form class="panel" id="place">
+    <label for="addr">Địa chỉ</label><input id="addr" maxlength="200" autocomplete="street-address" value="${esc(h.address || '')}" ${owner ? '' : 'disabled'}>
+    <label>Toạ độ</label><p class="row between" style="margin:0"><span>${esc(where)}</span>${owner ? `<button type="button" class="link" id="here">${I.pin} Dùng vị trí hiện tại</button>` : ''}</p>
+    <label for="radius">Bán kính tính là "ở nhà"</label><select id="radius" ${owner ? '' : 'disabled'}>${[100, 150, 300, 500, 1000].map((m) => option(m, m >= 1000 ? '1 km' : `${m} m`, num(h.radius_m, 150))).join('')}</select>
+    ${owner ? '<div class="actions"><button class="primary wide">Lưu</button></div>' : ''}
+  </form>
+  ${can(HISTORY) ? `<ul class="list" style="margin-top:14px"><li><div class="grow"><h3>Tự báo khi về hoặc rời nhà</h3><span class="tag">Mỗi lần mở app, iNIX so vị trí của bạn với nhà để chạy tự động hoá theo vị trí. ${pref(`present:${h.id}`, '') === 'true' ? 'Đang ở nhà.' : pref(`present:${h.id}`, '') === 'false' ? 'Đang ở ngoài.' : ''}</span></div>
+    <button class="switch" role="switch" aria-checked="${presenceOn()}" id="pres" aria-label="Tự báo khi về hoặc rời nhà" ${h.lat == null ? 'disabled' : ''}></button></li></ul>
+    ${h.lat == null ? '<p class="small muted" style="margin-top:8px">Cần đặt toạ độ nhà trước.</p>' : ''}` : ''}`;
+  const draft = { lat: h.lat, lon: h.lon };
+  const here = document.getElementById('here');
+  if (here) here.onclick = async () => {
+    try {
+      Object.assign(draft, await position());
+      haptic('success');
+      here.previousElementSibling.textContent = `${draft.lat.toFixed(5)}, ${draft.lon.toFixed(5)} (chưa lưu)`;
+    } catch (e) { toast(`Không lấy được vị trí: ${msgOf(e)}`); }
+  };
+  const form = document.getElementById('place');
+  if (owner) form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const body = { address: document.getElementById('addr').value.trim(), radius_m: Number(document.getElementById('radius').value), ...(draft.lat != null ? { lat: draft.lat, lon: draft.lon } : {}) };
+    const r = await api('PATCH', `/v1/homes/${h.id}`, body);
+    if (![200, 204].includes(r.status)) return toast(errOf(r));
+    await ensureHome(h.id, true);
+    haptic('success');
+    toast('Đã lưu vị trí nhà.');
+    viewPlace();
+  };
+  const pres = document.getElementById('pres');
+  if (pres) pres.onclick = async () => {
+    const on = !presenceOn();
+    setPref(`presence:${h.id}`, on ? '1' : '0');
+    pres.setAttribute('aria-checked', on);
+    haptic('select');
+    if (on) { await checkPresence(true); viewPlace(); }
   };
 }
 
 // ---------- tự động ----------
 
 const DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-const EVENTS = { motion: 'có chuyển động', open: 'cửa mở', smoke: 'có khói', leak: 'rò nước' };
+const EVENTS = { motion: 'có chuyển động', open: 'cửa mở', close: 'cửa đóng', smoke: 'có khói', gas: 'rò gas', leak: 'rò nước', clear: 'trở lại bình thường' };
 function daysText(days = []) {
   const s = [...days].sort().join();
   return !days.length || days.length === 7 ? 'Hằng ngày' : s === '1,2,3,4,5' ? 'T2–T6' : s === '6,7' ? 'Cuối tuần' : [...days].sort().map((d) => DAYS[d - 1]).join(', ');
@@ -411,15 +696,19 @@ function autoText(a) {
   const t = a.trigger || {};
   const R = READINGS[t.key];
   let s = t.type === 'time' ? `${t.at} · ${daysText(t.days)}`
-    : t.type === 'sensor' ? `Khi ${R?.label || t.key} ${t.op === '<' ? 'dưới' : 'trên'} ${nf.format(t.value)}${R?.unit ? ` ${R.unit}` : ''} · ${srcName(t)}`
+    : t.type === 'sensor' ? `Khi ${R?.label || t.key} ${t.op === '<' ? 'dưới' : 'trên'} ${nf.format(num(t.value, 0))}${R?.unit ? ` ${R.unit}` : ''} · ${srcName(t)}`
+    : t.type === 'presence' ? (t.event === 'leave' ? 'Khi có người rời nhà' : 'Khi có người về nhà')
     : `Khi ${EVENTS[t.event] || t.event} · ${srcName(t)}`;
-  const w = (a.conditions || []).find((c) => c.type === 'time_between');
-  if (w) s += ` · ${w.from}–${w.to}`;
+  for (const c of a.conditions || []) {
+    if (c.type === 'time_between') s += ` · ${c.from}–${c.to}`;
+    if (c.type === 'presence') s += c.state === 'nobody_home' ? ' · nhà vắng' : ' · có người ở nhà';
+    if (c.type === 'armed') s += c.armed ? ' · đang bật an ninh' : ' · đã tắt an ninh';
+  }
   return s;
 }
 
 const autoList = (list, empty) => (list.length ? `<ul class="list">${list.map((a) => `
-  <li class="go" data-go="#/auto/rule/${esc(a.id)}"><span class="lead">${I[a.trigger?.type === 'time' ? 'clock' : a.trigger?.type === 'event' ? 'shield' : 'auto']}</span>
+  <li class="go" data-go="#/auto/rule/${esc(a.id)}"><span class="lead">${I[{ time: 'clock', event: 'shield', presence: 'pin' }[a.trigger?.type] || 'auto']}</span>
   <div class="grow"><h3>${esc(a.name)}</h3><span class="tag">${esc(autoText(a))}</span></div>
   <button class="switch" role="switch" aria-checked="${!!a.enabled}" data-en="${esc(a.id)}" ${can(MANAGE) ? '' : 'disabled'} aria-label="Bật ${esc(a.name)}"></button></li>`).join('')}</ul>`
   : `<p class="empty">${empty}</p>`);
@@ -473,20 +762,25 @@ async function viewSchedule(head, seed, filter) {
 }
 
 const ACTS = [['scene', 'Chạy kịch bản'], ['thing', 'Điều khiển thiết bị'], ['device', 'Lệnh máy lạnh qua bo'], ['notify', 'Gửi thông báo']];
+const LEVELS = [['info', 'Thông tin'], ['warn', 'Cảnh báo'], ['urgent', 'Khẩn cấp']];
 const actType = (a) => (a.scene != null ? 'scene' : a.notify != null ? 'notify' : a.thing != null ? 'thing' : 'device');
-const ctlThings = () => S.things.filter((t) => kindOf(t).on || ['curtain', 'door_lock', 'gate'].includes(t.kind));
+// Thiết bị đặt được trạng thái; khách/thợ lắp không đưa khoá, cổng, cửa cuốn vào tự động hoá (máy chủ trả 403).
+const ctlThings = () => S.things.filter((t) => (kindOf(t).on || ['curtain', ...LOCKS].includes(t.kind)) && mayControl(t));
 function setOptions(t) {
   if (!t) return [];
   if (t.kind === 'curtain') return [['{"position":100}', 'Mở'], ['{"position":0}', 'Đóng']];
   if (t.kind === 'door_lock') return [['{"locked":true}', 'Khoá']];
-  if (t.kind === 'gate') return [['{"open":false}', 'Đóng']];
+  if (t.kind === 'gate' || t.kind === 'rolling_door') return [['{"open":false}', 'Đóng'], ['{"open":true}', 'Mở']];
   return [['{"on":true}', 'Bật'], ['{"on":false}', 'Tắt']];
 }
 function actDefault(k) {
   const t = ctlThings()[0];
   return { scene: { scene: S.scenes?.[0]?.id }, thing: { thing: t?.id, set: JSON.parse(setOptions(t)[0]?.[0] || '{}') },
-    device: { device: S.devices[0]?.id, do: 'ac', args: { code: 'on' } }, notify: { notify: '' } }[k];
+    device: { device: S.devices[0]?.id, do: 'ac', args: { code: 'on' } }, notify: { notify: '', level: 'info' } }[k];
 }
+// Sự kiện mỗi loại cảm biến báo được (cloud/src/things.rs KINDS).
+const KIND_EVENTS = { door_sensor: ['open', 'close'], motion_sensor: ['motion', 'clear'], smoke_sensor: ['smoke', 'clear'], gas_sensor: ['gas', 'clear'],
+  leak_sensor: ['leak', 'clear'], camera: ['motion'], gate: ['open', 'close'], rolling_door: ['open', 'close'] };
 
 async function viewRuleEdit(id, type) {
   if (!can(MANAGE)) return nav('#/auto', { replace: true });
@@ -498,20 +792,25 @@ async function viewRuleEdit(id, type) {
   const seed = S.ruleSeed || {};
   S.ruleSeed = null;
   const sensors = S.devices;
-  const evThings = S.things.filter((t) => ['door_sensor', 'motion_sensor', 'smoke_sensor', 'leak_sensor'].includes(t.kind));
+  const evThings = S.things.filter((t) => KIND_EVENTS[t.kind]);
   const defaults = {
     time: () => ({ type: 'time', at: '06:00', days: [1, 2, 3, 4, 5, 6, 7] }),
     sensor: () => ({ type: 'sensor', device: sensors[0]?.id, key: 'co2' in (sensors[0]?.reported || {}) ? 'co2' : 'nhiet_do', op: '>', value: 1000 }),
-    event: () => ({ type: 'event', thing: evThings[0]?.id, event: 'motion' }),
+    event: () => ({ type: 'event', thing: evThings[0]?.id, event: KIND_EVENTS[evThings[0]?.kind]?.[0] || 'motion' }),
+    presence: () => ({ type: 'presence', event: 'arrive' }),
   };
   const draft = base ? JSON.parse(JSON.stringify(base)) : {
     name: '', enabled: true,
     trigger: (type === 'sensor' && sensors.length ? defaults.sensor : type === 'sensor' && evThings.length ? defaults.event : defaults.time)(),
     conditions: [],
     actions: seed.thing != null ? [{ thing: seed.thing, set: { on: true } }] : seed.device ? [{ device: seed.device, do: 'ac', args: { code: 'on' } }] : [],
+    else_actions: [],
   };
   draft.conditions ||= [];
   draft.actions ||= [];
+  draft.else_actions ||= [];
+  const cond = (type) => draft.conditions.find((c) => c.type === type);
+  const setCond = (type, c) => { draft.conditions = draft.conditions.filter((x) => x.type !== type).concat(c ? [{ type, ...c }] : []); };
 
   function triggerForm(t) {
     if (t.type === 'time') return `<label for="tat">Giờ</label><input type="time" id="tat" value="${esc(t.at)}" required>
@@ -524,36 +823,45 @@ async function viewRuleEdit(id, type) {
         <div class="row" style="margin-top:10px"><select id="top" aria-label="So sánh">${option('>', 'trên', t.op)}${option('<', 'dưới', t.op)}</select>
         <input id="tval" type="number" inputmode="decimal" step="any" value="${esc(t.value)}" aria-label="Ngưỡng"><span class="muted">${READINGS[t.key]?.unit || ''}</span></div>`;
     }
+    if (t.type === 'presence') return `<label for="tpres">Khi</label><select id="tpres">${option('arrive', 'Có người về nhà', t.event)}${option('leave', 'Có người rời nhà', t.event)}</select>
+      <p class="small muted" style="margin-top:8px">App trên điện thoại báo khi bạn tới hoặc rời nhà (bật ở Khác → Vị trí nhà).</p>`;
+    const th = findThing(t.thing) || evThings[0];
     return `<label for="tthing">Thiết bị</label><select id="tthing">${evThings.map((x) => option(x.id, x.name, t.thing)).join('')}</select>
-      <label for="tev">Sự kiện</label><select id="tev">${Object.entries(EVENTS).map(([k, l]) => option(k, l, t.event)).join('')}</select>`;
+      <label for="tev">Sự kiện</label><select id="tev">${(KIND_EVENTS[th?.kind] || []).map((k) => option(k, EVENTS[k] || k, t.event)).join('')}</select>`;
   }
-  function actionForm(a, i) {
+  function actionForm(list, a, i) {
     const k = actType(a);
     const body = k === 'scene' ? `<select data-af="${i}" data-k="scene" aria-label="Kịch bản">${(S.scenes || []).map((sc) => option(sc.id, sc.name, a.scene)).join('')}</select>`
       : k === 'thing' ? `<select data-af="${i}" data-k="thing" aria-label="Thiết bị">${ctlThings().map((x) => option(x.id, x.name, a.thing)).join('')}</select>
           <select data-af="${i}" data-k="set" aria-label="Việc">${setOptions(findThing(a.thing)).map(([v, l]) => option(v, l, JSON.stringify(a.set))).join('')}</select>`
       : k === 'device' ? `<select data-af="${i}" data-k="device" aria-label="Bo">${S.devices.map((d) => option(d.id, devName(d), a.device)).join('')}</select>
           <select data-af="${i}" data-k="code" aria-label="Lệnh máy lạnh">${AC_CODES.map(([c, l]) => option(c, l, a.args?.code)).join('')}</select>`
-      : `<input data-af="${i}" data-k="notify" maxlength="120" placeholder="Ví dụ: Phát hiện rò nước ở bếp" value="${esc(a.notify)}" aria-label="Nội dung thông báo">`;
-    return `<div class="panel step stack"><div class="row between"><select data-atype="${i}" aria-label="Loại việc">${ACTS.map(([x, l]) => option(x, l, k)).join('')}</select>
+      : `<input data-af="${i}" data-k="notify" maxlength="200" placeholder="Ví dụ: Phát hiện rò nước ở bếp" value="${esc(a.notify)}" aria-label="Nội dung thông báo">
+          <select data-af="${i}" data-k="level" aria-label="Mức thông báo">${LEVELS.map(([v, l]) => option(v, l, a.level || 'info')).join('')}</select>`;
+    return `<div class="panel step stack" data-list="${list}"><div class="row between"><select data-atype="${i}" aria-label="Loại việc">${ACTS.map(([x, l]) => option(x, l, k)).join('')}</select>
       <button type="button" class="link danger" data-adel="${i}">Bỏ</button></div>${body}</div>`;
   }
   function render() {
     const t = draft.trigger;
-    const win = draft.conditions.find((c) => c.type === 'time_between');
+    const win = cond('time_between'), pres = cond('presence'), armed = cond('armed');
     $app.innerHTML = `${bar(base ? 'Sửa tự động hoá' : 'Tự động hoá mới', true)}
     <form id="rule" class="stack">
       <div class="panel"><label for="aname">Tên</label><input id="aname" required maxlength="64" placeholder="Ví dụ: Tưới vườn buổi sáng" value="${esc(draft.name)}"></div>
       <h2>Khi</h2>
-      <div class="seg" role="tablist">${[['time', 'Theo giờ', true], ['sensor', 'Theo số đo', sensors.length], ['event', 'Theo sự kiện', evThings.length]]
+      <div class="seg four" role="tablist">${[['time', 'Giờ', true], ['sensor', 'Số đo', sensors.length], ['event', 'Sự kiện', evThings.length], ['presence', 'Vị trí', true]]
         .map(([k, l, ok]) => `<button type="button" role="tab" aria-selected="${t.type === k}" data-ttype="${k}" ${ok ? '' : 'disabled'}>${l}</button>`).join('')}</div>
       <div class="panel">${triggerForm(t)}</div>
-      <h2>Chỉ khi</h2>
+      <h2>Nếu (tuỳ chọn)</h2>
       <div class="panel"><label class="check"><input type="checkbox" id="win" ${win ? 'checked' : ''}> Trong khung giờ</label>
-        ${win ? `<div class="row" style="margin-top:10px"><input type="time" id="wfrom" value="${esc(win.from)}" aria-label="Từ"><span class="muted">đến</span><input type="time" id="wto" value="${esc(win.to)}" aria-label="Đến"></div>` : ''}</div>
+        ${win ? `<div class="row" style="margin-top:10px"><input type="time" id="wfrom" value="${esc(win.from)}" aria-label="Từ"><span class="muted">đến</span><input type="time" id="wto" value="${esc(win.to)}" aria-label="Đến"></div>` : ''}
+        <label for="cpres">Người ở nhà</label><select id="cpres">${option('', 'Không xét', pres?.state || '')}${option('someone_home', 'Có người ở nhà', pres?.state)}${option('nobody_home', 'Nhà vắng', pres?.state)}</select>
+        <label for="carmed">Chế độ an ninh</label><select id="carmed">${option('', 'Không xét', armed ? String(armed.armed) : '')}${option('true', 'Đang bật', armed ? String(armed.armed) : '')}${option('false', 'Đã tắt', armed ? String(armed.armed) : '')}</select></div>
       <h2>Thì</h2>
-      ${draft.actions.map(actionForm).join('') || '<p class="small muted">Chưa có việc nào.</p>'}
-      <button type="button" id="addact">${I.plus} Thêm việc</button>
+      ${draft.actions.map((a, i) => actionForm('actions', a, i)).join('') || '<p class="small muted">Chưa có việc nào.</p>'}
+      <button type="button" data-add="actions">${I.plus} Thêm việc</button>
+      ${draft.conditions.length ? `<h2>Không thì</h2><p class="small muted">Chạy khi sự kiện xảy ra mà điều kiện ở trên sai.</p>
+        ${draft.else_actions.map((a, i) => actionForm('else_actions', a, i)).join('')}
+        <button type="button" data-add="else_actions">${I.plus} Thêm việc khi điều kiện sai</button>` : ''}
       <div class="actions row"><button class="primary">Lưu</button>${base ? '<button type="button" class="danger" id="adel">Xoá</button>' : ''}</div>
     </form>`;
     const $ = (q) => $app.querySelector(q);
@@ -570,35 +878,41 @@ async function viewRuleEdit(id, type) {
     if ($('#tkey')) $('#tkey').onchange = (e) => { t.key = e.target.value; render(); };
     if ($('#top')) $('#top').onchange = (e) => (t.op = e.target.value);
     if ($('#tval')) $('#tval').onchange = (e) => (t.value = Number(e.target.value));
-    if ($('#tthing')) $('#tthing').onchange = (e) => (t.thing = Number(e.target.value));
+    if ($('#tthing')) $('#tthing').onchange = (e) => { t.thing = Number(e.target.value); t.event = KIND_EVENTS[findThing(t.thing)?.kind]?.[0]; render(); };
     if ($('#tev')) $('#tev').onchange = (e) => (t.event = e.target.value);
-    $('#win').onchange = (e) => {
-      draft.conditions = draft.conditions.filter((c) => c.type !== 'time_between').concat(e.target.checked ? [{ type: 'time_between', from: '18:00', to: '06:00' }] : []);
-      render();
-    };
+    if ($('#tpres')) $('#tpres').onchange = (e) => (t.event = e.target.value);
+    $('#win').onchange = (e) => { setCond('time_between', e.target.checked ? { from: '18:00', to: '06:00' } : null); render(); };
     if ($('#wfrom')) $('#wfrom').onchange = (e) => (win.from = e.target.value);
     if ($('#wto')) $('#wto').onchange = (e) => (win.to = e.target.value);
-    $app.querySelectorAll('[data-atype]').forEach((s) => (s.onchange = () => { draft.actions[s.dataset.atype] = actDefault(s.value); render(); }));
-    $app.querySelectorAll('[data-adel]').forEach((b) => (b.onclick = () => { draft.actions.splice(Number(b.dataset.adel), 1); render(); }));
+    $('#cpres').onchange = (e) => { setCond('presence', e.target.value ? { state: e.target.value } : null); render(); };
+    $('#carmed').onchange = (e) => { setCond('armed', e.target.value ? { armed: e.target.value === 'true' } : null); render(); };
+    const listOf = (el) => draft[el.closest('[data-list]').dataset.list];
+    $app.querySelectorAll('[data-atype]').forEach((sel) => (sel.onchange = () => { listOf(sel)[sel.dataset.atype] = actDefault(sel.value); render(); }));
+    $app.querySelectorAll('[data-adel]').forEach((b) => (b.onclick = () => { listOf(b).splice(Number(b.dataset.adel), 1); render(); }));
     $app.querySelectorAll('[data-af]').forEach((el) => (el[el.tagName === 'INPUT' ? 'oninput' : 'onchange'] = () => {
-      const a = draft.actions[el.dataset.af];
+      const a = listOf(el)[el.dataset.af];
       const v = el.value;
       if (el.dataset.k === 'scene') a.scene = Number(v);
       else if (el.dataset.k === 'thing') { a.thing = Number(v); a.set = JSON.parse(setOptions(findThing(a.thing))[0][0]); render(); }
       else if (el.dataset.k === 'set') a.set = JSON.parse(v);
       else if (el.dataset.k === 'device') a.device = v;
       else if (el.dataset.k === 'code') a.args = { code: v };
+      else if (el.dataset.k === 'level') a.level = v;
       else a.notify = v;
     }));
-    $('#addact').onclick = () => { draft.actions.push(actDefault(S.scenes?.length ? 'scene' : ctlThings().length ? 'thing' : S.devices.length ? 'device' : 'notify')); render(); };
+    $app.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => {
+      draft[b.dataset.add].push(actDefault(S.scenes?.length ? 'scene' : ctlThings().length ? 'thing' : S.devices.length ? 'device' : 'notify'));
+      render();
+    }));
     $('#rule').onsubmit = async (ev) => {
       ev.preventDefault();
       if (draft.trigger.type === 'time' && !draft.trigger.days.length) return toast('Chọn ít nhất một ngày trong tuần.');
       if (!draft.actions.length) return toast('Thêm ít nhất một việc cần làm.');
-      if (draft.actions.some((a) => a.notify === '')) return toast('Nhập nội dung thông báo.');
-      const body = { name: draft.name.trim(), enabled: draft.enabled !== false, trigger: draft.trigger, conditions: draft.conditions, actions: draft.actions };
+      if ([...draft.actions, ...draft.else_actions].some((a) => a.notify === '')) return toast('Nhập nội dung thông báo.');
+      const body = { name: draft.name.trim(), enabled: draft.enabled !== false, trigger: draft.trigger, conditions: draft.conditions,
+        actions: draft.actions, else_actions: draft.conditions.length ? draft.else_actions : [] };
       const r = base ? await api('PATCH', `/v1/homes/${S.home.id}/automations/${base.id}`, body) : await api('POST', `/v1/homes/${S.home.id}/automations`, body);
-      if (![200, 201, 204].includes(r.status)) return toast(errOf(r));
+      if (![200, 201, 204].includes(r.status)) return toast(r.status === 403 ? 'Khách và thợ lắp không đặt khoá cửa, cổng, cửa cuốn vào tự động hoá.' : errOf(r));
       S.autos = null;
       haptic('success');
       toast('Đã lưu tự động hoá.');
@@ -618,16 +932,16 @@ async function viewRuleEdit(id, type) {
 
 // ---------- năng lượng ----------
 
-const RANGES = [['day', 'Ngày', 'hôm qua'], ['week', 'Tuần', 'tuần trước'], ['month', 'Tháng', 'tháng trước'], ['year', 'Năm', 'năm trước']];
+const RANGES = [['day', 'Ngày', 'hôm qua'], ['week', 'Tuần', 'tuần trước'], ['month', 'Tháng', 'tháng trước']];
 function bars(buckets, range) {
   if (!buckets?.length) return '<p class="empty">Chưa có số liệu trong khoảng này.</p>';
   const W = 600, H = 230, P = { l: 48, r: 6, t: 14, b: 30 };
   const max = Math.max(...buckets.map((b) => b[1]), 0.001);
   const bw = (W - P.l - P.r) / buckets.length;
   const y = (v) => H - P.b - (v / max) * (H - P.t - P.b);
-  const lab = (ts) => { const d = new Date(ts * 1000); return range === 'day' ? `${d.getHours()}h` : range === 'week' ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()] : range === 'month' ? d.getDate() : `T${d.getMonth() + 1}`; };
+  const lab = (ts) => { const d = new Date(ts * 1000); return range === 'day' ? `${d.getHours()}h` : range === 'week' ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()] : d.getDate(); };
   const every = Math.ceil(buckets.length / 8);
-  return `<div class="bars"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Điện năng theo ${range === 'day' ? 'giờ' : range === 'year' ? 'tháng' : 'ngày'}">
+  return `<div class="bars"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Điện năng theo ${range === 'day' ? 'giờ' : 'ngày'}">
     <g class="grid">${[max, max / 2, 0].map((v) => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${P.l - 8}" y="${y(v) + 6}" text-anchor="end">${nf.format(v)}</text>`).join('')}</g>
     ${buckets.map(([ts, v], i) => `<rect class="bar" x="${(P.l + i * bw + bw * 0.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${Math.max(H - P.b - y(v), 1).toFixed(1)}" rx="${Math.min(6, bw * 0.3).toFixed(1)}" data-tip="${esc(`${nf.format(v)} kWh · ${lab(ts)}`)}"/>
       ${i % every === 0 ? `<text x="${(P.l + i * bw + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(lab(ts))}</text>` : ''}`).join('')}
@@ -645,13 +959,13 @@ document.addEventListener('click', (ev) => {
   haptic('select');
 });
 
-async function energyData(range, thing) {
-  const r = await api('GET', `/v1/homes/${S.home.id}/energy?range=${range}${thing ? `&thing=${thing}` : ''}`).catch(() => null);
+async function energyData(range) {
+  const r = await api('GET', `/v1/homes/${S.home.id}/energy?range=${range}`).catch(() => null);
   return unsupported(r) ? false : r.status === 200 ? r.body : null;
 }
 
 function kpis(e, range) {
-  const total = (e.buckets || []).reduce((a, b) => a + b[1], 0);
+  const total = num(e.range_kwh, (e.buckets || []).reduce((a, b) => a + num(b[1], 0), 0));
   const price = Number(pref('kwh-price', 3000));
   const cost = e.cost_vnd ?? total * price;
   const prev = RANGES.find((x) => x[0] === range)[2];
@@ -672,14 +986,17 @@ async function viewEnergy() {
   } else if (!e) {
     $app.innerHTML = `${head}<p class="empty">Không tải được số liệu điện năng.</p>`;
   } else {
-    const total = (e.top || []).reduce((a, b) => a + b.kwh, 0) || 1;
+    const total = num(e.range_kwh, 0) || (e.top || []).reduce((a, b) => a + num(b.kwh, 0), 0) || 1;
+    const share = (kwh) => Math.min(100, Math.round((num(kwh, 0) / total) * 100));
     $app.innerHTML = `${head}${kpis(e, range)}
     <div class="panel"><div class="row between"><h3>Tổng quan</h3>${e.power_w != null ? `<span class="tag">Đang dùng ${nf.format(e.power_w)} W</span>` : ''}</div>${bars(e.buckets, range)}</div>
     ${e.top?.length ? `<h2>Tốn điện nhiều nhất</h2><ul class="list">${e.top.map((x) => {
       const t = findThing(x.thing);
-      return `<li ${t ? `class="go" data-go="#/thing/${t.id}"` : ''}><span class="lead">${I[t ? kindOf(t).icon : 'bolt']}</span><div class="grow"><div class="row between"><h3>${esc(t?.name || x.name || 'Thiết bị')}</h3><span class="tag">${nf.format(x.kwh)} kWh · ${Math.round((x.kwh / total) * 100)}%</span></div>
-        <div class="meter"><i style="width:${Math.round((x.kwh / total) * 100)}%"></i></div></div>${t ? `<span class="chev">${I.chev}</span>` : ''}</li>`;
-    }).join('')}</ul>` : ''}`;
+      return `<li ${t ? `class="go" data-go="#/thing/${esc(t.id)}"` : ''}><span class="lead">${I[t ? kindOf(t).icon : 'bolt']}</span><div class="grow"><div class="row between"><h3>${esc(t?.name || x.name || 'Thiết bị')}</h3><span class="tag">${nf.format(num(x.kwh, 0))} kWh · ${share(x.kwh)}%</span></div>
+        <div class="meter"><i style="width:${share(x.kwh)}%"></i></div></div>${t ? `<span class="chev">${I.chev}</span>` : ''}</li>`;
+    }).join('')}</ul>` : ''}
+    ${e.by_room?.length ? `<h2>Theo phòng</h2><ul class="list">${e.by_room.map((x) => `<li><span class="lead">${I.rooms}</span><div class="grow"><div class="row between"><h3>${esc(x.room_id == null ? 'Chung (không thuộc phòng)' : roomName(idNum(x.room_id)))}</h3><span class="tag">${nf.format(num(x.kwh, 0))} kWh · ${share(x.kwh)}%</span></div>
+      <div class="meter"><i style="width:${share(x.kwh)}%"></i></div></div></li>`).join('')}</ul>` : ''}`;
   }
   $app.querySelectorAll('[data-range-btn]').forEach((b) => (b.onclick = () => { haptic('select'); S.energyRange = b.dataset.rangeBtn; viewEnergy(); }));
   const p = document.getElementById('price');
@@ -691,10 +1008,19 @@ async function viewEnergy() {
 
 async function viewUsage(head, t) {
   $app.innerHTML = `${head}<p class="muted">Đang tải…</p>`;
-  const e = await energyData('week', t.id);
-  $app.innerHTML = e === false || !e
-    ? `${head}<p class="empty">${e === false ? 'Thống kê điện năng của thiết bị sẽ có khi máy chủ hỗ trợ.' : 'Không tải được số liệu.'}</p>`
-    : `${head}${kpis(e, 'week')}<div class="panel">${bars(e.buckets, 'week')}</div>`;
+  const [w, m] = await Promise.all([energyData('week'), energyData('month')]);
+  const mine = (e) => (e && e.top || []).find((x) => idNum(x.thing) === t.id);
+  const pct = (e) => Math.round((num(mine(e)?.kwh, 0) / (num(e?.range_kwh, 0) || 1)) * 100);
+  const price = Number(pref('kwh-price', 3000));
+  if (!w || (!mine(w) && !mine(m))) {
+    $app.innerHTML = `${head}<div class="devhead"><div class="pic">${I.bolt}</div></div>
+    <p class="empty">${w === false ? 'Máy chủ chưa có số liệu điện năng.' : 'Thiết bị này không đo điện năng riêng, hoặc dùng ít điện nên chưa vào nhóm tốn điện nhất của nhà.'}</p>`;
+    return;
+  }
+  $app.innerHTML = `${head}<div class="kpis">
+    <div class="kpi"><span>7 ngày qua</span><i>${I.bolt}</i><b>${nf.format(num(mine(w)?.kwh, 0))} <small>kWh</small></b><small>${pct(w)}% điện của nhà</small></div>
+    <div class="kpi"><span>30 ngày qua</span><i>₫</i><b>${nf.format(num(mine(m)?.kwh, 0))} <small>kWh</small></b><small>khoảng ${vnd.format(num(mine(m)?.kwh, 0) * price)}</small></div></div>
+    <button class="panel rowbtn" data-go="#/more/energy"><span>Điện năng cả nhà<b>Xem chi tiết</b></span>${I.chev}</button>`;
 }
 
 // ---------- môi trường ----------
@@ -735,9 +1061,10 @@ async function viewEnv() {
 async function viewSecurity() {
   const r = await api('GET', `/v1/homes/${S.home.id}/security`).catch(() => null);
   const sec = r?.status === 200 ? r.body : null;
-  const locks = S.things.filter((t) => ['door_lock', 'gate'].includes(t.kind));
+  const locks = S.things.filter((t) => LOCKS.includes(t.kind));
   const cams = S.things.filter((t) => t.kind === 'camera');
-  const sensors = S.things.filter((t) => ['door_sensor', 'motion_sensor', 'smoke_sensor', 'leak_sensor'].includes(t.kind));
+  const sensors = S.things.filter((t) => ['door_sensor', 'motion_sensor', 'smoke_sensor', 'gas_sensor', 'leak_sensor'].includes(t.kind));
+  if (sec) S.home.armed = !!sec.armed;
   const row = (i) => `<li class="go" data-go="${esc(i.href)}"><span class="lead${i.online ? '' : ' off'}">${I[i.icon]}</span><div class="grow"><h3>${esc(i.name)}</h3>
     <span class="tag">${esc(roomName(i.room))} · <span ${i.t ? `data-ts="${i.t.id}"` : ''}>${esc(i.t ? thingStatus(i.t) : smoke(i.d) ? 'Phát hiện khói' : i.d.online ? 'Không có khói' : offline(i.d))}</span></span></div>${i.t ? toggleOf(i.t) : ''}<span class="chev">${I.chev}</span></li>`;
   $app.innerHTML = `${bar('An ninh', true, '', S.home.name)}
@@ -745,10 +1072,18 @@ async function viewSecurity() {
     <p><b>${sec ? (sec.armed ? 'Đang bật an ninh' : 'Đã tắt an ninh') : 'Chế độ an ninh sắp có'}</b></p>
     <p class="small muted">${sec ? (sec.armed ? 'Cửa mở, chuyển động sẽ báo ngay về máy.' : 'Chạm để bật khi ra khỏi nhà.') : 'Khi máy chủ hỗ trợ, bật một chạm khi ra khỏi nhà; cửa mở hay có chuyển động sẽ báo ngay.'}</p></div>
   ${locks.length ? `<h2>Khoá và cổng</h2><ul class="list">${locks.map((t) => row(itemOf(t))).join('')}</ul>` : ''}
-  ${cams.length ? `<h2>Camera</h2><div class="grid">${cams.map((t) => `<button class="camcard" data-go="#/thing/${t.id}">${I.cam}<span>${esc(t.name)}</span><small>${esc(roomName(t.room_id))}</small></button>`).join('')}</div>` : ''}
+  ${cams.length ? `<h2>Camera</h2><div class="grid">${cams.map((t) => `<button class="camcard" data-go="#/thing/${esc(t.id)}" data-cam="${esc(t.id)}">${I.cam}<span>${esc(t.name)}</span><small>${esc(roomName(t.room_id))}</small></button>`).join('')}</div>` : ''}
   <h2>Cảm biến</h2><ul class="list">${sensors.map((t) => row(itemOf(t))).concat(S.devices.map((d) => row(itemOfDev(d)))).join('') || '<li class="muted">Chưa có cảm biến.</li>'}</ul>
   ${sec?.recent?.length ? `<h2>Gần đây</h2><ul class="list">${sec.recent.map((e) => `<li><span class="lead">${I[{ motion: 'motion', open: 'door', smoke: 'flame', leak: 'drop' }[e.event] || 'bell']}</span>
-    <div class="grow"><h3>${esc(srcName(e))}: ${esc(EVENTS[e.event] || e.event)}</h3><span class="tag">${esc(ago(e.ts))}</span></div></li>`).join('')}</ul>` : ''}`;
+    <div class="grow"><h3>${esc(e.name || srcName(e))}: ${esc(EVENTS[e.event] || e.event)}</h3><span class="tag">${esc(ago(num(e.ts, 0)))}</span></div></li>`).join('')}</ul>` : ''}`;
+  // Ảnh chụp camera vào thẻ (tải sau, không chặn trang).
+  $app.querySelectorAll('[data-cam]').forEach(async (b) => {
+    const r = await api('GET', `/v1/homes/${S.home.id}/things/${Number(b.dataset.cam)}/snapshot`).catch(() => null);
+    if (r?.status === 200 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.body?.image || '')) {
+      b.style.backgroundImage = `url(${r.body.image})`;
+      b.classList.add('shot');
+    }
+  });
   const arm = document.getElementById('arm');
   arm.onclick = async () => {
     const on = !sec.armed;
@@ -773,14 +1108,17 @@ function viewMore() {
     ${li('#/more/homes', 'home', 'Nhà của tôi', esc(`${S.home.name} · ${ROLES[S.home.role] || S.home.role}`))}
     ${can(PEOPLE) ? li('#/more/members', 'users', 'Thành viên', `${(S.home.members || []).length} người`) : ''}
     ${li('#/devices', 'chip', 'Tất cả thiết bị', `${items().length} thiết bị`)}
-    ${li('#/rooms', 'rooms', 'Phòng', `${S.home.rooms.length} phòng`)}</ul>
+    ${li('#/rooms', 'rooms', 'Phòng', `${S.home.rooms.length} phòng`)}
+    ${li('#/more/place', 'pin', 'Vị trí nhà', esc(S.home.address || (presenceOn() ? 'Tự báo khi về/rời nhà' : 'Dùng cho tự động hoá theo vị trí')))}</ul>
   <h2>Theo dõi</h2><ul class="list">
     ${li('#/more/env', 'wind', 'Môi trường', esc(airWord(envOf(S.devices))))}
     ${li('#/more/security', 'shield', 'An ninh & Camera')}
-    ${li('#/more/energy', 'bolt', 'Năng lượng')}</ul>
+    ${li('#/more/energy', 'bolt', 'Năng lượng')}
+    ${li('#/alerts', 'bell', 'Thông báo của nhà')}
+    ${can(HISTORY) ? li('#/more/activity', 'log', 'Nhật ký hoạt động') : ''}</ul>
   <h2>Cài đặt</h2><ul class="list">
     ${li('#/more/theme', 'palette', 'Giao diện', `${(ACCENTS.find((a) => a[0] === pref('accent', ACCENTS[0][0])) || ['', 'Tuỳ chọn'])[1]} · ${MODES.find((m) => m[0] === pref('mode', 'dark'))[1]}`, `<span class="swatch mini" style="background:${esc(pref('accent', ACCENTS[0][0]))}"></span>`)}
-    ${li('#/more/notify', 'bell', 'Thông báo')}
+    ${li('#/more/notify', 'bell', 'Cảnh báo trên máy')}
     ${li('#/more/tuya', 'link', 'Tuya / Smart Life', 'Đưa thiết bị từ app khác sang')}
     <li class="go" id="server"><span class="lead">${I.server}</span><div class="grow"><h3>Máy chủ</h3><span class="tag">${esc(S.server)}</span></div><span class="chev">${I.chev}</span></li></ul>
   <div class="actions"><button class="danger wide" id="out">${I.logout} Đăng xuất</button></div>
@@ -804,11 +1142,28 @@ async function viewHomes() {
   S.homes = cleanHomes(r.body?.homes);
   $app.innerHTML = `${bar('Nhà của tôi', true)}
   <ul class="list">${S.homes.map((x) => `<li class="go" data-home="${x.id}"><span class="lead">${I.home}</span><div class="grow"><h3>${esc(x.name)}</h3><span class="tag">${ROLES[x.role] || esc(x.role)}</span></div>${x.id === S.home.id ? `<span class="accent-ico">${I.check}</span>` : ''}</li>`).join('')}</ul>
+  <h2>Vào nhà được mời</h2>
+  <form id="invite" class="row"><input id="icode" placeholder="Mã mời" required autocapitalize="none" autocomplete="off" spellcheck="false" aria-label="Mã mời"><button class="primary" style="flex:0 0 auto">Vào nhà</button></form>
+  <p class="small muted" style="margin-top:8px">Mã nằm cuối liên kết mời (inix.vn/moi/…). Chủ nhà cũng có thể thêm thẳng email hoặc số điện thoại của bạn.</p>
   <h2>Tạo nhà mới</h2>
-  <form id="newhome" class="row"><input id="hname" placeholder="Ví dụ: Nhà Đà Lạt" required aria-label="Tên nhà"><button class="primary" style="flex:0 0 auto">Tạo nhà</button></form>
-  <p class="small muted" style="margin-top:12px">Được mời vào nhà khác? Chủ nhà thêm email hoặc số điện thoại của bạn là nhà hiện ở đây.</p>`;
+  <form id="newhome" class="row"><input id="hname" placeholder="Ví dụ: Nhà Đà Lạt" required aria-label="Tên nhà"><button class="primary" style="flex:0 0 auto">Tạo nhà</button></form>`;
+  document.getElementById('invite').onsubmit = (ev) => { ev.preventDefault(); acceptInvite(document.getElementById('icode').value); };
   $app.querySelectorAll('[data-home]').forEach((li) => (li.onclick = () => switchHome(Number(li.dataset.home))));
   document.getElementById('newhome').onsubmit = (ev) => { ev.preventDefault(); createHome(document.getElementById('hname').value.trim()); };
+}
+
+// Mã mời: dán cả liên kết inix.vn/moi/<mã> cũng được.
+async function acceptInvite(text) {
+  const code = String(text).trim().split('/').pop();
+  if (!code) return;
+  const r = await api('POST', '/v1/invites/accept', { code });
+  if (![200, 201].includes(r.status)) return toast(r.status === 404 ? 'Mã mời không đúng hoặc đã hết hạn.' : errOf(r));
+  S.homes = null;
+  haptic('success');
+  toast('Đã vào nhà được mời.');
+  const id = idNum(r.body?.home ?? r.body?.id);
+  if (id) { stopEvents(); setPref('home', id); S.home = null; }
+  nav('#/', { replace: true });
 }
 
 async function createHome(name) {
@@ -865,41 +1220,4 @@ async function viewNotify() {
     b.setAttribute('aria-checked', on);
     haptic('select');
   }));
-}
-
-// Tuya / Smart Life (đề nghị mục 7): liên kết tài khoản, chọn thiết bị để đưa vào nhà.
-async function viewTuya() {
-  const r = await api('GET', '/v1/me/tuya/devices').catch(() => null);
-  const head = bar('Tuya / Smart Life', true);
-  if (unsupported(r)) {
-    $app.innerHTML = `${head}<div class="devhead"><div class="pic">${I.link}</div></div>
-    <p class="empty">Đưa thiết bị đang dùng app Smart Life hoặc Tuya sang iNIX sẽ có khi máy chủ hỗ trợ. Bạn chỉ cần đăng nhập Smart Life một lần, chọn thiết bị, iNIX tự xếp vào phòng.</p>
-    <button class="primary wide" disabled>Liên kết tài khoản Smart Life</button>`;
-    return;
-  }
-  const list = r.status === 200 ? r.body.devices || r.body || [] : [];
-  $app.innerHTML = `${head}
-  ${r.status === 200 ? `<p class="muted">Chọn thiết bị muốn đưa vào ${esc(S.home.name)}.</p>
-    <ul class="list">${list.map((d) => `<li><span class="lead">${I[KINDS[d.kind]?.icon || 'plug']}</span><div class="grow"><h3>${esc(d.name)}</h3><span class="tag">${esc(KINDS[d.kind]?.label || d.kind)}${d.room_hint ? ` · ${esc(d.room_hint)}` : ''}</span></div>
-      ${d.imported ? '<span class="tag">Đã thêm</span>' : `<input type="checkbox" class="pick" data-tuya="${esc(d.id)}" checked aria-label="Chọn ${esc(d.name)}">`}</li>`).join('') || '<li class="muted">Tài khoản chưa có thiết bị.</li>'}</ul>
-    <div class="actions"><button class="primary wide" id="import">Thêm thiết bị đã chọn</button></div>`
-    : '<button class="primary wide" id="link">Liên kết tài khoản Smart Life</button>'}`;
-  const link = document.getElementById('link');
-  if (link) link.onclick = async () => {
-    const p = await api('POST', '/v1/me/tuya/link');
-    if (p.status !== 200 || !p.body?.url) return toast(errOf(p));
-    try { await native.authSession(p.body.url, 'inix'); } catch (e) { if (!/cancel|huỷ/i.test(msgOf(e))) toast(msgOf(e)); }
-    viewTuya();
-  };
-  const imp = document.getElementById('import');
-  if (imp) imp.onclick = async () => {
-    const ids = [...$app.querySelectorAll('[data-tuya]:checked')].map((x) => x.dataset.tuya);
-    if (!ids.length) return toast('Chọn ít nhất một thiết bị.');
-    const p = await api('POST', `/v1/homes/${S.home.id}/tuya/import`, { ids });
-    if (![200, 201].includes(p.status)) return toast(errOf(p));
-    await ensureHome(S.home.id, true);
-    haptic('success');
-    toast(`Đã thêm ${ids.length} thiết bị.`);
-    nav('#/devices', { replace: true });
-  };
 }

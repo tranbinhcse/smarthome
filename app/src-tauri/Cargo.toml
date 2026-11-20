@@ -50,6 +50,8 @@ tauri-plugin-barcode-scanner = "2.5"
 tauri-plugin-google-auth = "=0.5.1"
 tauri-plugin-passkey = "=0.1.0-alpha.1"
 tauri-plugin-haptics = "2"
+# Vị trí nhà và tự báo về/rời nhà (tự động hoá theo vị trí).
+tauri-plugin-geolocation = "2"
 
 # Đăng nhập Zalo (Custom Tabs / ASWebAuthenticationSession), khoá token bằng sinh trắc học.
 [target.'cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))'.dependencies]

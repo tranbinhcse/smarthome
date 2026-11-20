@@ -69,6 +69,11 @@ const PATHS = {
   sofa: '<path d="M4 18v2M20 18v2M2 11a2 2 0 0 1 4 0v3h12v-3a2 2 0 0 1 4 0v7H2z"/><path d="M5 9V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
+  remote: '<rect x="7" y="2" width="10" height="20" rx="3"/><circle cx="12" cy="7" r="1.5"/><path d="M10 12h.01M14 12h.01M10 15h.01M14 15h.01M10 18h.01M14 18h.01"/>',
+  garage: '<path d="M3 21V8l9-5 9 5v13"/><path d="M6 21V11h12v10M6 14h12M6 17h12"/>',
+  battery: '<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2M6 10v4M10 10v4"/>',
+  pin: '<path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/>',
+  log: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
 };
 // I.tên → thẻ <svg>; tên lạ ra biểu tượng "i".
 const I = new Proxy({}, { get: (_, k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${PATHS[k] || PATHS.info}</svg>` });
@@ -176,24 +181,22 @@ function sheet(title, items) {
 
 // ---------- thanh tab ----------
 
-// Theo hình mẫu: Trang chủ · Phòng · (+) · Tự động · Khác. Nút giữa mở tấm "Thêm".
-const TABS = [['#/', 'Trang chủ', 'home'], ['#/rooms', 'Phòng', 'rooms'], ['+', 'Thêm', 'plus'], ['#/auto', 'Tự động', 'auto'], ['#/more', 'Khác', 'menu']];
-const ROOTS = TABS.map((t) => t[0]).filter((h) => h !== '+');
+// Chủ nhà duyệt (hình "iNIX Smart — Tính năng đầy đủ"): Trang chủ · Phòng · Tự động · Thiết bị · Khác.
+// Nút "+" (thêm thiết bị, kịch bản, lịch…) nằm ở đầu Trang chủ.
+const TABS = [['#/', 'Trang chủ', 'home'], ['#/rooms', 'Phòng', 'rooms'], ['#/auto', 'Tự động', 'auto'], ['#/devices', 'Thiết bị', 'chip'], ['#/more', 'Khác', 'menu']];
+const ROOTS = TABS.map((t) => t[0]);
 const $tabbar = document.getElementById('tabbar');
-$tabbar.innerHTML = TABS.map(([h, l, ic]) => (h === '+'
-  ? `<button class="fab" data-add aria-label="Thêm">${I.plus}</button>`
-  : `<button data-tab="${h}">${I[ic]}<span>${l}</span></button>`)).join('');
+$tabbar.innerHTML = TABS.map(([h, l, ic]) => `<button data-tab="${h}">${I[ic]}<span>${l}</span></button>`).join('');
 $tabbar.onclick = (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   haptic('select');
-  if (b.dataset.add !== undefined) return addMenu();
   if (location.hash === b.dataset.tab) return window.scrollTo({ top: 0, behavior: 'smooth' });
   nav(b.dataset.tab, { replace: true, anim: tabAnim(b.dataset.tab) });
 };
 function tabOf(hash) {
   const p = hash.replace(/^#\/?/, '').split('/')[0];
-  return { '': '#/', rooms: '#/rooms', auto: '#/auto', more: '#/more', account: '#/more' }[p] || (['devices', 'dev', 'thing'].includes(p) ? '#/' : null);
+  return { '': '#/', rooms: '#/rooms', auto: '#/auto', more: '#/more', account: '#/more', alerts: '#/' }[p] || (['devices', 'dev', 'thing'].includes(p) ? '#/devices' : null);
 }
 const tabAnim = (to) => (ROOTS.indexOf(to) > ROOTS.indexOf(tabOf(location.hash)) ? 'in-left' : 'in-right');
 function shell(tabs) {
@@ -264,6 +267,7 @@ async function route() {
       if (b === 'rule') return await viewRuleEdit(c, d);
       return await viewAuto(b || 'scenes');
     }
+    if (a === 'alerts') return await viewAlerts();
     if (a === 'devices') {
       if (b === 'add') return c === 'qr' ? viewAddQR() : c ? viewAddThing(c) : viewAdd();
       return viewDevices(b);
@@ -283,7 +287,7 @@ async function route() {
       return await viewThing(t, c || 'control');
     }
     if (a === 'more') {
-      const v = { members: viewMembers, homes: viewHomes, env: viewEnv, security: viewSecurity, energy: viewEnergy, theme: viewTheme, notify: viewNotify, tuya: viewTuya }[b];
+      const v = { members: viewMembers, homes: viewHomes, env: viewEnv, security: viewSecurity, energy: viewEnergy, theme: viewTheme, notify: viewNotify, tuya: viewTuya, activity: viewActivity, place: viewPlace }[b];
       return v ? await v() : viewMore();
     }
     nav('#/', { replace: true });
@@ -313,6 +317,7 @@ async function ensureCurrent() {
   if (!S.homes.length) return false;
   const saved = Number(pref('home', 0));
   await ensureHome((S.homes.find((h) => h.id === saved) || S.homes[0]).id);
+  checkPresence();
   return true;
 }
 async function switchHome(id) {
@@ -404,7 +409,9 @@ window.addEventListener('hashchange', () => {
 
 // Quay lại app sau khi để nền: luồng sự kiện có thể đã đứt, số đo cũ → tải lại.
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && S.home && S.stream !== 'open') refresh();
+  if (document.visibilityState !== 'visible' || !S.home) return;
+  if (S.stream !== 'open') refresh();
+  checkPresence();
 });
 
 applyTheme();
