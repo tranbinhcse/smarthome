@@ -35,7 +35,19 @@ npm run tauri ios build -- --debug --target aarch64-sim
 
 Biểu tượng sinh từ `ui/icon.svg`: `npx tauri icon ui/icon.svg -o src-tauri/icons`.
 
-Android cần `ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`. Máy chủ mặc định là `http://127.0.0.1:8080` (giả lập Android:
+Android cần `ANDROID_HOME`, `NDK_HOME`, `JAVA_HOME`.
+
+iPhone thật (ký bằng team TINO GROUP `SRVX3YR33G`, khai báo trong `tauri.conf.json`): lần đầu cắm một iPhone mới,
+cho Xcode đăng ký máy vào team rồi mới chạy Tauri:
+
+```bash
+cd src-tauri/gen/apple && xcodebuild -project inix-app.xcodeproj -scheme inix-app_iOS -configuration debug \
+  -destination 'id=<UDID>' -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+INIX_CLOUD=http://192.168.1.254:8090 npm run tauri ios run -- "<tên iPhone>" --no-watch
+xcrun devicectl device install app --device <UDID> src-tauri/gen/apple/build/arm64/iNIX.ipa
+```
+
+(Lệnh `xcodebuild` đầu có thể báo lỗi ở bước dịch Rust vì chạy ngoài Tauri; chỉ cần bước ký đi qua.) Máy chủ mặc định là `http://127.0.0.1:8080` (giả lập Android:
 `http://10.0.2.2:8080`); đổi ở màn đăng nhập (chạm vào địa chỉ máy chủ) hoặc đặt `INIX_CLOUD=https://…` lúc dịch.
 
 Máy chủ thử và bo giả lập: xem `cloud/README.md` (PostgreSQL tạm dựng bằng `initdb`/`pg_ctl` với `LC_ALL=C`).

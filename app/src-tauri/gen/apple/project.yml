@@ -61,6 +61,7 @@ targets:
         NSBluetoothAlwaysUsageDescription: iNIX dùng Bluetooth để nạp Wi-Fi cho thiết bị mới và điều khiển thiết bị ở gần khi thiết bị mất kết nối Internet.
         NSCameraUsageDescription: iNIX dùng máy ảnh để quét mã QR trên nhãn thiết bị.
         NSFaceIDUsageDescription: iNIX dùng Face ID để mở khoá app và đăng nhập bằng passkey.
+        NSLocalNetworkUsageDescription: iNIX kết nối máy chủ và thiết bị trong mạng nhà.
     entitlements:
       path: inix-app_iOS/inix-app_iOS.entitlements
       properties:
