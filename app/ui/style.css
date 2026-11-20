@@ -677,29 +677,30 @@ button.tile-art:active .glow, button.tile-art:active .ring { transform: scale(.9
 
 /* thẻ chất lượng không khí: màu theo mức, biểu tượng, viên mức, biểu đồ 24 giờ */
 .aqs { gap: 10px; padding-bottom: 8px; }
-.aq { --lv: var(--accent); position: relative; overflow: hidden; flex: 0 0 156px; min-height: 150px; display: grid; align-content: start; gap: 1px;
+.aq { --lv: var(--accent); position: relative; overflow: hidden; flex: 0 0 148px; min-height: 0; display: grid; align-content: start; gap: 1px;
   text-align: left; border-radius: 20px; padding: 12px 14px 0; color: var(--ink);
   background: linear-gradient(160deg, color-mix(in srgb, var(--lv) 13%, var(--surface)), var(--surface) 75%);
   border: 1px solid color-mix(in srgb, var(--lv) 22%, var(--line)); }
 .aq.good { --lv: var(--good); } .aq.fair { --lv: var(--fair); } .aq.bad { --lv: var(--bad); }
 .aq.plain { --lv: var(--accent); }
-.aq-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.aq-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
+.aq-top b { font-size: 24px; text-align: right; line-height: 1; }
 .aq-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--lv) 16%, transparent); color: var(--lv); }
 .aq-ic .ico { width: 18px; height: 18px; }
 .aq-pill { font-size: 11.5px; font-weight: 650; padding: 3px 9px; border-radius: 999px; color: var(--lv); background: color-mix(in srgb, var(--lv) 15%, transparent); }
 .aq-k { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .aq b { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.15; letter-spacing: -0.01em; }
 .aq b small { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 3px; letter-spacing: 0; }
-.aq .spark { display: block; width: calc(100% + 28px); height: 38px; margin: 4px -14px 0; color: var(--lv); }
+.aq .spark { display: block; width: calc(100% + 28px); height: 34px; margin: 6px -14px 0; color: var(--lv); }
 .aq .spark circle { fill: var(--lv); }
-.aq-scale { position: relative; display: block; height: 8px; margin: 14px 0 16px; border-radius: 999px;
+.aq-scale { position: relative; display: block; height: 8px; margin: 14px 0 15px; border-radius: 999px;
   background: linear-gradient(90deg, var(--good) 0 25%, var(--fair) 25% 50%, #f97316 50% 75%, var(--bad) 75%); }
 .aq-scale i { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
 .aqgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.aqgrid .aq { flex: none; min-height: 156px; }
+.aqgrid .aq { flex: none; }
 @media (min-width: 640px) { .aqgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .aqgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 359px) { .aq { flex-basis: 136px; } .aq b { font-size: 22px; } }
+@media (max-width: 359px) { .aq { flex-basis: 132px; } .aq-top b { font-size: 21px; } }
 
 /* Trang chủ: ảnh nhà tràn phần đầu, phủ cả lời chào, tên nhà, nút + và chuông */
 .homehero { position: relative; display: flex; flex-direction: column; color: #fff; background: #1c1c1f center/cover no-repeat;

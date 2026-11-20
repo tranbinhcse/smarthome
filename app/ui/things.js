@@ -33,7 +33,7 @@ const KINDS = {
   battery: { label: 'Pin lưu trữ', icon: 'battery', group: 'energy' },
 };
 const GROUPS = [['light', 'Chiếu sáng', 'bulb'], ['climate', 'Khí hậu', 'snow'], ['curtain', 'Rèm cửa', 'curtain'], ['media', 'Giải trí', 'speaker'],
-  ['security', 'An ninh & Camera', 'shield'], ['energy', 'Điện năng', 'bolt'], ['sensor', 'Bo iNIX', 'chip'], ['other', 'Khác', 'plug']];
+  ['security', 'An ninh & Camera', 'shield'], ['energy', 'Điện năng', 'bolt'], ['sensor', 'Bộ điều khiển', 'chip'], ['other', 'Khác', 'plug']];
 const LINKS = { wifi: 'Wi-Fi', ble: 'Bluetooth', ir: 'Hồng ngoại', rf: 'Sóng RF', zigbee: 'Zigbee', matter: 'Matter', rs485: 'RS485' };
 const T_AC_MODES = [['cool', 'Làm mát', 'snow'], ['heat', 'Sưởi', 'sun'], ['dry', 'Hút ẩm', 'drop'], ['fan', 'Quạt', 'fan'], ['auto', 'Tự động', 'auto']];
 const T_FANS = [['1', 'Gió 1'], ['2', 'Gió 2'], ['3', 'Gió 3'], ['auto', 'Tự động']];
@@ -196,7 +196,7 @@ function setFav(key, on) {
 // ---------- điều khiển ----------
 
 function setError(t, r) {
-  if (r.status === 409) return viaIr(t) ? 'Bo phát hồng ngoại/RF đang mất kết nối, hoặc nút này chưa được học.' : 'Bo điều khiển thiết bị này đang mất kết nối.';
+  if (r.status === 409) return viaIr(t) ? 'Bộ điều khiển iNIX đang mất kết nối, hoặc nút này chưa được học.' : 'Bộ điều khiển iNIX của thiết bị này đang mất kết nối.';
   if (r.status === 403) return 'Bạn không có quyền điều khiển thiết bị này.';
   return errOf(r);
 }
@@ -443,7 +443,7 @@ async function loadCodes(t) {
     if (![200, 202].includes(p.status)) return toast(setError(t, p));
     S.learningBtn = { thing: t.id, button, until: Date.now() + 30000 };
     haptic('medium');
-    say(box.querySelector('[data-result]'), `Hướng remote vào bo và bấm nút "${buttonName(button)}" trong 30 giây.`);
+    say(box.querySelector('[data-result]'), `Hướng remote về bộ điều khiển iNIX và bấm nút "${buttonName(button)}" trong 30 giây.`);
   };
 }
 

@@ -48,7 +48,7 @@ function mentions(a, key, val) {
 // ---------- trang chủ ----------
 
 const CATS = [['all', 'Tất cả', 'rooms'], ['light', 'Chiếu sáng', 'bulb'], ['security', 'An ninh', 'shield'], ['climate', 'Khí hậu', 'snow'],
-  ['curtain', 'Rèm cửa', 'curtain'], ['media', 'Giải trí', 'speaker'], ['energy', 'Điện năng', 'bolt'], ['sensor', 'Bo iNIX', 'chip'], ['other', 'Khác', 'plug']];
+  ['curtain', 'Rèm cửa', 'curtain'], ['media', 'Giải trí', 'speaker'], ['energy', 'Điện năng', 'bolt'], ['sensor', 'Bộ điều khiển', 'chip'], ['other', 'Khác', 'plug']];
 
 function greeting() {
   const h = new Date().getHours();
@@ -179,18 +179,18 @@ const AQ_LABEL = { ...AQ_SHORT, nhiet_do: 'Nhiệt độ', do_am: 'Độ ẩm', 
 function aqCard(key, value, href) {
   const lv = level(key, value);
   const v = key === 'nhiet_do' ? nf.format(Math.round(value * 10) / 10) : nf.format(Math.round(value));
-  return `<button class="aq ${lv || 'plain'}" data-go="${esc(href)}">
-    <span class="aq-top"><span class="aq-ic">${I[AQ_ICON[key] || 'wind']}</span>${lv ? `<span class="aq-pill">${AQ_WORD[lv]}</span>` : ''}</span>
-    <span class="aq-k">${esc(AQ_LABEL[key] || READINGS[key].label)}</span>
-    <b>${esc(v)}<small>${esc(READINGS[key].unit)}</small></b>
+  const label = AQ_LABEL[key] || READINGS[key].label;
+  return `<button class="aq ${lv || 'plain'}" data-go="${esc(href)}" aria-label="${esc(`${label} ${v} ${READINGS[key].unit}${lv ? `, ${AQ_WORD[lv]}` : ''}`)}">
+    <span class="aq-top"><span class="aq-ic">${I[AQ_ICON[key] || 'wind']}</span><b>${esc(v)}<small>${esc(READINGS[key].unit)}</small></b></span>
+    <span class="aq-k">${esc(label)}</span>
     <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" data-spark="${esc(key)}" aria-hidden="true"></svg></button>`;
 }
 // AQI ngoài trời: thang màu 0–200 với vạch vị trí hiện tại.
 function aqiCard(aqi, href) {
   const lv = aqi <= 50 ? 'good' : aqi <= 100 ? 'fair' : 'bad';
-  return `<button class="aq ${lv}" data-go="${esc(href)}">
-    <span class="aq-top"><span class="aq-ic">${I.sun}</span><span class="aq-pill">${AQ_WORD[lv]}</span></span>
-    <span class="aq-k">Ngoài trời (AQI)</span><b>${esc(nf.format(aqi))}</b>
+  return `<button class="aq ${lv}" data-go="${esc(href)}" aria-label="${esc(`Ngoài trời, chỉ số AQI ${aqi}, ${AQ_WORD[lv]}`)}">
+    <span class="aq-top"><span class="aq-ic">${I.sun}</span><b>${esc(nf.format(aqi))}</b></span>
+    <span class="aq-k">Ngoài trời (AQI)</span>
     <span class="aq-scale"><i style="left:${Math.min(100, Math.max(0, aqi / 2))}%"></i></span></button>`;
 }
 function airCards(env, weather) {
@@ -344,7 +344,7 @@ function viewAdd() {
   ${mode === 'auto' ? `
     <div class="radar"><div class="core">${I.search}</div></div>
     <p class="center" id="scanmsg">Đang dò thiết bị…</p>
-    <p class="small muted center">Điện thoại tìm bo iNIX mới qua Bluetooth; các bo iNIX trong nhà tìm thiết bị Wi-Fi, Bluetooth quanh chúng.</p>
+    <p class="small muted center">Đang tìm thiết bị mới trong nhà. Bật thiết bị và để gần điện thoại.</p>
     <ul class="list" id="found" hidden></ul>
     <div class="actions stack"><button class="primary wide" data-go="#/devices/add/qr">${I.qr} Quét mã QR trên nhãn</button><button class="wide" id="rescan">${I.auto} Dò lại</button></div>`
   : `
@@ -352,7 +352,7 @@ function viewAdd() {
     <div class="kinds"><button data-go="#/devices/add/qr">${I.chip}<span>Bộ cảm biến iNIX</span><small>Quét mã QR</small></button></div>
     ${groups.map(([g, l]) => `<h2>${l}</h2><div class="kinds">${Object.entries(KINDS).filter(([, k]) => k.group === g).map(([key, k]) => `<button data-kind="${key}" class="${S.support.things ? '' : 'soon-off'}">${I[k.icon]}<span>${k.label}</span></button>`).join('')}</div>`).join('')}
     <h2>Kết nối khác</h2>
-    <ul class="list"><li class="go" data-kind="camera"><span class="lead">${I.cam}</span><div class="grow"><h3>Camera IP</h3><span class="tag">ONVIF hoặc RTSP, qua bo iNIX trong nhà</span></div><span class="chev">${I.chev}</span></li>
+    <ul class="list"><li class="go" data-kind="camera"><span class="lead">${I.cam}</span><div class="grow"><h3>Camera IP</h3><span class="tag">Camera trong mạng nhà (ONVIF, RTSP)</span></div><span class="chev">${I.chev}</span></li>
       <li class="go" data-go="#/more/tuya"><span class="lead">${I.link}</span><div class="grow"><h3>Tuya / Smart Life</h3><span class="tag">Đưa thiết bị từ app Smart Life sang iNIX</span></div><span class="chev">${I.chev}</span></li></ul>`}`;
   $app.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { haptic('select'); S.addMode = b.dataset.mode; viewAdd(); }));
   $app.querySelectorAll('[data-kind]').forEach((b) => (b.onclick = () => {
@@ -534,11 +534,11 @@ function viewAddThing(kind) {
       <label for="tname">Tên</label><input id="tname" required maxlength="64" placeholder="Ví dụ: ${esc(k.label)} phòng khách" value="${esc(name)}">
       <label for="troom">Phòng</label>${roomSelect('troom', room ? Number(room) : null)}
       <label for="tlink">Kết nối</label><select id="tlink">${Object.keys(PROTOS).map((l) => option(l, LINKS[l], st.link)).join('')}${option('', 'Không kết nối (thiết bị ảo để thử)', st.link)}</select>
-      ${st.link ? `<label for="tvia">Qua bo iNIX</label><select id="tvia">${S.devices.map((d) => option(d.id, `${devName(d)}${d.online ? '' : ' (mất kết nối)'}`, st.via)).join('')}</select>
+      ${st.link ? `<label for="tvia">Điều khiển qua</label><select id="tvia">${S.devices.map((d) => option(d.id, `${devName(d)}${d.online ? '' : ' (mất kết nối)'}`, st.via)).join('')}</select>
         <label for="tproto">Giao thức</label><select id="tproto">${PROTOS[st.link].map(([v, l]) => option(v, l, st.protocol)).join('')}</select>
         ${fields.map((f) => f === 'freq' ? `<label for="c-freq">${FIELD_LABEL.freq}</label><select id="c-freq" data-cfg="freq">${[315, 433, 868].map((v) => option(v, `${v} MHz`, st.cfg.freq ?? 433)).join('')}</select>`
           : `<label for="c-${f}">${FIELD_LABEL[f]}</label><input id="c-${f}" data-cfg="${f}" ${['password', 'local_key'].includes(f) ? 'type="password"' : NUM_FIELDS.includes(f) ? 'type="number" inputmode="numeric"' : ''} autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(st.cfg[f] ?? '')}">`).join('')}
-        ${st.link === 'ir' || st.link === 'rf' ? '<p class="small muted">Thêm xong, vào trang thiết bị → "Học nút mới" và bấm từng nút trên remote cũ hướng vào bo.</p>' : ''}
+        ${st.link === 'ir' || st.link === 'rf' ? '<p class="small muted">Thêm xong, vào trang thiết bị → "Học nút mới" và bấm từng nút trên remote cũ, hướng về bộ điều khiển iNIX.</p>' : ''}
         ${fields.some((f) => ['password', 'local_key'].includes(f)) ? '<p class="small muted">Mật khẩu và local key được máy chủ lưu mã hoá, không gửi lại về app.</p>' : ''}` : ''}
       <div class="actions"><button class="primary wide">Thêm vào ${esc(S.home.name)}</button></div><p class="result" data-result></p>
     </form>`;
@@ -552,7 +552,7 @@ function viewAddThing(kind) {
       const out = $app.querySelector('[data-result]');
       const body = { kind, name: $('tname').value.trim(), room_id: $('troom').value ? Number($('troom').value) : null };
       if (st.link) {
-        if (!st.via) return say(out, 'Nhà chưa có bo iNIX để làm cầu nối.', 'err');
+        if (!st.via) return say(out, 'Nhà chưa có bộ điều khiển iNIX để kết nối thiết bị này.', 'err');
         const config = { protocol: st.protocol };
         for (const f of fields) {
           const v = String(st.cfg[f] ?? '').trim();
@@ -621,10 +621,10 @@ function drawScan() {
   const phoneRows = sc.phone.map(({ name, rssi }) => {
     const d = mine(name);
     return `<li class="go" data-go="${d ? `#/dev/${esc(encodeURIComponent(d.id))}` : '#/devices/add/qr'}"><span class="lead">${I.chip}</span>
-      <div class="grow"><h3>${esc(d ? devName(d) : name)}</h3><span class="tag">${d ? 'Đã có trong nhà' : 'Bo iNIX mới · quét mã QR để thêm'} · sóng ${num(rssi, -100) > -65 ? 'mạnh' : num(rssi, -100) > -80 ? 'khá' : 'yếu'}</span></div><span class="chev">${I.chev}</span></li>`;
+      <div class="grow"><h3>${esc(d ? devName(d) : name)}</h3><span class="tag">${d ? 'Đã có trong nhà' : 'Thiết bị iNIX mới · Quét mã QR để thêm'}</span></div><span class="chev">${I.chev}</span></li>`;
   });
   const hubRows = sc.items.map((it, i) => `<li class="go" data-found="${i}"><span class="lead">${I[KINDS[it.kind]?.icon || 'plug']}</span>
-    <div class="grow"><h3>${esc(it.name || it.uid)}</h3><span class="tag">${esc([KINDS[it.kind]?.label, LINKS[it.link], it.brand].filter(Boolean).join(' · '))}${known.has(it.uid) ? ' · đã có trong nhà' : ''}</span></div><span class="chev">${I.chev}</span></li>`);
+    <div class="grow"><h3>${esc(it.name || it.uid)}</h3><span class="tag">${esc([KINDS[it.kind]?.label, it.brand && it.brand[0].toUpperCase() + it.brand.slice(1)].filter(Boolean).join(' · '))}${known.has(it.uid) ? ' · đã có trong nhà' : ''}</span></div><span class="chev">${I.chev}</span></li>`);
   const n = phoneRows.length + hubRows.length;
   document.getElementById('scanmsg').textContent = busy
     ? `Đang dò…${n ? ` đã thấy ${n} thiết bị` : ''}`
@@ -670,7 +670,7 @@ async function viewTuya() {
   <p class="muted">Chọn thiết bị muốn đưa vào ${esc(S.home.name)}.</p>
   <ul class="list">${list.map((d) => `<li><span class="lead">${I[KINDS[d.kind]?.icon || 'plug']}</span><div class="grow"><h3>${esc(d.name)}</h3><span class="tag">${esc([KINDS[d.kind]?.label || d.kind, LINKS[d.link], d.room_hint].filter(Boolean).join(' · '))}</span></div>
     ${d.imported ? '<span class="tag">Đã thêm</span>' : `<input type="checkbox" class="pick" data-tuya="${esc(d.id)}" checked aria-label="Chọn ${esc(d.name)}">`}</li>`).join('') || '<li class="muted">Tài khoản chưa có thiết bị.</li>'}</ul>
-  ${can(MANAGE) ? `<label for="tvia">Qua bo iNIX</label><select id="tvia">${S.devices.map((d) => option(d.id, devName(d), hubs()[0]?.id)).join('')}</select>
+  ${can(MANAGE) ? `<label for="tvia">Điều khiển qua</label><select id="tvia">${S.devices.map((d) => option(d.id, devName(d), hubs()[0]?.id)).join('')}</select>
     <label for="troom">Xếp vào phòng (để trống: theo gợi ý)</label>${roomSelect('troom', null)}
     <div class="actions"><button class="primary wide" id="import">Thêm thiết bị đã chọn</button></div>` : '<p class="small muted">Chủ nhà, quản trị hoặc thợ lắp mới thêm được thiết bị.</p>'}
   <p class="center"><button class="link danger" id="unlink">Gỡ liên kết Smart Life</button></p>`;
@@ -852,7 +852,7 @@ async function viewSchedule(head, seed, filter) {
   if (b) b.onclick = () => { S.ruleSeed = seed; nav('#/auto/rule/new/time'); };
 }
 
-const ACTS = [['scene', 'Chạy kịch bản'], ['thing', 'Điều khiển thiết bị'], ['device', 'Lệnh máy lạnh qua bo'], ['notify', 'Gửi thông báo']];
+const ACTS = [['scene', 'Chạy kịch bản'], ['thing', 'Điều khiển thiết bị'], ['device', 'Máy lạnh (hồng ngoại)'], ['notify', 'Gửi thông báo']];
 const LEVELS = [['info', 'Thông tin'], ['warn', 'Cảnh báo'], ['urgent', 'Khẩn cấp']];
 const actType = (a) => (a.scene != null ? 'scene' : a.notify != null ? 'notify' : a.thing != null ? 'thing' : 'device');
 // Thiết bị đặt được trạng thái; khách/thợ lắp không đưa khoá, cổng, cửa cuốn vào tự động hoá (máy chủ trả 403).
@@ -925,7 +925,7 @@ async function viewRuleEdit(id, type) {
     const body = k === 'scene' ? `<select data-af="${i}" data-k="scene" aria-label="Kịch bản">${(S.scenes || []).map((sc) => option(sc.id, sc.name, a.scene)).join('')}</select>`
       : k === 'thing' ? `<select data-af="${i}" data-k="thing" aria-label="Thiết bị">${ctlThings().map((x) => option(x.id, x.name, a.thing)).join('')}</select>
           <select data-af="${i}" data-k="set" aria-label="Việc">${setOptions(findThing(a.thing)).map(([v, l]) => option(v, l, JSON.stringify(a.set))).join('')}</select>`
-      : k === 'device' ? `<select data-af="${i}" data-k="device" aria-label="Bo">${S.devices.map((d) => option(d.id, devName(d), a.device)).join('')}</select>
+      : k === 'device' ? `<select data-af="${i}" data-k="device" aria-label="Bộ điều khiển">${S.devices.map((d) => option(d.id, devName(d), a.device)).join('')}</select>
           <select data-af="${i}" data-k="code" aria-label="Lệnh máy lạnh">${AC_CODES.map(([c, l]) => option(c, l, a.args?.code)).join('')}</select>`
       : `<input data-af="${i}" data-k="notify" maxlength="200" placeholder="Ví dụ: Phát hiện rò nước ở bếp" value="${esc(a.notify)}" aria-label="Nội dung thông báo">
           <select data-af="${i}" data-k="level" aria-label="Mức thông báo">${LEVELS.map(([v, l]) => option(v, l, a.level || 'info')).join('')}</select>`;
