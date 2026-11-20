@@ -50,10 +50,6 @@ function mentions(a, key, val) {
 const CATS = [['all', 'Tất cả', 'rooms'], ['light', 'Chiếu sáng', 'bulb'], ['security', 'An ninh', 'shield'], ['climate', 'Khí hậu', 'snow'],
   ['curtain', 'Rèm cửa', 'curtain'], ['media', 'Giải trí', 'speaker'], ['energy', 'Điện năng', 'bolt'], ['sensor', 'Bộ điều khiển', 'chip'], ['other', 'Khác', 'plug']];
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 11 ? 'Chào buổi sáng' : h < 13 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
-}
 const myName = () => S.me?.name || (S.me?.email || '').split('@')[0] || phoneText(S.me?.phone) || 'bạn';
 
 async function viewHome() {
@@ -71,7 +67,7 @@ async function viewHome() {
   <section class="homehero" style="background-image:url(img/home.jpg)">
     <header class="greet">
       <span class="avatar" aria-hidden="true">${esc(myName().slice(0, 1).toUpperCase())}</span>
-      <div class="grow"><span>${greeting()},</span><b>${esc(myName())}</b></div>
+      <div class="grow"><b>${esc(myName())}</b></div>
       ${liveBadge()}
       <button class="iconbtn" data-go="#/ai" aria-label="Trợ lý iNIX">${I.spark}</button>
       <button class="iconbtn" id="addmenu" aria-label="Thêm">${I.plus}</button>
@@ -79,7 +75,6 @@ async function viewHome() {
     </header>
     <button class="homesel" id="homesel" aria-label="Đổi nhà, đang ở ${esc(h.name)}"><h1>${esc(h.name)}</h1>${I.down}</button>
     <button class="hero-env" data-go="#/more/env" aria-label="Môi trường trong nhà">
-      <p>Trong nhà${weather ? ` · ngoài trời ${deg(weather.temp)}` : ''}</p>
       <div class="hero-stats"><span>${I.thermo}<b>${deg(env.nhiet_do)}</b></span><span>${I.drop}<b>${env.do_am == null ? '–' : `${nf.format(Math.round(env.do_am))}%`}</b></span><span>${I.wind}<b>${esc({ good: 'Tốt', fair: 'Vừa', bad: 'Kém', '': '–' }[airLevel(env)])}</b></span></div>
     </button>
   </section>
@@ -94,7 +89,7 @@ async function viewHome() {
   </div><div class="home-quick">
   ${quickSection(scenes)}
   </div><div class="home-rooms">
-  ${h.rooms.length ? `<div class="row between"><h2>Phòng</h2><button class="link" data-go="#/rooms">Xem tất cả</button></div>
+  ${h.rooms.length ? `<div class="row between"><h2>Phòng</h2></div>
   <div class="hscroll rooms-strip">${h.rooms.map(roomCard).join('')}</div>` : ''}
   </div></div>`;
   document.getElementById('homesel').onclick = pickHome;
@@ -153,7 +148,7 @@ async function viewActivity(before) {
 }
 
 // Thẻ chất lượng không khí (trung bình các bo đang kết nối) + AQI ngoài trời; chạm mở trang Môi trường.
-const AQ_SHORT = { co2: 'CO₂', pm25: 'Bụi mịn PM2.5', pm10: 'Bụi PM10', voc: 'Khí hữu cơ VOC', nox: 'Khí NOx' };
+const AQ_SHORT = { co2: 'CO₂', pm25: 'PM2.5', pm10: 'PM10', voc: 'VOC', nox: 'NOx' };
 const AQ_ICON = { co2: 'cloud', pm25: 'dust', pm10: 'dust', voc: 'leaf', nox: 'wind', nhiet_do: 'thermo', do_am: 'drop', lux: 'sun' };
 const AQ_WORD = { good: 'Tốt', fair: 'Trung bình', bad: 'Kém' };
 const AQ_LABEL = { ...AQ_SHORT, nhiet_do: 'Nhiệt độ', do_am: 'Độ ẩm', lux: 'Ánh sáng' };
@@ -194,7 +189,7 @@ function airCards(env, weather, room) {
   const cards = Object.keys(AQ_SHORT).filter((k) => env[k] != null).map((k) => aqCard(k, env[k], '#/more/env', room));
   const aqi = num(weather?.aqi);
   if (aqi != null) cards.push(aqiCard(aqi, '#/more/env', weather));
-  return cards.length ? `<div class="row between"><h2>Không khí</h2><button class="link" data-go="#/more/env">Chi tiết</button></div><div class="hscroll aqs">${cards.join('')}</div>` : '';
+  return cards.length ? `<div class="row between"><h2>Không khí</h2></div><div class="hscroll aqs">${cards.join('')}</div>` : '';
 }
 
 // Biểu đồ 24 giờ cho các thẻ đang hiện: lịch sử của bo đầu tiên có số đo đó, gộp còn ~24 điểm, giữ 10 phút.
@@ -244,7 +239,7 @@ function drawSpark(el, pts) {
 // Thao tác nhanh (Trang chủ; chi tiết phòng: kịch bản có điều khiển thiết bị trong phòng). room: id phòng hoặc bỏ trống.
 function quickSection(scenes, room) {
   if (room != null && !scenes.length) return '';
-  return `<div class="row between"><h2>Thao tác nhanh</h2><button class="link" data-go="#/auto">Kịch bản</button></div>
+  return `<div class="row between"><h2>Thao tác nhanh</h2></div>
   ${scenes.length ? `<div class="quick hscroll">${scenes.slice(0, 8).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>`
     : `<p class="empty">Chưa có kịch bản.${can(MANAGE) ? ' <button class="link" data-go="#/auto/scene/new">Tạo kịch bản</button>' : ''}</p>`}`;
 }
@@ -288,9 +283,9 @@ function catBody(cat, cats, all = items()) {
   // "Tất cả": thiết bị yêu thích (ghim qua menu ⋮) ở trên, rồi các thiết bị còn lại (không lặp lại ô đã ở Yêu thích).
   const fav = cat === 'all' ? all.filter((i) => isFav(i.key)) : [];
   const shown = cat === 'all' ? all.filter((i) => !fav.includes(i)) : all.filter((i) => i.group === cat);
-  if (fav.length && !shown.length) return `<div class="row between"><h2>Yêu thích</h2><button class="link" data-go="#/devices">Danh sách</button></div>${strip(fav)}`;
-  return `${fav.length ? `<div class="row between"><h2>Yêu thích</h2><button class="link" data-go="#/devices">Danh sách</button></div>${strip(fav)}` : ''}
-  <div class="row between"><h2>${cat === 'all' ? 'Tất cả thiết bị' : esc((cats.find(([k]) => k === cat) || [, ''])[1])}</h2>${fav.length ? '' : '<button class="link" data-go="#/devices">Danh sách</button>'}</div>
+  if (fav.length && !shown.length) return `<div class="row between"><h2>Yêu thích</h2></div>${strip(fav)}`;
+  return `${fav.length ? `<div class="row between"><h2>Yêu thích</h2></div>${strip(fav)}` : ''}
+  <div class="row between"><h2>${cat === 'all' ? 'Tất cả thiết bị' : esc((cats.find(([k]) => k === cat) || [, ''])[1])}</h2></div>
   ${shown.length ? strip(shown) : `<p class="empty">${all.length ? 'Chưa có thiết bị nhóm này.' : 'Chưa có thiết bị.'}
     ${can(MANAGE) ? `<br><button class="link" data-go="#/devices/add">Thêm thiết bị</button>` : ''}</p>`}`;
 }

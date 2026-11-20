@@ -148,8 +148,9 @@ function thingArt(t) {
 const busyThings = new Set();
 
 function tile(it) {
-  // Ô không có dòng trạng thái ở đáy (màu và biểu tượng đã cho biết); mất kết nối thì thay tên phòng bằng chữ đỏ.
-  const head = `<div class="tile-head"><div><h3>${esc(it.name)}</h3>${it.online ? `<span>${esc(roomName(it.room))}</span>` : '<span class="lostx">Mất kết nối</span>'}</div>
+  // Ô gọn: chỉ tên thiết bị (tên thường đã có phòng), không dòng trạng thái (màu và biểu tượng đã cho biết); mất kết nối thì
+  // có dòng chữ đỏ.
+  const head = `<div class="tile-head"><div><h3>${esc(it.name)}</h3>${it.online ? '' : '<span class="lostx">Mất kết nối</span>'}</div>
     <button class="kebab" data-menu="${esc(it.key)}" aria-label="Tuỳ chọn cho ${esc(it.name)}">${I.dots}</button></div>`;
   if (it.t) {
     const t = it.t;

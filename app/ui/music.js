@@ -35,7 +35,7 @@ function localZones() {
     room: t.room_id, thing: t.id, local: true, state: t.online === false ? 'stopped' : isOn(t) ? 'playing' : 'paused',
     volume: Math.max(0, Math.min(100, Math.round(num(t.state?.volume, 0)))), source: mstr(t.state?.source), device: t.name,
     shuffle: false, repeat: 'off',
-    track: { id: `t${t.id}`, uri: '', title: t.name, artist: SOURCES[t.state?.source] || '', album: '', duration: null, art: false, liked: false },
+    track: { id: `t${t.id}`, uri: '', title: t.name, artist: '', album: '', duration: null, art: false, liked: false },
     position: 0, at: Date.now() / 1000,
   }));
 }
@@ -85,7 +85,7 @@ function musicSlot(room) {
 function musicSection(room = null) {
   const html = musicSlot(room);
   if (!html && !(spotify() && room == null)) return '';
-  return `<div class="row between"><h2>Nhạc</h2><button class="link" data-go="#/music">Thư viện</button></div>
+  return `<div class="row between"><h2>Nhạc</h2>${spotify() ? '<button class="link" data-go="#/music">Thư viện</button>' : ''}</div>
     <div data-mslot="${esc(room ?? '')}">${html || '<p class="empty">Chưa có loa trong nhà.</p>'}</div>`;
 }
 
