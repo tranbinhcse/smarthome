@@ -171,6 +171,10 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   lạnh; mở/khoá cửa (vẫn hỏi Face ID); chạy kịch bản; hỏi nhiệt độ, độ ẩm, không khí, thiết bị đang bật. Mic: nút đọc chính
   tả của bàn phím iOS/Android. Phép thử: `node tests/ai-intent.js ui` (quét mọi từ chỉ loại + câu thường gặp).
 - Thao tác nhanh: Trang chủ (màn rộng: đầu cột phải) và chi tiết phòng (kịch bản có điều khiển thiết bị trong phòng).
+- Ảnh nhà / ảnh phòng (API §12, feat/cloud d14bbd7): chọn ở form Thêm/Sửa phòng, khi tạo nhà, hoặc Khác → Nhà của tôi
+  (chọn xong lưu luôn). App cắt giữa khung 16:10 (tối đa 1600×1000) và nén JPEG ≤ 500 KB, gửi `POST …/photo {image}`;
+  `photo` (số phiên bản) trên nhà/phòng là khoá bộ nhớ đệm; SSE `photo` đổi ảnh ngay ở máy khác. Máy chủ chưa có route thì
+  ảnh chỉ nằm trên máy đó (localStorage). Chế độ sáng không có ảnh riêng: Trang chủ dùng ảnh nhà ban ngày `img/home-day.jpg`.
 - Cảnh báo nổi bật (thẻ đỏ nhấp nháy, kèm lời khuyên): rò gas, khói, rò nước luôn hiện; cửa mở và chuyển động chỉ khi đang
   bật an ninh; CO₂ cao là nhắc nhở màu vàng. Hiện ở Trang chủ, chi tiết phòng, bảng điều khiển; ô phòng có viền đỏ.
   Chạm thẻ mở tấm chi tiết của thiết bị. Trạng thái đổi qua SSE thì trang vẽ lại ngay.
