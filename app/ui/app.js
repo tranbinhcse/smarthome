@@ -112,7 +112,9 @@ async function api(method, path, body) {
   }
   return r;
 }
-const errOf = (r) => r.body?.error || `Máy chủ báo lỗi ${r.status}.`;
+const errOf = (r) => r.body?.error || (r.status === 429 ? 'Thử quá nhiều lần. Chờ khoảng 15 phút rồi thử lại.' : `Máy chủ báo lỗi ${r.status}.`);
+// Khoá Bluetooth của bo chỉ cấp cho chủ nhà, quản trị, thành viên (khách và thợ lắp nhận 403).
+const bleAllowed = () => ['owner', 'admin', 'member'].includes(S.home?.role);
 const msgOf = (e) => (typeof e === 'string' ? e : e?.message || JSON.stringify(e));
 
 function fmt(key, v) {
@@ -279,7 +281,7 @@ async function command(d, action, args, out) {
   }
   if (r.status === 409) {
     say(out, `${devName(d)} đang mất kết nối Internet.`, 'err');
-    if (await ask(`${devName(d)} đang mất kết nối Internet. Gửi lệnh qua Bluetooth? Bạn cần ở gần thiết bị.`, { ok: 'Gửi qua Bluetooth' })) {
+    if (bleAllowed() && await ask(`${devName(d)} đang mất kết nối Internet. Gửi lệnh qua Bluetooth? Bạn cần ở gần thiết bị.`, { ok: 'Gửi qua Bluetooth' })) {
       say(out, 'Đang tìm thiết bị qua Bluetooth…');
       try {
         const ack = await invoke('ble_command', { device: d.id, action, args });

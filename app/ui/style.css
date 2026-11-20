@@ -322,6 +322,8 @@ button.hero { width: 100%; border: 0; padding: 0; text-align: left; min-height: 
 .hero-stats b { font-size: 20px; font-weight: 600; color: #fff; }
 .notice { display: flex; align-items: center; gap: 10px; width: 100%; border-radius: 14px; background: color-mix(in srgb, var(--fair) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--fair) 35%, var(--line)); color: var(--ink); margin: 8px 0; text-align: left; }
 .notice span { flex: 1; }
+.notice.hubpick { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+.notice.hubpick p { margin: 0; }
 .notice .ico { color: var(--fair); }
 p.notice { padding: 10px 14px; }
 .alarm { display: flex; align-items: center; gap: 8px; cursor: pointer; }

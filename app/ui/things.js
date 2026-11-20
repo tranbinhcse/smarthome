@@ -34,7 +34,9 @@ const KINDS = {
 };
 const GROUPS = [['light', 'Chiếu sáng', 'bulb'], ['climate', 'Khí hậu', 'snow'], ['curtain', 'Rèm cửa', 'curtain'], ['media', 'Giải trí', 'speaker'],
   ['security', 'An ninh & Camera', 'shield'], ['energy', 'Điện năng', 'bolt'], ['sensor', 'Bộ điều khiển', 'chip'], ['other', 'Khác', 'plug']];
-const LINKS = { wifi: 'Wi-Fi', ble: 'Bluetooth', ir: 'Hồng ngoại', rf: 'Sóng RF', zigbee: 'Zigbee', matter: 'Matter', rs485: 'RS485' };
+const LINKS = { wifi: 'Wi-Fi', ble: 'Bluetooth', ir: 'Hồng ngoại', rf: 'Sóng RF', zigbee: 'Zigbee', matter: 'Matter', rs485: 'RS485', cloud: 'Smart Life' };
+// Thiết bị cần bo nhưng bo đã bị gỡ khỏi nhà (via_device null, không ảo, không qua Smart Life): máy chủ trả 409 khi điều khiển.
+const unbound = (t) => !t.via_device && !t.virtual && !!t.link && t.link !== 'cloud';
 const T_AC_MODES = [['cool', 'Làm mát', 'snow'], ['heat', 'Sưởi', 'sun'], ['dry', 'Hút ẩm', 'drop'], ['fan', 'Quạt', 'fan'], ['auto', 'Tự động', 'auto']];
 const T_FANS = [['1', 'Gió 1'], ['2', 'Gió 2'], ['3', 'Gió 3'], ['auto', 'Tự động']];
 const SPEEDS = [['1', 'Tốc độ 1'], ['2', 'Tốc độ 2'], ['3', 'Tốc độ 3']];
@@ -228,6 +230,8 @@ function setFav(key, on) {
 // ---------- điều khiển ----------
 
 function setError(t, r) {
+  if (r.status === 409 && unbound(t)) return 'Thiết bị chưa gắn bộ điều khiển iNIX. Chọn bộ điều khiển ở trang thiết bị.';
+  if (r.status === 409 && t.link === 'cloud') return errOf(r);
   if (r.status === 409) return viaIr(t) ? 'Bộ điều khiển iNIX đang mất kết nối, hoặc nút này chưa được học.' : 'Bộ điều khiển iNIX của thiết bị này đang mất kết nối.';
   if (r.status === 403) return 'Bạn không có quyền điều khiển thiết bị này.';
   return errOf(r);
@@ -368,11 +372,35 @@ async function viewThing(t, tab) {
   if (tab === 'usage') return viewUsage(head, t);
   if (tab === 'settings') return viewThingSettings(head, t);
   $app.innerHTML = `${head}<div data-thing="${esc(t.id)}" class="thing">
-    ${t.online === false ? '<p class="notice">Thiết bị đang mất kết nối; lệnh sẽ không tới được.</p>' : ''}
+    ${unbound(t) ? hubPick(t) : t.online === false ? '<p class="notice">Thiết bị đang mất kết nối; lệnh sẽ không tới được.</p>' : ''}
     ${mayControl(t) ? '' : '<p class="notice">Khách và thợ lắp xem được trạng thái nhưng không điều khiển khoá cửa, cổng, cửa cuốn.</p>'}
     ${thingControl(t)}<div id="codes"></div></div>`;
   if (t.kind === 'camera') loadSnapshot(t);
   if (viaIr(t) && mayControl(t)) loadCodes(t);
+  bindHubPick(t);
+}
+
+// Bo của thiết bị đã bị gỡ: chọn bo khác (PATCH things/{id} {via_device, link}); khách/thành viên chỉ thấy thông báo.
+function hubPick(t) {
+  const boards = S.devices.filter((d) => d.online);
+  if (!can(MANAGE) || !boards.length) return '<p class="notice">Thiết bị chưa gắn bộ điều khiển iNIX nên chưa điều khiển được. Nhờ chủ nhà chọn bộ điều khiển.</p>';
+  return `<div class="notice hubpick"><p>Thiết bị chưa gắn bộ điều khiển iNIX. Chọn bộ điều khiển để dùng lại:</p>
+    <select id="hubsel">${boards.map((d) => `<option value="${esc(d.id)}">${esc(devName(d))}</option>`).join('')}</select>
+    <button class="primary wide" id="hubsave">Gắn vào bộ điều khiển này</button></div>`;
+}
+function bindHubPick(t) {
+  const btn = document.getElementById('hubsave');
+  if (!btn) return;
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const r = await api('PATCH', `/v1/homes/${S.home.id}/things/${t.id}`, { via_device: document.getElementById('hubsel').value, link: t.link }).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+    btn.disabled = false;
+    if (![200, 204].includes(r.status)) return toast(errOf(r));
+    await ensureHome(S.home.id, true);
+    haptic('success');
+    toast('Đã gắn bộ điều khiển.');
+    route();
+  };
 }
 
 function thingControl(t) {
@@ -471,8 +499,8 @@ function loadSnapshot(t) {
     if (label) show(null, label);
   };
   const at = (ts) => `ảnh lúc ${new Date(num(ts, Date.now())).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`;
-  // Camera ảo (không qua bo, như nhà mẫu): máy chủ chỉ có ảnh mẫu, live luôn false. Lấy một lần, không hỏi tiếp.
-  if (!t.via_device) {
+  // Camera ảo (cờ virtual của máy chủ): chỉ có ảnh mẫu, live luôn false. Lấy một lần, không hỏi tiếp.
+  if (t.virtual) {
     if (btn) btn.hidden = true;
     api('GET', `/v1/homes/${S.home.id}/things/${t.id}/live`).then((r) => {
       if (box.isConnected) show(IMG_RE.test(r?.body?.image || '') ? r.body.image : null, r?.status === 200 && r.body?.image ? at(r.body.ts).replace('ảnh', 'Ảnh') : 'Camera chưa có ảnh.');
