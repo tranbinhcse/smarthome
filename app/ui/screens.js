@@ -69,7 +69,7 @@ async function viewHome() {
   const fire = S.devices.filter(smoke);
   const lost = all.filter((i) => !i.online).length;
   const askNotify = isPhone() && pref('notify-ask', '') !== 'done';
-  $app.innerHTML = `
+  $app.innerHTML = `<div class="home-cols"><div class="home-a">
   <section class="homehero" style="background-image:url(img/home.jpg)">
     <header class="greet">
       <span class="avatar" aria-hidden="true">${esc(myName().slice(0, 1).toUpperCase())}</span>
@@ -89,15 +89,19 @@ async function viewHome() {
   ${lost ? `<button class="notice" data-go="#/devices/offline">${I.alert}<span>${lost} thiết bị mất kết nối</span>${I.chev}</button>` : ''}
   ${askNotify ? `<div class="panel ask"><span class="lead">${I.bell}</span><div class="grow"><h3>Nhận cảnh báo ngay trên máy</h3><span class="tag">Khói, rò nước, cửa mở khi vắng nhà.</span></div>
     <div class="row"><button class="link" id="nlater">Để sau</button><button class="primary" id="non">Bật</button></div></div>` : ''}
+  </div><div class="home-b">
   <div class="cats hscroll" role="tablist">${cats.map(([k, l, ic]) => `<button class="cat" role="tab" aria-selected="${k === cat}" data-cat="${k}">${I[ic]}<span>${l}</span></button>`).join('')}</div>
   <div class="row between"><h2>${cat === 'all' ? 'Thiết bị yêu thích' : esc(cats.find(([k]) => k === cat)[1])}</h2><button class="link" data-go="#/devices">Xem tất cả</button></div>
   ${shown.length ? tiles(shown) : `<p class="empty">${all.length ? (cat === 'all' ? 'Chạm ⋮ trên một thiết bị để thêm vào yêu thích.' : 'Chưa có thiết bị nhóm này.') : 'Nhà chưa có thiết bị.'}
     ${can(MANAGE) ? `<br><button class="link" data-go="#/devices/add">Thêm thiết bị</button>` : ''}</p>`}
+  </div><div class="home-quick">
   <div class="row between"><h2>Thao tác nhanh</h2><button class="link" data-go="#/auto">Kịch bản</button></div>
   ${scenes.length ? `<div class="quick">${scenes.slice(0, 8).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>`
     : `<p class="empty">Chưa có kịch bản.${can(MANAGE) ? ' <button class="link" data-go="#/auto/scene/new">Tạo kịch bản</button>' : ''}</p>`}
+  </div><div class="home-rooms">
   ${h.rooms.length ? `<div class="row between"><h2>Phòng</h2><button class="link" data-go="#/rooms">Xem tất cả</button></div>
-  <div class="hscroll rooms-strip">${h.rooms.map(roomCard).join('')}</div>` : ''}`;
+  <div class="hscroll rooms-strip">${h.rooms.map(roomCard).join('')}</div>` : ''}
+  </div></div>`;
   document.getElementById('homesel').onclick = pickHome;
   document.getElementById('addmenu').onclick = addMenu;
   $app.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { haptic('select'); S.homeCat = b.dataset.cat; viewHome(); }));
@@ -1126,6 +1130,8 @@ function viewMore() {
     ${li('#/more/energy', 'bolt', 'Năng lượng')}
     ${li('#/alerts', 'bell', 'Thông báo của nhà')}
     ${can(HISTORY) ? li('#/more/activity', 'log', 'Nhật ký hoạt động') : ''}</ul>
+  <h2>Bảng điều khiển</h2><ul class="list">
+    ${li('#/panel', 'rooms', 'Mở bảng điều khiển', 'Cho iPad gắn tường: đồng hồ, thời tiết, an ninh, thiết bị, kịch bản, camera; màn hình luôn sáng')}</ul>
   <h2>Cài đặt</h2><ul class="list">
     ${li('#/more/theme', 'palette', 'Giao diện', `${(ACCENTS.find((a) => a[0] === pref('accent', ACCENTS[0][0])) || ['', 'Tuỳ chọn'])[1]} · ${MODES.find((m) => m[0] === pref('mode', 'dark'))[1]}`, `<span class="swatch mini" style="background:${esc(pref('accent', ACCENTS[0][0]))}"></span>`)}
     ${li('#/more/notify', 'bell', 'Cảnh báo trên máy')}
@@ -1230,4 +1236,95 @@ async function viewNotify() {
     b.setAttribute('aria-checked', on);
     haptic('select');
   }));
+}
+
+// ---------- bảng điều khiển (iPad gắn tường làm trung tâm) ----------
+
+const DOW = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+function clockText() {
+  const d = new Date();
+  return { time: d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }), date: `${DOW[d.getDay()]}, ${d.getDate()} tháng ${d.getMonth() + 1}` };
+}
+let panelClock = null;
+// Toàn màn hình, không thanh tab; màn hình luôn sáng; thoát phải xác nhận bằng mã máy / Face ID.
+async function viewPanel() {
+  const h = S.home;
+  const [scenes, weather] = await Promise.all([S.scenes || loadScenes().catch(() => []), loadWeather()]);
+  if (S.home !== h) return;
+  setPref('panel', '1');
+  document.body.classList.add('panelmode');
+  invoke('keep_awake', { on: true }).catch(() => {});
+  const env = envOf(S.devices);
+  const room = S.panelRoom ?? 'fav';
+  const all = items();
+  const shown = room === 'fav' ? all.filter((i) => isFav(i.key)) : all.filter((i) => i.room === room);
+  const cams = S.things.filter((t) => t.kind === 'camera');
+  const fire = S.devices.filter(smoke);
+  const c = clockText();
+  const armed = !!S.home.armed;
+  $app.innerHTML = `<div class="pwrap">
+  <aside class="pside">
+    <div class="pclock"><b id="ptime">${c.time}</b><span id="pdate">${c.date}</span><span class="tag">${esc(h.name)}</span></div>
+    <button class="pweather" data-go-panel="#/more/env">
+      <span>${I.thermo}<b>${deg(env.nhiet_do)}</b><small>Trong nhà</small></span>
+      <span>${I.drop}<b>${env.do_am == null ? '–' : `${Math.round(env.do_am)}%`}</b><small>Độ ẩm</small></span>
+      ${weather ? `<span>${I.sun}<b>${deg(weather.temp)}</b><small>Ngoài trời</small></span>` : ''}
+    </button>
+    ${airCards(env, weather).replace(/<div class="row between">.*?<\/div>/s, '')}
+    ${fire.map((d) => `<div class="alarm">${I.flame} Phát hiện khói: ${esc(devName(d))}</div>`).join('')}
+    ${can(HISTORY) ? `<button class="parm${armed ? ' on' : ''}" id="parm">${I.shield}<span>${armed ? 'Đang bật an ninh' : 'An ninh đang tắt'}<small>${armed ? 'Chạm để tắt' : 'Chạm để bật khi ra khỏi nhà'}</small></span></button>` : ''}
+    <button class="link small pexit" id="pexit">${I.logout} Thoát bảng điều khiển</button>
+  </aside>
+  <section class="pmain">
+    <div class="hscroll prooms">${[['fav', 'Yêu thích']].concat(h.rooms.map((r) => [r.id, r.name])).map(([k, l]) => `<button class="chip" aria-pressed="${k === room}" data-proom="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+    ${shown.length ? tiles(shown) : '<p class="empty">Chưa có thiết bị ở đây.</p>'}
+    ${scenes.length ? `<h2>Kịch bản</h2><div class="quick">${scenes.slice(0, 12).map((sc) => `<button data-quick="${esc(sc.id)}">${icon(sc.icon)}<span>${esc(sc.name)}</span></button>`).join('')}</div>` : ''}
+    ${cams.length ? `<h2>Camera</h2><div class="grid cams">${cams.map((t) => `<button class="camcard" data-cam="${esc(t.id)}" data-panelcam="t:${esc(t.id)}">${I.cam}<span>${esc(t.name)}</span><small>${esc(roomName(t.room_id))}</small></button>`).join('')}</div>` : ''}
+  </section></div>`;
+  clearInterval(panelClock);
+  panelClock = setInterval(() => {
+    if (!document.getElementById('ptime')) return clearInterval(panelClock);
+    const n = clockText();
+    document.getElementById('ptime').textContent = n.time;
+    document.getElementById('pdate').textContent = n.date;
+  }, 15000);
+  $app.querySelectorAll('[data-proom]').forEach((b) => (b.onclick = () => { haptic('select'); S.panelRoom = b.dataset.proom === 'fav' ? 'fav' : Number(b.dataset.proom); viewPanel(); }));
+  $app.querySelectorAll('[data-quick]').forEach((b) => (b.onclick = () => runScene(scenes.find((x) => String(x.id) === b.dataset.quick), null, b)));
+  $app.querySelectorAll('[data-panelcam]').forEach((b) => (b.onclick = () => openSheet(b.dataset.panelcam)));
+  $app.querySelectorAll('[data-go-panel]').forEach((b) => (b.onclick = () => openEnvSheet()));
+  const arm = document.getElementById('parm');
+  if (arm) arm.onclick = async () => {
+    if (armed && !(await confirmUser('Tắt chế độ an ninh'))) return;
+    const r = await api('POST', `/v1/homes/${h.id}/security`, { armed: !armed });
+    if (![200, 204].includes(r.status)) return toast(errOf(r));
+    S.home.armed = !armed;
+    haptic('success');
+    viewPanel();
+  };
+  document.getElementById('pexit').onclick = async () => {
+    if (!(await confirmUser('Thoát bảng điều khiển'))) return;
+    exitPanel();
+    nav('#/', { replace: true });
+  };
+}
+function exitPanel() {
+  setPref('panel', '0');
+  clearInterval(panelClock);
+  document.body.classList.remove('panelmode');
+  invoke('keep_awake', { on: false }).catch(() => {});
+}
+// Bảng điều khiển: chạm thời tiết mở số đo trong nhà dạng tấm (không rời bảng).
+function openEnvSheet() {
+  const env = envOf(S.devices);
+  closeSheet(true);
+  const box = document.createElement('div');
+  box.className = 'modal dwrap';
+  box.innerHTML = `<section class="dsheet" role="dialog" aria-modal="true" aria-label="Môi trường trong nhà" data-key="env">
+    <div class="grab" aria-hidden="true"></div>
+    <header class="dhead"><div class="grow"><h2>Môi trường trong nhà</h2><span class="tag">${esc(airWord(env))}</span></div><button class="iconbtn cancel" aria-label="Đóng">${I.x}</button></header>
+    <div class="readings">${Object.keys(env).map((k) => `<div class="reading"><div class="k">${level(k, env[k]) ? `<span class="lv ${level(k, env[k])}"></span>` : ''}${esc(READINGS[k].label)}</div><div class="v">${nf.format(Math.round(env[k] * 10) / 10)}<small>${READINGS[k].unit}</small></div></div>`).join('')}</div>
+  </section>`;
+  document.body.append(box);
+  requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('open')));
+  box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('.cancel')) closeSheet(); });
 }

@@ -270,7 +270,7 @@ function isLive() {
   const p = seg();
   if (document.querySelector('.modal') || document.activeElement?.matches('input, select, textarea')) return false;
   return !p.length || (p[0] === 'rooms' && p[1] && !p[2]) || (p[0] === 'dev' && !p[2]) || p[0] === 'devices' && !p[1]
-    || (p[0] === 'thing') || (p[0] === 'more' && ['env', 'security'].includes(p[1]));
+    || (p[0] === 'thing') || p[0] === 'panel' || (p[0] === 'more' && ['env', 'security'].includes(p[1]));
 }
 
 async function route() {
@@ -282,6 +282,8 @@ async function route() {
     if (!S.logged || p[0] === 'login') { shell(false); return viewLogin(); }
     if (p[0] === 'account') { shell(true); return await viewAccount(); }
     if (!(await ensureCurrent())) { shell(false); return viewWelcome(); }
+    if (p[0] === 'panel') { shell(false); return await viewPanel(); }
+    if (document.body.classList.contains('panelmode')) exitPanel();
     shell(true);
     const [a, b, c, d] = p;
     if (!a) return viewHome();
@@ -567,6 +569,7 @@ addEventListener('scroll', () => document.body.classList.toggle('scrolled', wind
 // Quay lại app sau khi để nền: luồng sự kiện có thể đã đứt, số đo cũ → tải lại.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S.home) return;
+  if (document.body.classList.contains('panelmode')) invoke('keep_awake', { on: true }).catch(() => {});
   if (S.stream !== 'open') refresh();
   checkPresence();
 });
@@ -581,7 +584,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyThe
   S.config = s;
   S.server = s.server;
   await T.event.listen('cloud-event', (e) => onEvent(e.payload));
-  const start = !location.hash || location.hash === '#/login' ? (S.logged ? '#/' : '#/login') : location.hash;
+  const start = !location.hash || location.hash === '#/login' ? (S.logged ? (pref('panel', '0') === '1' ? '#/panel' : '#/') : '#/login') : location.hash;
   stack.push(start);
   if (start !== location.hash) { replacing = true; location.replace(start); } else route();
 })();

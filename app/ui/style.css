@@ -718,3 +718,54 @@ main.ghost.settle > *, main.paging.settle > * { transition: transform .22s cubic
 main.head-in > :is(.top, .greet, .homesel, .utabs, .seg, .search) { animation: head-in .2s ease-out; }
 @keyframes head-in { from { opacity: 0; } }
 /* Trang chủ: ảnh nhà là nội dung (trượt theo), lời chào nằm trong ảnh nên trượt cùng ảnh. */
+
+/* ---------- iPad 7–10 inch: Trang chủ hai cột khi nằm ngang ---------- */
+.home-cols { display: flex; flex-direction: column; }
+.home-a, .home-b, .home-quick, .home-rooms { display: contents; }
+@media (min-width: 1000px) {
+  .home-cols { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-areas: "a b" "quick b" "rooms rooms"; gap: 0 24px; align-items: start; }
+  .home-a, .home-b, .home-quick, .home-rooms { display: block; min-width: 0; }
+  .home-a { grid-area: a; } .home-b { grid-area: b; } .home-quick { grid-area: quick; } .home-rooms { grid-area: rooms; }
+  .home-a .homehero { min-height: 300px; }
+  .home-quick .quick { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-b .tiles { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+  .home-b .cats { margin-top: 16px; }
+  .home-rooms .rooms-strip .room { flex-basis: 30%; }
+}
+
+/* ---------- Bảng điều khiển (iPad gắn tường) ---------- */
+body.panelmode main { max-width: none; padding-top: calc(env(safe-area-inset-top) + 12px); }
+body.panelmode .kebab, body.panelmode .dsheet [data-full] { display: none; }
+.pwrap { display: grid; gap: 20px; }
+.pside { display: grid; gap: 14px; align-content: start; }
+.pclock b { display: block; font-size: 72px; font-weight: 300; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.pclock span { display: block; font-size: 19px; margin-top: 6px; }
+.pclock .tag { font-size: 14px; margin-top: 2px; }
+.pweather { display: flex; gap: 10px; justify-content: space-between; text-align: left; border-radius: 20px; padding: 14px; background: var(--surface); }
+.pweather span { display: grid; grid-template-columns: auto auto; column-gap: 6px; align-items: center; }
+.pweather .ico { grid-row: span 2; color: var(--accent); }
+.pweather b { font-size: 22px; font-weight: 600; }
+.pweather small { color: var(--muted); font-size: 12px; }
+.pside .aqs { flex-wrap: wrap; overflow: visible; }
+.pside .aq { flex: 1 1 130px; }
+.parm { display: flex; align-items: center; gap: 14px; text-align: left; padding: 16px; border-radius: 20px; min-height: 76px; background: var(--surface); }
+.parm .ico { width: 34px; height: 34px; color: var(--muted); }
+.parm span { display: grid; font-weight: 650; font-size: 17px; }
+.parm small { font-weight: 400; color: var(--muted); font-size: 13px; }
+.parm.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.parm.on .ico, .parm.on small { color: inherit; }
+.pexit { justify-self: start; display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.pmain .prooms { margin-top: 0; }
+.pmain .chip { min-height: 46px; padding: 10px 20px; font-size: 16px; }
+.pmain .tiles { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.pmain .quick { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.pmain .quick button { min-height: 96px; }
+@media (min-width: 900px) {
+  .pwrap { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 28px; }
+  .pside { position: sticky; top: calc(env(safe-area-inset-top) + 12px); max-height: calc(100vh - 24px); overflow-y: auto; }
+}
+@media (max-width: 899px) {
+  .pside { grid-template-columns: 1fr 1fr; align-items: center; }
+  .pside > .aqs, .pside > .alarm, .pside > .parm, .pside > .pexit { grid-column: 1 / -1; }
+  .pclock b { font-size: 56px; }
+}

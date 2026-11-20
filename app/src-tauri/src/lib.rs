@@ -413,6 +413,24 @@ async fn ble_provision(device: String, setup_code: String, ssid: String, passwor
     r.map(|_| Value::Null)
 }
 
+/// Bảng điều khiển (iPad gắn tường): giữ màn hình luôn sáng khi đang mở, trả lại bình thường khi thoát.
+#[tauri::command]
+fn keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    app.run_on_main_thread(move || unsafe {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        let ui: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+        if !ui.is_null() {
+            let _: () = msg_send![ui, setIdleTimerDisabled: on];
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "ios"))]
+    let _ = (app, on);
+    Ok(())
+}
+
 /// Bo iNIX quanh máy qua Bluetooth: `[{name, rssi}]`.
 #[tauri::command]
 async fn ble_scan() -> Out {
@@ -551,7 +569,8 @@ pub fn run() {
             ble_command,
             ble_provision,
             ble_scan,
-            confirm
+            confirm,
+            keep_awake
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được app");

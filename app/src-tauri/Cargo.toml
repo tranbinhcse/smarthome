@@ -43,6 +43,8 @@ apple-native-keyring-store = { version = "1", features = ["protected"] }
 tauri-plugin-siwa = "=1.0.0"
 # Thông báo đẩy APNs: mã thiết bị gửi lên máy chủ (POST /v1/me/push-tokens). Đã đọc mã nguồn 0.1.4: chỉ đăng ký APNs, không gọi mạng.
 tauri-plugin-mobile-push = "=0.1.4"
+# Bảng điều khiển gắn tường: tắt tự khoá màn hình (UIApplication.idleTimerDisabled).
+objc2 = "0.6"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "1"

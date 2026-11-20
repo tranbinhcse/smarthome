@@ -652,6 +652,7 @@ function drawSheet() {
   const sh = document.querySelector('.dsheet');
   if (!sh) return;
   const key = sh.dataset.key;
+  if (key === 'env') return;
   const body = sh.querySelector('.dbody');
   const t = key.startsWith('t:') ? findThing(Number(key.slice(2))) : null;
   if (t) {
