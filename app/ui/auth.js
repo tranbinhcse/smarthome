@@ -19,14 +19,34 @@ const keepId = (id) => { try { localStorage.setItem('last-id', id); } catch {} }
 const phoneText = (p) => (p && /^\+84\d{9}$/.test(p) ? `0${p.slice(3, 6)} ${p.slice(6, 9)} ${p.slice(9)}` : p || '');
 const idBody = (id) => (id.includes('@') ? { email: id.trim() } : { phone: id.trim() });
 
-// Gọi một route đăng nhập qua lõi; thành công thì vào danh sách nhà.
+// Tên cách mở khoá của máy: Face ID, Touch ID hoặc vân tay (Android).
+function bioName() {
+  const t = S.config.biometric_type;
+  if (t === 3) return 'Face ID';
+  if (t === 2) return isApple() ? 'Touch ID' : 'vân tay';
+  return isApple() ? 'Face ID' : 'vân tay';
+}
+
+// Gọi một route đăng nhập qua lõi; thành công thì (nếu ghi nhớ) mời bật Face ID rồi vào danh sách nhà.
 async function signIn(path, body, id) {
-  const r = await invoke('auth', { path, body });
+  const remember = S.remember !== false;
+  const r = await invoke('auth', { path, body, remember });
   if (r.status !== 200) throw new Error(errOf(r));
   if (id) keepId(id);
   S.logged = true;
   S.locked = false;
   S.homes = null;
+  S.config = await invoke('session');
+  if (remember && S.config.biometric_available && !S.config.biometric
+      && (await ask(`Lần sau đăng nhập bằng ${bioName()}, không cần gõ mật khẩu?`, { ok: `Dùng ${bioName()}` }))) {
+    try {
+      await invoke('biometric_set', { on: true });
+      S.config.biometric = true;
+      toast(`Đã bật đăng nhập bằng ${bioName()}.`);
+    } catch (e) {
+      if (!/cancel|huỷ/i.test(msgOf(e))) toast(msgOf(e));
+    }
+  }
   go('#/homes');
 }
 
@@ -76,6 +96,7 @@ function viewLogin(mode = 'phone', phone = '') {
     <p class="muted">Một tài khoản cho mọi ngôi nhà của bạn.</p>
     <div class="tabs" role="tablist"><button role="tab" data-mode="phone" aria-selected="${tab === 'phone'}">Số điện thoại</button><button role="tab" data-mode="email" aria-selected="${tab === 'email'}">Email</button></div>
     <form id="auth">${forms[mode]}</form>
+    ${mode === 'phone' ? '' : `<label class="check" style="margin-top:12px"><input type="checkbox" id="remember"${S.remember === false ? '' : ' checked'}> Ghi nhớ đăng nhập</label>`}
     <p class="alt-title small muted">Hoặc đăng nhập bằng</p>
     <div class="logos">
       ${Object.keys(PROVIDERS).map((p) => `<button class="logo${SSO_READY ? '' : ' soon-off'}" data-oauth="${p}" aria-label="Đăng nhập bằng ${PROVIDERS[p]}${SSO_READY ? '' : ' (sắp có)'}">${LOGOS[p]}</button>`).join('')}
@@ -84,6 +105,7 @@ function viewLogin(mode = 'phone', phone = '') {
     <p class="switch small muted">Máy chủ: <button class="link small" id="server">${esc(S.server)}</button></p>
   </section>`;
   const $ = (id) => document.getElementById(id);
+  if ($('remember')) $('remember').onchange = (e) => (S.remember = e.target.checked);
   $app.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => viewLogin(b.dataset.mode)));
   if ($('toreg')) $('toreg').onclick = () => viewLogin('register');
   if ($('tologin')) $('tologin').onclick = () => viewLogin('email');
@@ -172,9 +194,9 @@ function viewLock() {
   $app.innerHTML = `
   <section class="auth">
     <img class="brandmark" src="icon.svg" alt="">
-    <h1>iNIX đang khoá</h1>
-    <p class="muted">Mở bằng Face ID hoặc vân tay.</p>
-    <div class="actions"><button class="primary wide" id="unlock">Mở khoá</button></div>
+    <h1>Đăng nhập iNIX</h1>
+    <p class="muted">Chào mừng trở lại${lastId() ? `, ${esc(lastId().includes('@') ? lastId() : phoneText(lastId().replace(/^0/, '+84')))}` : ''}.</p>
+    <div class="actions"><button class="primary wide" id="unlock">Đăng nhập bằng ${bioName()}</button></div>
     <p class="switch"><button class="link" id="other">Đăng nhập tài khoản khác</button></p>
   </section>`;
   const unlock = document.getElementById('unlock');
@@ -219,8 +241,8 @@ async function viewAccount() {
   <p class="small muted">Đăng nhập bằng Face ID, vân tay hoặc khoá màn hình thay cho mật khẩu.</p>
   <ul class="list">${(keys.body.passkeys || []).map((k) => `<li><div class="grow"><h3>${esc(k.name || 'Passkey')}</h3><span class="tag">Tạo ${dt(k.created)}${k.last_used ? ` · dùng gần nhất ${dt(k.last_used)}` : ''}</span></div><button class="link danger" data-pkdel="${esc(k.id)}">Xoá</button></li>`).join('') || '<li class="muted">Chưa có passkey.</li>'}</ul>
   <div class="actions"><button id="pkadd">Tạo passkey trên máy này</button></div>
-  ${s.biometric_available ? `<h2>Khoá app</h2>
-  <label class="check"><input type="checkbox" id="bio" ${s.biometric ? 'checked' : ''}> Mở app bằng Face ID / vân tay</label>` : ''}
+  ${s.biometric_available ? `<h2>Đăng nhập nhanh</h2>
+  <label class="check"><input type="checkbox" id="bio" ${s.biometric ? 'checked' : ''}> Đăng nhập bằng ${bioName()} khi mở app</label>` : ''}
   <h2>Phiên đăng nhập</h2>
   <button class="danger" id="out">Đăng xuất</button>`;
   const again = () => viewAccount().catch((e) => toast(msgOf(e)));
@@ -274,7 +296,8 @@ async function viewAccount() {
   if (bio) bio.onchange = async () => {
     try {
       await invoke('biometric_set', { on: bio.checked });
-      toast(bio.checked ? 'Lần sau mở app sẽ cần Face ID / vân tay.' : 'Đã tắt khoá app.');
+      S.config.biometric = bio.checked;
+      toast(bio.checked ? `Lần sau mở app sẽ đăng nhập bằng ${bioName()}.` : `Đã tắt đăng nhập bằng ${bioName()}.`);
     } catch (e) {
       bio.checked = !bio.checked;
       if (!/cancel|huỷ/i.test(msgOf(e))) toast(msgOf(e));

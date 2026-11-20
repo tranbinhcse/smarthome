@@ -124,10 +124,11 @@ fn reply((status, body): cloud::Reply) -> Value {
 async fn session(app: tauri::AppHandle, core: State<'_, Core>) -> Result<Value, String> {
     let c = core.cloud();
     let locked = core.locked.load(Ordering::SeqCst);
-    let available = core.vault && blocking(move || Ok(bio::available(&app))).await?;
+    let (available, kind) = blocking(move || Ok(bio::status(&app))).await?;
+    let available = core.vault && available;
     let google = if cfg!(target_os = "ios") { option_env!("INIX_GOOGLE_IOS_CLIENT_ID") } else { option_env!("INIX_GOOGLE_WEB_CLIENT_ID") };
     Ok(json!({"server": c.base, "logged_in": c.token.is_some() || locked, "vault": core.vault,
-              "locked": locked, "biometric": core.bio_file.exists(), "biometric_available": available,
+              "locked": locked, "biometric": core.bio_file.exists(), "biometric_available": available, "biometric_type": kind,
               "google_client_id": google, "rp_origin": format!("https://{RP_ID}")}))
 }
 
@@ -190,22 +191,29 @@ fn set_server(core: State<'_, Core>, url: String) -> Out {
 }
 
 /// Mọi cách đăng nhập/đăng ký qua máy chủ (mật khẩu, OTP, Google, Apple, passkey): có phiên thì lõi cất token.
+/// `remember` = false: phiên chỉ sống tới khi tắt app (không ghi vào kho khoá, xoá phiên đã nhớ trước đó).
 #[tauri::command]
-async fn auth(core: State<'_, Core>, path: String, body: Value) -> Out {
+async fn auth(core: State<'_, Core>, path: String, body: Value, remember: Option<bool>) -> Out {
     if !cloud::auth_allowed(&path) {
         return Err("đường dẫn không được phép".into());
     }
     let r = core.cloud().auth(&path, &body).await?;
-    Ok(signed_in(&core, r))
+    Ok(signed_in(&core, r, remember.unwrap_or(true)))
 }
 
-fn signed_in(core: &Core, r: Result<(String, Value), cloud::Reply>) -> Value {
+fn signed_in(core: &Core, r: Result<(String, Value), cloud::Reply>, remember: bool) -> Value {
     match r {
         Ok((token, body)) => {
             if core.vault {
                 vault_del(BLE_KEYS); // khoá Bluetooth của tài khoản trước không còn giá trị
             }
-            core.set_token(Some(token));
+            if remember {
+                core.set_token(Some(token));
+            } else {
+                core.set_token(None); // xoá phiên đã nhớ (kho khoá thường hoặc mục sinh trắc)
+                let _ = std::fs::remove_file(&core.bio_file);
+                core.cloud.lock().unwrap().token = Some(token);
+            }
             core.locked.store(false, Ordering::SeqCst); // vừa chứng minh bằng thông tin đăng nhập
             json!({"status": 200, "body": body})
         }
@@ -237,7 +245,7 @@ async fn zalo_finish(core: State<'_, Core>, callback: String, link: bool) -> Out
         return Ok(reply(core.open()?.request("POST", "/v1/me/identities/zalo", Some(&body)).await?));
     }
     let r = core.cloud().auth("/v1/auth/oauth/zalo", &body).await?;
-    Ok(signed_in(&core, r))
+    Ok(signed_in(&core, r, true))
 }
 
 #[tauri::command]
@@ -392,8 +400,9 @@ mod bio {
         if e.to_lowercase().contains("cancel") { "đã huỷ".into() } else { format!("sinh trắc học: {e}") }
     }
 
-    pub fn available(app: &tauri::AppHandle) -> bool {
-        app.biometry().status().map(|s| s.is_available).unwrap_or(false)
+    /// (dùng được không, kiểu: 1 tự chọn (Android), 2 Touch ID, 3 Face ID)
+    pub fn status(app: &tauri::AppHandle) -> (bool, u8) {
+        app.biometry().status().map(|s| (s.is_available, s.biometry_type as u8)).unwrap_or((false, 0))
     }
 
     pub fn confirm(app: &tauri::AppHandle, reason: &str) -> Result<(), String> {
@@ -419,8 +428,8 @@ mod bio {
 #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "macos")))]
 mod bio {
     const NO: &str = "máy này không hỗ trợ mở khoá bằng sinh trắc học";
-    pub fn available(_: &tauri::AppHandle) -> bool {
-        false
+    pub fn status(_: &tauri::AppHandle) -> (bool, u8) {
+        (false, 0)
     }
     pub fn confirm(_: &tauri::AppHandle, _: &str) -> Result<(), String> {
         Err(NO.into())
