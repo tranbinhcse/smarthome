@@ -731,7 +731,8 @@ function viewAddThing(kind) {
 const SCAN_LINKS = ['wifi', 'ble'];
 function scanAll() {
   const here = location.hash;
-  const boards = hubs();
+  // Bo giả lập của máy chủ thử (firmware "sim-…") trả danh sách mẫu: không nhờ chúng dò, màn dò chỉ có thiết bị thật.
+  const boards = hubs().filter((d) => !String(d.fw || '').startsWith('sim-'));
   const sc = { here, at: Date.now(), phone: [], phoneDone: false, lan: [], lanDone: false, items: [], pending: new Set(boards.flatMap((d) => SCAN_LINKS.map((l) => `${d.id}:${l}`))) };
   S.scan = sc;
   haptic('light');
@@ -865,7 +866,7 @@ async function viewTuya() {
     // Liên kết thật (API §13): Mã người dùng Smart Life → máy chủ trả ảnh QR → quét bằng app Smart Life → app hỏi trạng
     // thái mỗi 2 giây tới khi "linked" / "expired". Máy chủ chạy thử (demo) liên kết ngay, không có QR.
     $app.innerHTML = `${head}<div class="devhead"><div class="pic">${I.link}</div></div>
-    <p class="muted center">Đăng nhập Smart Life một lần, chọn thiết bị, iNIX tự xếp vào phòng.${st.body.demo ? ' (Máy chủ đang chạy thử với thiết bị mẫu.)' : ''}</p>
+    <p class="muted center">Thiết bị Tuya chỉ điều khiển được bằng khoá do Tuya cấp khi ghép. Liên kết tài khoản Smart Life một lần; từ sau chạm thiết bị Tuya trong màn dò là vào thẳng danh sách để thêm.${st.body.demo ? ' (Máy chủ đang chạy thử với thiết bị mẫu.)' : ''}</p>
     <form id="tlink" class="panel"><label for="tcode">Mã người dùng Smart Life</label>
       <input id="tcode" required maxlength="64" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Ví dụ: aB3dE9">
       <p class="small muted">Trong app Smart Life: Tôi → Cài đặt → Tài khoản và bảo mật → Mã người dùng.</p>
