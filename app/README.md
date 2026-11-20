@@ -174,8 +174,10 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
 - Thao tác nhanh: Trang chủ (màn rộng: đầu cột phải) và chi tiết phòng (kịch bản có điều khiển thiết bị trong phòng).
 - Thêm camera dò được (Hikvision, Dahua): chỉ hỏi tài khoản (mặc định admin) và mật khẩu; "Kết nối thử" chạy trên điện thoại
   (`cam_test`, `src-tauri/src/cam.rs`: Digest RFC 2617 + ảnh ISAPI/`snapshot.cgi`), sai mật khẩu báo số lần còn thử trước khi
-  camera khoá; thấy hình mới hiện Tên/Phòng/Lưu. Xem camera: ảnh qua máy chủ; xem trực tiếp chờ máy chủ + bo (API §14), app
-  không còn chép link RTSP.
+  camera khoá; thấy hình mới hiện Tên/Phòng/Lưu. Xem camera qua máy chủ (API §14, feat/cloud 946f232): mở trang
+  camera là xem trực tiếp, hỏi `GET …/live` ~3 lần/giây (máy chủ nhờ hub đẩy khung hình), "● Trực tiếp" / "Đang kết nối camera…";
+  Tạm dừng / Xem tiếp; dừng khi rời trang, chờ khi app chạy nền, tự dừng sau 5 phút. Máy chủ chưa có /live: chỉ ảnh chụp. SSE
+  `snapshot` làm mới ảnh nhỏ. App không còn chép link RTSP.
 - Màn Thêm thiết bị → Dò: chỉ chính điện thoại dò (máy chủ ở xa không biết trong nhà có gì), hai nguồn: (1) mạng nhà (`lan_scan`, `src-tauri/src/lan.rs`): thử TCP
   mọi địa chỉ /24 của Wi-Fi (bỏ 4G/VPN) trên cổng 6668 Tuya, 6053 ESPHome, 8000 Hikvision, 37777 Dahua, 554 RTSP, 80 + `/shelly`
   Shelly, khoảng 8 giây (iOS cấm multicast/broadcast khi chưa có quyền riêng của Apple nên không dùng ONVIF WS-Discovery/mDNS);

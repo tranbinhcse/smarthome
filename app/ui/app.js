@@ -564,6 +564,12 @@ function onEvent(e) {
   } else if (e.type === 'security') {
     if (S.home) S.home.armed = !!e.armed;
     if (isLive()) route();
+  } else if (e.type === 'snapshot') {
+    // Ảnh chụp mới của camera (API §14): bỏ ảnh nhớ để ảnh nhỏ ở danh sách tải lại.
+    const id = idNum(e.thing);
+    snaps.delete(id);
+    document.querySelectorAll(`[data-cam="${id}"]`).forEach((el) => el.classList.remove('shot'));
+    camThumbs();
   } else if (e.type === 'photo') {
     // Ảnh nhà (room null) hoặc phòng vừa đổi ở máy khác: đổi số phiên bản rồi vẽ lại, fillPhotos tải ảnh mới.
     const o = e.room == null ? S.home : S.home?.rooms.find((r) => r.id === idNum(e.room));

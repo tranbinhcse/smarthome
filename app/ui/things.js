@@ -427,7 +427,7 @@ function thingControl(t) {
       return `<div class="camview" id="snap">${I.cam}<p>Đang tải ảnh…</p></div>
         <div class="ptiles">${mayControl(t) ? `<button class="ptile${s.on !== false ? ' on' : ''}" data-set="${set({ on: s.on === false })}">${I.eye}<span>Ghi hình<b>${s.on === false ? 'Đang tắt' : 'Đang bật'}</b></span></button>` : ''}
 </div>
-        <button class="wide" id="resnap">${I.auto} Chụp lại</button>`;
+        <button class="wide" id="resnap">${I.pause} Tạm dừng</button>`;
     case 'climate_sensor':
       return `<div class="stage">${ring(nf.format(raw.temp ?? 0), '°C', 'Nhiệt độ', (num(raw.temp, 10) - 10) / 30)}</div>
         <div class="ptiles">${tileOf('drop', 'Độ ẩm', `${nf.format(num(raw.humidity, 0))}%`)}${battery}</div>`;
@@ -447,16 +447,52 @@ function thingControl(t) {
   }
 }
 
-// Ảnh chụp camera qua máy chủ (lõi trả {image: data:…}). Xem trực tiếp qua máy chủ: chờ máy chủ và bo (API §14).
-async function loadSnapshot(t) {
-  const box = document.getElementById('snap');
-  const r = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/snapshot`).catch(() => null);
-  if (!box || !showing(t)) return;
-  if (r?.status === 200 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.body?.image || '')) {
-    box.innerHTML = `<img alt="Ảnh chụp ${esc(t.name)}" src="${r.body.image}"><span class="camtime">${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</span>`;
-  } else box.innerHTML = `${I.cam}<p>${esc(r?.status === 404 ? 'Camera chưa có ảnh.' : r ? errOf(r) : 'Không tải được ảnh.')}</p>`;
-  const again = document.getElementById('resnap');
-  if (again) again.onclick = () => { haptic('light'); loadSnapshot(t); };
+// Camera qua máy chủ (API §14): mở là xem trực tiếp, hỏi …/live khoảng 3 lần/giây (máy chủ nhờ hub đẩy khung hình); live false
+// thì giữ ảnh mới nhất kèm "Đang kết nối…". Rời trang hay đóng tấm thì dừng; app chạy nền thì chờ; quá 5 phút thì dừng cho đỡ
+// tốn dữ liệu. Máy chủ cũ chưa có /live (404/405): chỉ lấy ảnh chụp.
+let camRun = 0;
+const IMG_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+function loadSnapshot(t) {
+  const box = document.getElementById('snap'), btn = document.getElementById('resnap');
+  if (!box) return;
+  const run = ++camRun, until = Date.now() + 5 * 60000;
+  const show = (img, label) => {
+    if (!box.querySelector('img')) {
+      if (!img) return void (box.innerHTML = `${I.cam}<p>${esc(label)}</p>`);
+      box.innerHTML = `<img alt="Camera ${esc(t.name)}"><span class="camtime"></span>`;
+    }
+    if (img) box.querySelector('img').src = img;
+    box.querySelector('.camtime').textContent = label;
+  };
+  const stop = (label) => {
+    if (run === camRun) camRun++;
+    if (btn) btn.innerHTML = `${I.play} Xem trực tiếp`;
+    if (label) show(null, label);
+  };
+  if (btn) {
+    btn.innerHTML = `${I.pause} Tạm dừng`;
+    btn.onclick = () => { haptic('light'); if (run === camRun) stop('Đã tạm dừng'); else loadSnapshot(t); };
+  }
+  (async () => {
+    while (run === camRun && box.isConnected && showing(t)) {
+      if (Date.now() > until) return stop('Đã dừng sau 5 phút');
+      if (document.hidden) { await wait(1000); continue; }
+      const t0 = Date.now();
+      const r = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/live`).catch(() => null);
+      if (run !== camRun || !box.isConnected) return;
+      if (r?.status === 403) return stop('Bạn không có quyền xem camera này.');
+      if ([404, 405].includes(r?.status)) {
+        const s = await api('GET', `/v1/homes/${S.home.id}/things/${t.id}/snapshot`).catch(() => null);
+        if (btn) btn.hidden = true;
+        return show(IMG_RE.test(s?.body?.image || '') ? s.body.image : null, s?.status === 200 ? new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : 'Camera chưa có ảnh.');
+      }
+      if (r?.status === 409) show(null, 'Camera đang mất kết nối');
+      else if (r?.status === 200) show(IMG_RE.test(r.body?.image || '') ? r.body.image : null, r.body?.live ? '● Trực tiếp' : 'Đang kết nối camera…');
+      else show(null, 'Không tải được hình, đang thử lại…');
+      await wait(Math.max(0, 333 - (Date.now() - t0)));
+    }
+  })();
 }
 
 // Nút đã học của thiết bị hồng ngoại/RF: bấm; chủ nhà, quản trị, thợ lắp học thêm.
