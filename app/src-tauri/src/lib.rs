@@ -14,6 +14,10 @@ use cloud::Cloud;
 
 const SERVICE: &str = "vn.inix.smarthome";
 const TOKEN: &str = "session";
+/// Mục Keychain/Keystore chứa phiên khi bật Face ID / vân tay. PHẢI khác `TOKEN`: cùng service + account thì cất vào mục
+/// sinh trắc sẽ ghi đè mục phiên thường, rồi `vault_del(TOKEN)` xoá luôn mục vừa cất (lần mở sau: Keychain -25300,
+/// app bắt đăng nhập lại mãi).
+const BIO_NAME: &str = "session-biometric";
 const BLE_KEYS: &str = "ble-keys";
 
 /// Máy chủ mặc định khi chưa đặt: biến `INIX_CLOUD` lúc dịch, không có thì máy chủ thử trên máy phát triển
@@ -450,9 +454,9 @@ async fn confirm(app: tauri::AppHandle, reason: String) -> Result<(), String> {
 mod bio {
     use tauri_plugin_biometry::{AuthOptions, BiometryExt, DataOptions, GetDataOptions, SetDataOptions};
 
-    const DOMAIN: &str = "vn.inix.smarthome";
+    const DOMAIN: &str = super::SERVICE;
     pub const CANCELLED: &str = "đã huỷ";
-    const NAME: &str = "session";
+    const NAME: &str = super::BIO_NAME;
 
     fn err(e: impl std::fmt::Display) -> String {
         let e = e.to_string();
@@ -574,4 +578,14 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được app");
+}
+
+#[cfg(test)]
+mod tests {
+    /// Mục sinh trắc và mục phiên thường phải là hai mục Keychain khác nhau (lỗi "đăng nhập lại mãi", Keychain -25300).
+    #[test]
+    fn biometric_item_differs_from_session_item() {
+        assert_ne!(super::BIO_NAME, super::TOKEN);
+        assert_ne!(super::BIO_NAME, super::BLE_KEYS);
+    }
 }
