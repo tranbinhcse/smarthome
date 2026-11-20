@@ -144,6 +144,20 @@ Theo bốn hình mẫu chủ nhà gửi (bản cuối: nền tối, màu cam). M
   và gọi `POST …/presence` khi đổi trạng thái (không chạy nền khi app đóng).
 - Màn nào máy chủ chưa có route (404/405) thì hiện "sắp có".
 
+## Bảng điều khiển (iPad gắn tường)
+
+Khác → "Mở bảng điều khiển" (`#/panel`): toàn màn hình, không thanh tab; đồng hồ, ngày, nhiệt độ/độ ẩm trong nhà và
+ngoài trời, thẻ không khí, nút an ninh, lọc theo phòng, ô thiết bị, kịch bản, ảnh camera. Màn hình luôn sáng (lệnh
+`keep_awake` → `UIApplication.idleTimerDisabled`), mở app lại thì vào thẳng bảng; thoát cần Face ID hoặc mã máy. Dùng kèm
+Guided Access của iOS (Cài đặt → Trợ năng) để khoá iPad trong app, và một tài khoản vai trò thành viên cho máy chung.
+iPad 7–10 inch: dọc dùng bố cục điện thoại/tablet, ngang (≥ 1000 px) Trang chủ chia hai cột.
+
+## App Store
+
+App Store Connect: "iNIX Smart Home", Apple ID 6837167568, bundle `vn.inix.smarthome`, SKU `inix-smarthome`, ngôn ngữ
+chính Tiếng Việt, đội TINO GROUP (`SRVX3YR33G`). Chưa tải bản dựng nào lên. Thông báo đẩy: app có `aps-environment`
+(development cho bản debug) và gửi mã thiết bị lên `POST /v1/me/push-tokens`; máy chủ cần khoá APNs (.p8) để gửi.
+
 ## Hợp đồng với firmware
 
 Đã ghi vào `cloud/PROTOCOL.md` mục 2 và 5: dịch vụ `esp_local_ctrl` `76750145-8de7-4421-a193-d499dcc3b6ad`
