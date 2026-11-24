@@ -22,18 +22,11 @@ const TOKEN: &str = "session";
 const BIO_NAME: &str = "session-biometric";
 const BLE_KEYS: &str = "ble-keys";
 
-/// Máy chủ mặc định khi chưa đặt: biến `INIX_CLOUD` lúc dịch; không có thì bản phát hành dùng máy chủ công khai, bản
-/// debug dùng máy chủ thử trên máy phát triển (giả lập Android thấy máy chủ ở 10.0.2.2). Bản iOS dịch Rust trong Xcode,
-/// `INIX_CLOUD` không tới được `rustc`, nên bản App Store dựa vào nhánh phát hành này (kiểm: `tests/ipa-server.sh`).
+/// Máy chủ mặc định khi chưa đặt: máy chủ công khai cho mọi bản (debug lẫn phát hành; chủ nhà chạy chính trên VPS, máy chủ
+/// thử trong nhà đã gỡ). `INIX_CLOUD` lúc dịch ghi đè được ở bản máy tính; bản iOS dịch Rust trong Xcode nên không nhận biến
+/// này. Ai cần máy chủ cục bộ thì chạm địa chỉ máy chủ ở màn đăng nhập (ghi `server.txt`). Kiểm IPA: `tests/ipa-server.sh`.
 fn default_server() -> &'static str {
-    const FALLBACK: &str = if cfg!(not(debug_assertions)) {
-        "https://api.inix.vn"
-    } else if cfg!(target_os = "android") {
-        "http://10.0.2.2:8080"
-    } else {
-        "http://127.0.0.1:8080"
-    };
-    option_env!("INIX_CLOUD").unwrap_or(FALLBACK)
+    option_env!("INIX_CLOUD").unwrap_or("https://api.inix.vn")
 }
 
 // ---------- kho khoá ----------

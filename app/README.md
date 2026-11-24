@@ -55,18 +55,16 @@ xcrun devicectl device install app --device <UDID> src-tauri/gen/apple/build/arm
 
 (Lệnh `xcodebuild` đầu có thể báo lỗi ở bước dịch Rust vì chạy ngoài Tauri; chỉ cần bước ký đi qua.)
 
-Bản iOS **không nhận `INIX_CLOUD`**: bước dịch Rust chạy trong Xcode, biến môi trường không tới được `rustc`, nên
-app dùng địa chỉ mặc định. Đặt máy chủ ở màn đăng nhập (chạm vào địa chỉ máy chủ), hoặc ghi sẵn từ máy Mac:
+Máy chủ mặc định của mọi bản (debug lẫn phát hành) là `https://api.inix.vn` (máy chủ thử trong nhà 192.168.1.254 đã gỡ).
+Bản iOS **không nhận `INIX_CLOUD`** (bước dịch Rust chạy trong Xcode, biến môi trường không tới được `rustc`); bản máy tính
+thì `INIX_CLOUD=https://…` lúc dịch ghi đè được. Cần máy chủ khác thì chạm vào địa chỉ máy chủ ở màn đăng nhập (ghi
+`server.txt` trong dữ liệu app). Máy từng trỏ máy chủ cũ thì ghi lại từ máy Mac:
 
 ```bash
-printf 'http://192.168.1.254:8090' > /tmp/server.txt
+printf 'https://api.inix.vn' > /tmp/server.txt
 xcrun devicectl device copy to --device <UDID> --domain-type appDataContainer --domain-identifier vn.inix.smarthome \
   --source /tmp/server.txt --destination "Library/Application Support/vn.inix.smarthome/server.txt"
 ```
-
-Máy chủ mặc định: bản phát hành (`tauri ios build` không `--debug`, bản App Store) dùng `https://api.inix.vn`; bản debug
-dùng `http://127.0.0.1:8080` (giả lập Android: `http://10.0.2.2:8080`). Đổi ở màn đăng nhập (chạm vào địa chỉ máy chủ),
-hoặc đặt `INIX_CLOUD=https://…` lúc dịch (bản iOS không nhận, xem trên).
 
 Bản App Store:
 
