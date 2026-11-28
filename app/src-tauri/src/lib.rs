@@ -420,6 +420,17 @@ async fn ble_provision(device: String, setup_code: String, ssid: String, passwor
     r.map(|_| Value::Null)
 }
 
+/// Ghép màn hình iNIX qua Bluetooth, không cần QR (PROTOCOL.md mục 7): `{id, code, online}`, hoặc `null` khi `name` là
+/// bo cảm biến (đi luồng quét QR). Có `ssid` thì gửi Wi-Fi trong cùng phiên và chờ màn nối.
+#[tauri::command]
+async fn ble_pair(name: String, ssid: Option<String>, password: Option<String>) -> Out {
+    let mut link = ble::Ble::connect(&name, ble::PROV_SERVICE).await?;
+    let wifi = ssid.as_deref().map(|s| (s, password.as_deref().unwrap_or("")));
+    let r = ble::display_pair(&mut link, wifi).await;
+    link.close().await;
+    r.map(Option::unwrap_or_default)
+}
+
 /// Bảng điều khiển (iPad gắn tường): giữ màn hình luôn sáng khi đang mở, trả lại bình thường khi thoát.
 #[tauri::command]
 fn keep_awake(app: tauri::AppHandle, on: bool) -> Result<(), String> {
@@ -596,6 +607,7 @@ pub fn run() {
             ble_read,
             ble_command,
             ble_provision,
+            ble_pair,
             ble_scan,
             lan_scan,
             cam_test,

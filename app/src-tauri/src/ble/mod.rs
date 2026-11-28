@@ -55,9 +55,14 @@ impl Session {
 
     /// Gửi một bản tin đã mã hoá tới `endpoint` và giải mã trả lời.
     pub async fn call<T: Transport, M: Message + Default>(&mut self, t: &mut T, endpoint: &str, req: &impl Message) -> Result<M, String> {
-        let sealed = self.encrypt(&req.encode_to_vec())?;
+        decode(&self.call_raw(t, endpoint, &req.encode_to_vec()).await?)
+    }
+
+    /// Như `call` nhưng bytes vào, bytes ra (endpoint riêng không dùng protobuf, như `inix-pair`).
+    pub async fn call_raw<T: Transport>(&mut self, t: &mut T, endpoint: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+        let sealed = self.encrypt(data)?;
         let reply = t.call(endpoint, &sealed).await?;
-        decode(&self.decrypt(&reply)?)
+        self.decrypt(&reply)
     }
 }
 
@@ -181,11 +186,42 @@ pub async fn local_command<T: Transport>(s: &mut Session, t: &mut T, action: &st
 pub const PROV_VERSION: &str = "proto-ver";
 pub const PROV_SESSION: &str = "prov-session";
 pub const PROV_CONFIG: &str = "prov-config";
+/// Endpoint riêng của màn hình iNIX: `{}` → `{"id","code","online"}`, mã hoá theo phiên (PROTOCOL.md mục 7).
+pub const PAIR: &str = "inix-pair";
 
-/// Nạp Wi-Fi rồi chờ bo báo nối được (tối đa ~30 giây). `pop` = mã nhận trên nhãn.
+/// `id` của màn hình iNIX nếu `proto-ver` có `"inix":{"ver":"<id>","cap":["display"]}`; bo cảm biến: None.
+pub fn display_of(raw: &[u8]) -> Option<String> {
+    let v: Value = serde_json::from_slice(raw).ok()?;
+    let inix = &v["inix"];
+    if !inix["cap"].as_array()?.iter().any(|c| c == "display") {
+        return None;
+    }
+    inix["ver"].as_str().map(str::to_string)
+}
+
+/// Nạp Wi-Fi rồi chờ bo báo nối được (tối đa ~30 giây). `pop` = mã nhận trên nhãn. Màn hình iNIX (dù người dùng
+/// quét QR trên màn) bắt tay bằng chính `id` làm mật khẩu.
 pub async fn provision<T: Transport>(t: &mut T, device_id: &str, pop: &str, ssid: &str, pass: &str) -> Result<(), String> {
-    let counter = counter_from_version(&t.call(PROV_VERSION, b"").await?)?;
-    let mut s = handshake(t, PROV_SESSION, device_id, pop, counter).await?;
+    let ver = t.call(PROV_VERSION, b"").await?;
+    let pop = if display_of(&ver).is_some() { device_id } else { pop };
+    let mut s = handshake(t, PROV_SESSION, device_id, pop, counter_from_version(&ver)?).await?;
+    send_wifi(&mut s, t, ssid, pass).await
+}
+
+/// Ghép màn hình iNIX qua Bluetooth: bắt tay Security 2 với username = password = id, hỏi `inix-pair` lấy mã nhận; có
+/// `wifi` thì gửi Wi-Fi trong cùng phiên và chờ màn nối. Trả `{"id","code","online"}`; không phải màn hình: `None`.
+pub async fn display_pair<T: Transport>(t: &mut T, wifi: Option<(&str, &str)>) -> Result<Option<Value>, String> {
+    let ver = t.call(PROV_VERSION, b"").await?;
+    let Some(id) = display_of(&ver) else { return Ok(None) };
+    let mut s = handshake(t, PROV_SESSION, &id, &id, counter_from_version(&ver)?).await?;
+    let pair: Value = serde_json::from_slice(&s.call_raw(t, PAIR, b"{}").await?).map_err(|_| "màn hình trả mã ghép lạ")?;
+    if let Some((ssid, pass)) = wifi {
+        send_wifi(&mut s, t, ssid, pass).await?;
+    }
+    Ok(Some(pair))
+}
+
+async fn send_wifi<T: Transport>(s: &mut Session, t: &mut T, ssid: &str, pass: &str) -> Result<(), String> {
     let set = WiFiConfigPayload {
         msg: WIFI_CMD_SET_CONFIG,
         payload: Some(WiFiConfigBody::CmdSetConfig(CmdSetConfig {
@@ -196,30 +232,30 @@ pub async fn provision<T: Transport>(t: &mut T, device_id: &str, pop: &str, ssid
     };
     let r: WiFiConfigPayload = s.call(t, PROV_CONFIG, &set).await?;
     if !matches!(r.payload, Some(WiFiConfigBody::RespSetConfig(RespStatus { status: STATUS_SUCCESS }))) {
-        return Err("bo không nhận cấu hình Wi-Fi".into());
+        return Err("thiết bị không nhận cấu hình Wi-Fi".into());
     }
     let apply = WiFiConfigPayload { msg: WIFI_CMD_APPLY_CONFIG, payload: Some(WiFiConfigBody::CmdApplyConfig(Empty {})) };
     let r: WiFiConfigPayload = s.call(t, PROV_CONFIG, &apply).await?;
     if !matches!(r.payload, Some(WiFiConfigBody::RespApplyConfig(RespStatus { status: STATUS_SUCCESS }))) {
-        return Err("bo không áp dụng được cấu hình Wi-Fi".into());
+        return Err("thiết bị không áp dụng được cấu hình Wi-Fi".into());
     }
     for _ in 0..30 {
         let get = WiFiConfigPayload { msg: WIFI_CMD_GET_STATUS, payload: Some(WiFiConfigBody::CmdGetStatus(Empty {})) };
         let r: WiFiConfigPayload = s.call(t, PROV_CONFIG, &get).await?;
-        let Some(WiFiConfigBody::RespGetStatus(st)) = r.payload else { return Err("bo trả trạng thái Wi-Fi sai dạng".into()) };
+        let Some(WiFiConfigBody::RespGetStatus(st)) = r.payload else { return Err("thiết bị trả trạng thái Wi-Fi sai dạng".into()) };
         match st.sta_state {
             STA_CONNECTED => return Ok(()),
             STA_FAILED => {
                 return Err(match st.state {
                     Some(proto::WifiState::FailReason(FAIL_AUTH)) => "sai mật khẩu Wi-Fi".into(),
-                    Some(proto::WifiState::FailReason(_)) => "bo không thấy mạng Wi-Fi này".into(),
-                    _ => "bo không nối được Wi-Fi".into(),
+                    Some(proto::WifiState::FailReason(_)) => "thiết bị không thấy mạng Wi-Fi này".into(),
+                    _ => "thiết bị không nối được Wi-Fi".into(),
                 });
             }
             _ => tokio::time::sleep(std::time::Duration::from_secs(1)).await,
         }
     }
-    Err("hết thời gian chờ bo nối Wi-Fi".into())
+    Err("hết thời gian chờ thiết bị nối Wi-Fi".into())
 }
 
 // ---------- Bluetooth thật (tauri-plugin-blec) ----------
@@ -246,6 +282,7 @@ fn short_of(endpoint: &str) -> Option<u16> {
         PROV_SESSION => 0xFF51,
         PROV_CONFIG => 0xFF52,
         PROV_VERSION => 0xFF53,
+        PAIR => 0xFF54,
         _ => return None,
     })
 }
@@ -392,6 +429,8 @@ mod tests {
         // Ví dụ của ESP-IDF: dịch vụ 021a9004-… → prov-session 021aff51-….
         let svc = uuid::uuid!("021a9004-0382-4aea-bff4-6b3f1c5adfb4");
         assert_eq!(endpoint_uuid(svc, 0xFF51), uuid::uuid!("021aff51-0382-4aea-bff4-6b3f1c5adfb4"));
+        // inix-pair của màn hình: 0xFF54 trên dịch vụ nạp Wi-Fi (display/tools/ble_pair.py).
+        assert_eq!(endpoint_uuid(PROV_SERVICE, short_of(PAIR).unwrap()), uuid::uuid!("1775ff54-6b43-439b-877c-060f2d9bed07"));
     }
 
     #[test]
@@ -403,5 +442,8 @@ mod tests {
         // đứng trước: phải lấy đúng khối có sec_ver, không lấy khối đầu tiên.
         let panel = br#"{"prov":{"ver":"v1.1","sec_ver":2,"sec_patch_ver":1,"cap":[]},"inix":{"ver":"ix7k2m9q4w1zte","cap":["display"]}}"#;
         assert!(counter_from_version(panel).unwrap());
+        assert_eq!(display_of(panel).as_deref(), Some("ix7k2m9q4w1zte"));
+        assert_eq!(display_of(br#"{"prov":{"ver":"v1.1","sec_ver":2,"cap":[]}}"#), None);
+        assert_eq!(display_of(br#"{"prov":{"sec_ver":2},"inix":{"ver":"ixabc","cap":["wifi"]}}"#), None);
     }
 }

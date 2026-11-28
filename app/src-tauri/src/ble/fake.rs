@@ -32,9 +32,19 @@ pub struct FakeBoard {
     patch: bool,
     pub props: Vec<(String, Vec<u8>)>,
     pub wifi: Option<(String, String)>,
+    /// Màn hình: (mã nhận, đã có Internet) trả qua `inix-pair`.
+    pair: Option<(String, bool)>,
 }
 
 impl FakeBoard {
+    /// Màn hình iNIX (PROTOCOL.md mục 7, display/main/prov.c): SRP username = password = id, `proto-ver` có khối `inix`.
+    pub fn display(id: &str, code: &str, online: bool) -> FakeBoard {
+        let salt = rand::random::<[u8; 16]>();
+        let mut b = FakeBoard::new(id, &salt, srp::verifier::<Sha512>(&Group::esp(), &salt, id, id));
+        b.pair = Some((code.into(), online));
+        b
+    }
+
     pub fn new(user: &str, salt: &[u8], verifier: BigUint) -> FakeBoard {
         FakeBoard {
             user: user.into(),
@@ -52,6 +62,7 @@ impl FakeBoard {
                 ("cmd".into(), b"{}".to_vec()),
             ],
             wifi: None,
+            pair: None,
         }
     }
 
@@ -174,7 +185,17 @@ impl Transport for FakeBoard {
         let patch = u8::from(self.patch);
         match endpoint {
             LC_VERSION => Ok(format!(r#"{{"local_ctrl":{{"ver":"v1.0","sec_ver":2,"sec_patch_ver":{patch}}}}}"#).into_bytes()),
-            PROV_VERSION => Ok(format!(r#"{{"prov":{{"ver":"v1.1","sec_ver":2,"sec_patch_ver":{patch},"cap":[]}}}}"#).into_bytes()),
+            PROV_VERSION => {
+                // Đúng chuỗi của màn: khối "inix" đứng sau "prov".
+                let inix = if self.pair.is_some() { format!(r#","inix":{{"ver":"{}","cap":["display"]}}"#, self.user) } else { String::new() };
+                Ok(format!(r#"{{"prov":{{"ver":"v1.1","sec_ver":2,"sec_patch_ver":{patch},"cap":[]}}{inix}}}"#).into_bytes())
+            }
+            PAIR => {
+                let (code, online) = self.pair.clone().ok_or("bo giả: endpoint lạ")?;
+                self.open(data)?; // protocomm giải mã yêu cầu trước khi gọi handler
+                let body = serde_json::json!({"id": self.user, "code": code, "online": online}).to_string();
+                Ok(self.seal(body.as_bytes()))
+            }
             LC_SESSION | PROV_SESSION => self.session(data),
             LC_CONTROL => {
                 let req = LocalCtrlMessage::decode(self.open(data)?.as_slice()).map_err(|e| e.to_string())?;
@@ -253,5 +274,39 @@ mod tests {
         assert_eq!(b.wifi, Some(("NhaToi".into(), "dung-mat-khau".into())));
         let e = provision(&mut b, "ix7k2m9q4w1zte", pop, "NhaToi", "sai").await.err().unwrap();
         assert_eq!(e, "sai mật khẩu Wi-Fi");
+    }
+
+    #[tokio::test]
+    async fn display_pairs_with_its_id_and_hands_over_claim_code() {
+        let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", true);
+        let p = display_pair(&mut b, None).await.unwrap().unwrap();
+        assert_eq!(p, serde_json::json!({"id": "ix7k2m9q4w1zte", "code": "abcd23efgh", "online": true}));
+        assert_eq!(b.wifi, None);
+    }
+
+    #[tokio::test]
+    async fn offline_display_gets_wifi_in_the_same_session() {
+        let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", false);
+        assert_eq!(display_pair(&mut b, None).await.unwrap().unwrap()["online"], false);
+        assert_eq!(b.wifi, None);
+        let p = display_pair(&mut b, Some(("NhaToi", "dung-mat-khau"))).await.unwrap().unwrap();
+        assert_eq!(p["code"], "abcd23efgh");
+        assert_eq!(b.wifi, Some(("NhaToi".into(), "dung-mat-khau".into())));
+        let e = display_pair(&mut b, Some(("NhaToi", "sai"))).await.err().unwrap();
+        assert_eq!(e, "sai mật khẩu Wi-Fi");
+    }
+
+    #[tokio::test]
+    async fn sensor_board_is_not_a_display() {
+        let mut b = board_for("ix7k2m9q4w1zte", "abcd23efgh");
+        assert_eq!(display_pair(&mut b, None).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn qr_flow_sends_wifi_to_a_display_with_its_id() {
+        // Màn cũng hiện QR ix…:<setup_code>; luồng QR gọi `provision` với mã đó, nhưng SRP của màn là (id, id).
+        let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", false);
+        provision(&mut b, "ix7k2m9q4w1zte", "abcd23efgh", "NhaToi", "dung-mat-khau").await.unwrap();
+        assert_eq!(b.wifi, Some(("NhaToi".into(), "dung-mat-khau".into())));
     }
 }

@@ -491,6 +491,7 @@ function viewDevices(filter) {
 function viewAdd() {
   if (!can(MANAGE)) { toast('Chỉ chủ nhà, quản trị hoặc thợ lắp được thêm thiết bị.'); return nav('#/', { replace: true }); }
   const mode = S.addMode || 'auto';
+  if (S.add?.ble) S.add = null; // nút "Quét mã QR" không quay lại lượt ghép Bluetooth dở
   const groups = GROUPS.filter(([g]) => g !== 'sensor');
   $app.innerHTML = `
   ${bar('Thêm thiết bị', true)}
@@ -519,9 +520,9 @@ function viewAdd() {
   }
 }
 
-// Ba bước: Quét mã → Kết nối (nạp Wi-Fi qua Bluetooth rồi nhận vào nhà) → Cấu hình (tên, phòng).
-function stepper(n) {
-  return `<div class="stepper">${['Quét mã', 'Kết nối', 'Cấu hình'].map((l, i) => `<div class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}"><i>${i + 1 < n ? I.check : i + 1}</i>${l}</div>`).join('')}</div>`;
+// Ba bước: Quét mã (màn hình: Bluetooth) → Kết nối (nạp Wi-Fi qua Bluetooth rồi nhận vào nhà) → Cấu hình (tên, phòng).
+function stepper(n, first = 'Quét mã') {
+  return `<div class="stepper">${[first, 'Kết nối', 'Cấu hình'].map((l, i) => `<div class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}"><i>${i + 1 < n ? I.check : i + 1}</i>${l}</div>`).join('')}</div>`;
 }
 
 function viewAddQR() {
@@ -529,8 +530,60 @@ function viewAddQR() {
   const A = (S.add ||= { step: 1 });
   const h = S.home;
   const $ = (id) => document.getElementById(id);
+  const title = A.display ? 'Thêm màn hình' : A.ble ? 'Thêm thiết bị' : 'Thêm bộ cảm biến';
+  const first = A.ble ? 'Bluetooth' : 'Quét mã';
+  if (A.step === 2 && A.ble) {
+    // Chạm dòng Bluetooth iNIX-xxxx (drawScan): màn hình iNIX ghép thẳng, không cần QR (lõi `ble_pair`, PROTOCOL.md mục 7);
+    // Wi-Fi chỉ hỏi khi màn chưa có mạng. Thiết bị không báo là màn hình (bo cảm biến) thì đi luồng quét QR.
+    $app.innerHTML = `${bar(title, true)}${stepper(2, first)}
+    <form class="panel" id="wifi"><div class="row"><span class="lead">${I.tv}</span><div class="grow"><h3>${esc(A.ble)}</h3><span class="tag">${A.display ? 'Màn hình iNIX' : 'Thiết bị iNIX qua Bluetooth'}</span></div></div>
+      ${A.needWifi ? `<p class="small muted">Màn hình chưa có Wi-Fi. Nhập Wi-Fi để màn nối mạng.</p>
+      <label for="ssid">Tên mạng Wi-Fi (2,4 GHz)</label><input id="ssid" autocomplete="off" autocapitalize="none" required value="${esc(pref('ssid', ''))}">
+      <label for="wpass">Mật khẩu Wi-Fi</label><div class="pass"><input id="wpass" type="password" autocomplete="off"><button type="button" class="link" id="eye" aria-label="Hiện mật khẩu">${I.eye}</button></div>` : ''}
+      <ol class="progress-steps"><li data-p="ble">Nối với thiết bị qua Bluetooth</li>${A.needWifi ? '<li data-p="wifi">Gửi Wi-Fi cho màn hình</li>' : ''}<li data-p="claim">Thêm vào ${esc(h.name)}</li></ol>
+      <p class="result" data-result></p>
+      <div class="actions"><button class="primary wide">${A.needWifi ? 'Kết nối' : 'Thử lại'}</button></div>
+      <p class="center"><button type="button" class="link small" id="toqr">Quét mã QR trên thiết bị thay thế</button></p></form>`;
+    if ($('eye')) $('eye').onclick = () => { $('wpass').type = $('wpass').type === 'password' ? 'text' : 'password'; };
+    const btn = $app.querySelector('#wifi .primary');
+    const out = $app.querySelector('[data-result]');
+    const mark = (p, st) => $app.querySelector(`[data-p="${p}"]`)?.setAttribute('class', st);
+    const run = async () => {
+      const wifi = A.needWifi ? { ssid: $('ssid').value.trim(), password: $('wpass').value } : { ssid: null, password: null };
+      btn.disabled = true;
+      say(out, '');
+      try {
+        mark('ble', 'now');
+        if (wifi.ssid) { setPref('ssid', wifi.ssid); mark('wifi', 'now'); }
+        const p = await invoke('ble_pair', { name: A.ble, ...wifi });
+        if (!p) { toast('Thiết bị này ghép bằng mã QR: quét mã QR trên thiết bị.'); S.add = { step: 1 }; return viewAddQR(); }
+        Object.assign(A, { id: p.id, code: p.code, display: true });
+        if (!can(PEOPLE)) throw new Error('Chỉ chủ nhà hoặc quản trị thêm được màn hình.');
+        if (!p.online && !wifi.ssid) { A.needWifi = true; return viewAddQR(); }
+        mark('ble', 'done'); mark('wifi', 'done');
+        mark('claim', 'now');
+        const r = await api('POST', `/v1/homes/${h.id}/devices/claim`, { device_id: A.id, claim_code: A.code, name: '', room_id: null });
+        await ensureHome(h.id, true);
+        // 409: màn đã thuộc một nhà. Ghép lại màn của chính nhà này (để đổi Wi-Fi) là xong.
+        if (r.status !== 201 && !(r.status === 409 && findDev(A.id))) throw new Error(errOf(r));
+        mark('claim', 'done');
+        haptic('success');
+        A.step = 3;
+        viewAddQR();
+      } catch (e) {
+        haptic('error');
+        $app.querySelectorAll('.progress-steps .now').forEach((li) => (li.className = 'fail'));
+        say(out, msgOf(e), 'err');
+        btn.disabled = false;
+      }
+    };
+    $('wifi').onsubmit = (ev) => { ev.preventDefault(); run(); };
+    $('toqr').onclick = () => { S.add = { step: 1 }; viewAddQR(); };
+    if (!A.started) { A.started = true; run(); }
+    return;
+  }
   if (A.step === 1) {
-    $app.innerHTML = `${bar('Thêm bộ cảm biến', true)}${stepper(1)}
+    $app.innerHTML = `${bar(title, true)}${stepper(1, first)}
     <div class="panel center"><div class="qrbox">${I.qr}</div><h3>Quét mã QR trên nhãn</h3><p class="small muted">Nhãn dán ở mặt sau thiết bị hoặc trên hộp.</p>
       ${isPhone() && T.barcodeScanner ? `<button class="primary wide" id="scan">${I.qr} Mở máy ảnh</button>` : ''}</div>
     <details class="panel" ${isPhone() ? '' : 'open'}><summary>Nhập mã bằng tay</summary>
@@ -560,7 +613,7 @@ function viewAddQR() {
     return;
   }
   if (A.step === 2) {
-    $app.innerHTML = `${bar('Thêm bộ cảm biến', true)}${stepper(2)}
+    $app.innerHTML = `${bar(title, true)}${stepper(2, first)}
     <form class="panel" id="wifi"><div class="row"><span class="lead">${I.wifi}</span><div class="grow"><h3>Wi-Fi cho thiết bị</h3><span class="tag">Thiết bị ${esc(A.id)}</span></div></div>
       <label for="ssid">Tên mạng Wi-Fi (2,4 GHz)</label><input id="ssid" autocomplete="off" autocapitalize="none" required value="${esc(pref('ssid', ''))}">
       <label for="wpass">Mật khẩu Wi-Fi</label><div class="pass"><input id="wpass" type="password" autocomplete="off"><button type="button" class="link" id="eye" aria-label="Hiện mật khẩu">${I.eye}</button></div>
@@ -605,12 +658,12 @@ function viewAddQR() {
   }
   const d = findDev(A.id);
   if (A.step === 3 && d) {
-    $app.innerHTML = `${bar('Thêm bộ cảm biến', true)}${stepper(3)}
+    $app.innerHTML = `${bar(title, true)}${stepper(3, first)}
     <form class="panel" id="conf"><label for="cname">Tên thiết bị</label><input id="cname" maxlength="64" placeholder="${esc(MODELS[d.model] || 'Thiết bị')}" value="${esc(d.name || '')}">
-      <label>Phòng</label><div class="chips" id="rooms">${h.rooms.map((r) => `<button type="button" class="chip" aria-pressed="false" data-room="${r.id}">${esc(r.name)}</button>`).join('')}</div>
+      <label>Phòng</label><div class="chips" id="rooms">${h.rooms.map((r) => `<button type="button" class="chip" aria-pressed="${r.id === d.room_id}" data-room="${r.id}">${esc(r.name)}</button>`).join('')}</div>
       <label class="check" style="margin-top:14px"><input type="checkbox" id="cfav" checked> Thêm vào yêu thích</label>
       <div class="actions"><button class="primary wide">Hoàn tất</button></div></form>`;
-    let room = null;
+    let room = d.room_id ?? null; // màn ghép lại (đổi Wi-Fi) giữ phòng cũ
     $app.querySelectorAll('[data-room]').forEach((b) => (b.onclick = () => {
       haptic('select');
       room = room === Number(b.dataset.room) ? null : Number(b.dataset.room);
@@ -631,7 +684,7 @@ function viewAddQR() {
   }
   // Xong.
   const done = findDev(A.id);
-  $app.innerHTML = `${bar('Thêm bộ cảm biến', true)}
+  $app.innerHTML = `${bar(title, true)}
   <div class="center"><div class="okmark">${I.check}</div><h1>Đã thêm thiết bị</h1>
   <p class="muted">${esc(done ? devName(done) : A.id)}${A.room ? ` · ${esc(roomName(A.room))}` : ''}</p></div>
   <div class="actions stack"><button class="primary wide" id="open">Xem thiết bị</button><button class="wide" id="more_">Thêm thiết bị khác</button></div>`;
@@ -811,8 +864,11 @@ function drawScan() {
   // "Tuya / Smart Life" ở Kết nối khác.
   const phoneRows = sc.phone.filter((x) => !x.tuya).map(({ name }) => {
     const d = mine(name);
-    return `<li class="go" data-go="${d ? `#/dev/${esc(encodeURIComponent(d.id))}` : '#/devices/add/qr'}"><span class="lead">${I.chip}</span>
-      <div class="grow"><h3>${esc(d ? devName(d) : name)}</h3><span class="tag">${d ? 'Đã có trong nhà' : 'Thiết bị iNIX mới · Quét mã QR để thêm'}</span></div><span class="chev">${I.chev}</span></li>`;
+    // Thiết bị mới: chạm để ghép (màn hình ghép thẳng qua Bluetooth, bo cảm biến sang quét QR). Bo trong nhà luôn phát
+    // Bluetooth để điều khiển tại chỗ; màn hình trong nhà chỉ phát khi mất Wi-Fi, nên chạm là ghép lại để đổi Wi-Fi.
+    const pair = !d || !isHub(d);
+    return `<li class="go" ${pair ? `data-ble="${esc(name)}"` : `data-go="#/dev/${esc(encodeURIComponent(d.id))}"`}><span class="lead">${d && !isHub(d) ? I.tv : I.chip}</span>
+      <div class="grow"><h3>${esc(d ? devName(d) : name)}</h3><span class="tag">${!d ? 'Thiết bị iNIX mới · Chạm để thêm' : pair ? 'Đã có trong nhà · Chạm để nối lại Wi-Fi' : 'Đã có trong nhà'}</span></div><span class="chev">${I.chev}</span></li>`;
   });
   // Thiết bị điện thoại thấy trong mạng nhà.
   const ownHosts = new Set(S.things.map((t) => t.config?.host).filter(Boolean));
@@ -827,6 +883,7 @@ function drawScan() {
   if (!busy && n && !sc.buzzed) { sc.buzzed = true; haptic('success'); }
   box.hidden = !n;
   box.innerHTML = phoneRows.concat(lanRows).join('');
+  box.querySelectorAll('[data-ble]').forEach((li) => (li.onclick = () => { S.add = { step: 2, ble: li.dataset.ble }; nav('#/devices/add/qr'); }));
   box.querySelectorAll('[data-lan]').forEach((li) => (li.onclick = () => {
     const d = lanList[Number(li.dataset.lan)];
     const kind = KINDS[d.kind] ? d.kind : 'switch';
