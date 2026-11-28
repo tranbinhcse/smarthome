@@ -187,6 +187,7 @@ pub async fn local_command<T: Transport>(s: &mut Session, t: &mut T, action: &st
 // ---------- nạp Wi-Fi (wifi_provisioning) ----------
 
 pub const PROV_VERSION: &str = "proto-ver";
+pub const PROV_SCAN: &str = "prov-scan";
 pub const PROV_SESSION: &str = "prov-session";
 pub const PROV_CONFIG: &str = "prov-config";
 /// Endpoint riêng của màn hình iNIX: `{}` → `{"id","code","online"}`, mã hoá theo phiên (PROTOCOL.md mục 7).
@@ -215,13 +216,64 @@ pub async fn provision<T: Transport>(t: &mut T, device_id: &str, pop: &str, ssid
 /// cùng phiên và chờ màn nối. Trả `{"id","code","online"}`; không phải màn hình: `None`.
 pub async fn display_pair<T: Transport>(t: &mut T, wifi: Option<(&str, &str)>) -> Result<Option<Value>, String> {
     let ver = t.call(PROV_VERSION, VERSION_PROBE).await?;
+    let counter = counter_from_version(&ver)?; // trước display_of: phiên bản hỏng là lỗi, không phải "bo cảm biến"
     let Some(id) = display_of(&ver) else { return Ok(None) };
-    let mut s = handshake(t, PROV_SESSION, &format!("{id}-pair"), &id, counter_from_version(&ver)?).await?;
+    let mut s = handshake(t, PROV_SESSION, &format!("{id}-pair"), &id, counter).await?;
     let pair: Value = serde_json::from_slice(&s.call_raw(t, PAIR, b"{}").await?).map_err(|_| "màn hình trả mã ghép lạ")?;
     if let Some((ssid, pass)) = wifi {
         send_wifi(&mut s, t, ssid, pass).await?;
     }
     Ok(Some(pair))
+}
+
+/// Mạng Wi-Fi thiết bị dò được (endpoint `prov-scan` của ESP-IDF), để người dùng chọn thay vì gõ tên. `pop`: mã cài đặt
+/// (luồng QR); `None` với màn hình ghép không QR (`<id>-pair`, `<id>`). Thiết bị không báo `wifi_scan` trong `cap`: `[]`.
+/// Trả `[(ssid, rssi, có mật khẩu)]`, mạnh nhất trước, mỗi tên một lần, bỏ tên rỗng (mạng ẩn).
+pub async fn wifi_networks<T: Transport>(t: &mut T, device_id: &str, pop: Option<&str>) -> Result<Vec<(String, i32, bool)>, String> {
+    let ver = t.call(PROV_VERSION, VERSION_PROBE).await?;
+    let v: Value = serde_json::from_slice(&ver).map_err(|_| "bo trả phiên bản lạ")?;
+    let can_scan = v.as_object().is_some_and(|o| o.values().any(|b| b["cap"].as_array().is_some_and(|c| c.iter().any(|x| x == "wifi_scan"))));
+    if !can_scan {
+        return Ok(Vec::new());
+    }
+    let counter = counter_from_version(&ver)?;
+    let mut s = match (pop, display_of(&ver)) {
+        (Some(pop), _) => handshake(t, PROV_SESSION, device_id, pop, counter).await?,
+        (None, Some(id)) => handshake(t, PROV_SESSION, &format!("{id}-pair"), &id, counter).await?,
+        (None, None) => return Err("cần mã cài đặt của thiết bị".into()),
+    };
+    let msg = |msg, body| WiFiScanPayload { msg, payload: Some(body), ..Default::default() };
+    let start = CmdScanStart { blocking: true, passive: false, group_channels: 0, period_ms: 120 };
+    let _: WiFiScanPayload = s.call(t, PROV_SCAN, &msg(SCAN_START, WiFiScanBody::CmdScanStart(start))).await?;
+    let mut count = None;
+    for _ in 0..30 {
+        let r: WiFiScanPayload = s.call(t, PROV_SCAN, &msg(SCAN_STATUS, WiFiScanBody::CmdScanStatus(Empty {}))).await?;
+        if let Some(WiFiScanBody::RespScanStatus(st)) = r.payload {
+            if st.scan_finished {
+                count = Some(st.result_count);
+                break;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    let count = count.ok_or("thiết bị dò Wi-Fi quá lâu")?;
+    let mut best: std::collections::HashMap<String, (i32, bool)> = std::collections::HashMap::new();
+    let mut i = 0;
+    while i < count {
+        let n = (count - i).min(4);
+        let r: WiFiScanPayload = s.call(t, PROV_SCAN, &msg(SCAN_RESULT, WiFiScanBody::CmdScanResult(CmdScanResult { start_index: i, count: n }))).await?;
+        let Some(WiFiScanBody::RespScanResult(page)) = r.payload else { return Err("thiết bị trả danh sách Wi-Fi sai dạng".into()) };
+        for e in page.entries {
+            let name = String::from_utf8_lossy(&e.ssid).trim_end_matches('\0').to_string();
+            if !name.is_empty() && best.get(&name).is_none_or(|(r, _)| e.rssi > *r) {
+                best.insert(name, (e.rssi, e.auth != 0));
+            }
+        }
+        i += n;
+    }
+    let mut out: Vec<_> = best.into_iter().map(|(n, (r, s))| (n, r, s)).collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    Ok(out)
 }
 
 async fn send_wifi<T: Transport>(s: &mut Session, t: &mut T, ssid: &str, pass: &str) -> Result<(), String> {
@@ -281,7 +333,7 @@ fn short_of(endpoint: &str) -> Option<u16> {
         LC_VERSION => 0xFF50,
         LC_SESSION => 0xFF51,
         LC_CONTROL => 0xFF52,
-        "prov-scan" => 0xFF50,
+        PROV_SCAN => 0xFF50,
         PROV_SESSION => 0xFF51,
         PROV_CONFIG => 0xFF52,
         PROV_VERSION => 0xFF53,

@@ -49,5 +49,15 @@ const bad = !panelOk || !photoOk || /onmouseover|onerror|<img|<b>/.test(html) ||
   || /onmouseover|<img/.test(mu) || !mu.includes('&lt;img') || S.music.zones.length !== 1 || /onmouseover|<img/.test(lo) || !lo.includes('&lt;img') || /onmouseover|<img/.test(li) || !li.includes('&lt;img') || mItems.length !== 2;
 console.log(bad ? 'ĐỎ: có chỗ chèn được mã' : 'XANH: không chèn được mã', '| phòng:', rooms.length, 'bo:', S.devices.length, 'thiết bị:', S.things.length, '| ảnh:', roomImg(rooms[0]));
 process.exitCode = bad ? 1 : 0;
+// Tên Wi-Fi thiết bị dò được là của bất kỳ ai phát sóng gần nhà: vẽ vào ô chọn mạng không được chèn mã.
+const box = () => ({ innerHTML: '', textContent: '', hidden: false, value: '', isConnected: true });
+const wEl = { ssidpick: box(), ssid: box(), netnote: box(), eye: box(), wpass: box() };
+document.getElementById = (id) => wEl[id] || box();
+bindWifi(async () => [{ ssid: '"><img src=x onerror=alert(1)>', secure: true }, { ssid: 'Nha <b>', secure: false }]).ready.then(() => {
+  const h = wEl.ssidpick.innerHTML;
+  const wbad = /<img|<b>|"&gt;/.test(h) || !h.includes('&lt;img') || !h.includes('không mật khẩu') || !h.includes('Mạng khác');
+  console.log(wbad ? 'ĐỎ: tên Wi-Fi chèn được mã' : 'XANH: tên Wi-Fi dò được không chèn được mã');
+  if (wbad) process.exitCode = 1;
+});
 `;
 vm.runInThisContext(src);

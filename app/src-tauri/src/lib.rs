@@ -420,6 +420,78 @@ async fn ble_provision(device: String, setup_code: String, ssid: String, passwor
     r.map(|_| Value::Null)
 }
 
+/// Mạng Wi-Fi thiết bị dò được, để người dùng chọn thay vì gõ tên: `[{ssid, rssi, secure}]`, mạnh nhất trước; thiết bị
+/// không hỗ trợ dò thì `[]`. `setup_code`: luồng QR; bỏ trống với màn hình ghép không QR.
+#[tauri::command]
+async fn ble_wifi_scan(device: String, setup_code: Option<String>) -> Out {
+    let device = device.trim().to_lowercase();
+    let name = format!("iNIX-{}", &device[device.len().saturating_sub(4)..]);
+    let mut link = ble::Ble::connect(&name, ble::PROV_SERVICE).await?;
+    let r = ble::wifi_networks(&mut link, &device, setup_code.as_deref().map(str::trim)).await;
+    link.close().await;
+    Ok(r?.into_iter().map(|(ssid, rssi, secure)| json!({"ssid": ssid, "rssi": rssi, "secure": secure})).collect())
+}
+
+/// Tên Wi-Fi điện thoại đang nối, để điền sẵn khi nạp Wi-Fi cho thiết bị. iOS: CaptiveNetwork, cần quyền "Access WiFi
+/// Information" (entitlements) và quyền vị trí; thiếu thì `null`. Máy khác: `null`.
+#[tauri::command]
+fn wifi_ssid() -> Out {
+    #[cfg(target_os = "ios")]
+    return Ok(wifi::current_ssid().map_or(Value::Null, Value::String));
+    #[cfg(not(target_os = "ios"))]
+    Ok(Value::Null)
+}
+
+#[cfg(target_os = "ios")]
+mod wifi {
+    use std::ffi::c_void;
+    type Ref = *const c_void;
+    #[link(name = "SystemConfiguration", kind = "framework")]
+    unsafe extern "C" {
+        fn CNCopySupportedInterfaces() -> Ref;
+        fn CNCopyCurrentNetworkInfo(interface: Ref) -> Ref;
+        static kCNNetworkInfoKeySSID: Ref;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFArrayGetCount(a: Ref) -> isize;
+        fn CFArrayGetValueAtIndex(a: Ref, i: isize) -> Ref;
+        fn CFDictionaryGetValue(d: Ref, key: Ref) -> Ref;
+        fn CFStringGetCString(s: Ref, buf: *mut std::ffi::c_char, size: isize, encoding: u32) -> u8;
+        fn CFRelease(x: Ref);
+    }
+    const UTF8: u32 = 0x0800_0100;
+
+    pub fn current_ssid() -> Option<String> {
+        // SAFETY: các hàm CF/CaptiveNetwork trả đối tượng +1 (Copy) được CFRelease đúng một lần; giá trị lấy từ mảng/từ điển
+        // (Get) không được giải phóng; mọi con trỏ được kiểm null trước khi dùng.
+        unsafe {
+            let ifaces = CNCopySupportedInterfaces();
+            if ifaces.is_null() {
+                return None;
+            }
+            let mut found = None;
+            for i in 0..CFArrayGetCount(ifaces) {
+                let info = CNCopyCurrentNetworkInfo(CFArrayGetValueAtIndex(ifaces, i));
+                if info.is_null() {
+                    continue;
+                }
+                let ssid = CFDictionaryGetValue(info, kCNNetworkInfoKeySSID);
+                let mut buf = [0 as std::ffi::c_char; 128];
+                if !ssid.is_null() && CFStringGetCString(ssid, buf.as_mut_ptr(), buf.len() as isize, UTF8) != 0 {
+                    found = std::ffi::CStr::from_ptr(buf.as_ptr()).to_str().ok().map(str::to_string).filter(|s| !s.is_empty());
+                }
+                CFRelease(info);
+                if found.is_some() {
+                    break;
+                }
+            }
+            CFRelease(ifaces);
+            found
+        }
+    }
+}
+
 /// Ghép màn hình iNIX qua Bluetooth, không cần QR (PROTOCOL.md mục 7): `{id, code, online}`, hoặc `null` khi `name` là
 /// bo cảm biến (đi luồng quét QR). Có `ssid` thì gửi Wi-Fi trong cùng phiên và chờ màn nối.
 #[tauri::command]
@@ -608,6 +680,8 @@ pub fn run() {
             ble_command,
             ble_provision,
             ble_pair,
+            ble_wifi_scan,
+            wifi_ssid,
             ble_scan,
             lan_scan,
             cam_test,

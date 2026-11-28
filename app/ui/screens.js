@@ -525,6 +525,62 @@ function stepper(n, first = 'Quét mã') {
   return `<div class="stepper">${[first, 'Kết nối', 'Cấu hình'].map((l, i) => `<div class="${i + 1 < n ? 'done' : i + 1 === n ? 'now' : ''}"><i>${i + 1 < n ? I.check : i + 1}</i>${l}</div>`).join('')}</div>`;
 }
 
+// Ô Wi-Fi khi nạp cho thiết bị: chọn mạng (Wi-Fi điện thoại đang nối chọn sẵn, mạng thiết bị dò được), chỉ gõ mật khẩu.
+// "Mạng khác…" (giá trị rỗng) mở ô gõ tên, cho mạng ẩn hoặc khi không lấy được tên nào.
+function wifiFields() {
+  return `<label for="ssidpick">Mạng Wi-Fi (2,4 GHz)</label><select id="ssidpick"></select>
+      <input id="ssid" autocomplete="off" autocapitalize="none" placeholder="Tên mạng Wi-Fi" aria-label="Tên mạng Wi-Fi" hidden>
+      <p class="small muted" id="netnote"></p>
+      <label for="wpass">Mật khẩu Wi-Fi</label><div class="pass"><input id="wpass" type="password" autocomplete="off"><button type="button" class="link" id="eye" aria-label="Hiện mật khẩu">${I.eye}</button></div>`;
+}
+
+// Tên Wi-Fi điện thoại đang nối. iOS chỉ cho đọc khi app có quyền vị trí (chính xác); không có: null.
+async function phoneWifi() {
+  if (!isPhone()) return null;
+  try {
+    const p = await invoke('plugin:geolocation|check_permissions');
+    if (p.location !== 'granted') await invoke('plugin:geolocation|request_permissions', { permissions: ['location'] });
+    return await invoke('wifi_ssid');
+  } catch { return null; }
+}
+
+// Điền ô chọn của wifiFields: tên dùng lần trước, Wi-Fi điện thoại (chọn sẵn), rồi mạng thiết bị dò được qua Bluetooth
+// (`scan`: () => Promise<[{ssid, secure}]>, chậm). Trả `ssid()` đọc tên đã chọn và `ready`: chờ dò xong trước khi nối
+// Bluetooth lần nữa (hai kết nối cùng lúc tới một thiết bị sẽ hỏng cả hai).
+function bindWifi(scan) {
+  const $ = (id) => document.getElementById(id);
+  const pick = $('ssidpick'), other = $('ssid'), note = $('netnote');
+  const nets = new Map(); // tên → chú thích
+  let want = pref('ssid', ''), touched = false;
+  const draw = () => {
+    if (!pick.isConnected) return;
+    const sel = touched ? pick.value : want;
+    if (sel && !nets.has(sel)) nets.set(sel, '');
+    pick.innerHTML = [...nets].map(([n, t]) => `<option value="${esc(n)}">${esc(n)}${t ? ` (${t})` : ''}</option>`).join('') + '<option value="">Mạng khác…</option>';
+    pick.value = sel;
+    other.hidden = pick.value !== '';
+    other.required = !other.hidden;
+  };
+  pick.onchange = () => { touched = true; draw(); if (!other.hidden) other.focus(); };
+  other.oninput = () => { touched = true; }; // đang gõ tên thì tên điện thoại đến sau không giành chỗ
+  $('eye').onclick = () => { $('wpass').type = $('wpass').type === 'password' ? 'text' : 'password'; };
+  draw();
+  phoneWifi().then((n) => {
+    if (!n) return;
+    const rest = [...nets].filter(([k]) => k !== n);
+    nets.clear();
+    nets.set(n, 'điện thoại đang dùng');
+    rest.forEach(([k, t]) => nets.set(k, t));
+    want = n;
+    draw();
+  });
+  note.textContent = 'Đang tìm mạng Wi-Fi quanh thiết bị…';
+  const ready = scan().then((list) => {
+    for (const w of list || []) if (!nets.has(w.ssid)) nets.set(w.ssid, w.secure ? '' : 'không mật khẩu');
+  }).catch(() => {}).finally(() => { note.textContent = ''; draw(); });
+  return { ssid: () => pick.value || other.value.trim(), ready };
+}
+
 function viewAddQR() {
   if (!can(MANAGE)) return nav('#/', { replace: true });
   const A = (S.add ||= { step: 1 });
@@ -538,21 +594,23 @@ function viewAddQR() {
     $app.innerHTML = `${bar(title, true)}${stepper(2, first)}
     <form class="panel" id="wifi"><div class="row"><span class="lead">${I.tv}</span><div class="grow"><h3>${esc(A.ble)}</h3><span class="tag">${A.display ? 'Màn hình iNIX' : 'Thiết bị iNIX qua Bluetooth'}</span></div></div>
       ${A.needWifi ? `<p class="small muted">Màn hình chưa có Wi-Fi. Nhập Wi-Fi để màn nối mạng.</p>
-      <label for="ssid">Tên mạng Wi-Fi (2,4 GHz)</label><input id="ssid" autocomplete="off" autocapitalize="none" required value="${esc(pref('ssid', ''))}">
-      <label for="wpass">Mật khẩu Wi-Fi</label><div class="pass"><input id="wpass" type="password" autocomplete="off"><button type="button" class="link" id="eye" aria-label="Hiện mật khẩu">${I.eye}</button></div>` : ''}
+      ${wifiFields()}` : ''}
       <ol class="progress-steps"><li data-p="ble">Nối với thiết bị qua Bluetooth</li>${A.needWifi ? '<li data-p="wifi">Gửi Wi-Fi cho màn hình</li>' : ''}<li data-p="claim">Thêm vào ${esc(h.name)}</li></ol>
       <p class="result" data-result></p>
       <div class="actions"><button class="primary wide">${A.needWifi ? 'Kết nối' : 'Thử lại'}</button></div>
       <p class="center"><button type="button" class="link small" id="toqr">Quét mã QR trên thiết bị thay thế</button></p></form>`;
-    if ($('eye')) $('eye').onclick = () => { $('wpass').type = $('wpass').type === 'password' ? 'text' : 'password'; };
+    // Mã ghép ở đây là mã nhận, không phải mã cài đặt: dò mạng bằng `<id>-pair` như ble_pair.
+    const w = A.needWifi ? bindWifi(() => invoke('ble_wifi_scan', { device: A.id, setupCode: null })) : null;
     const btn = $app.querySelector('#wifi .primary');
     const out = $app.querySelector('[data-result]');
     const mark = (p, st) => $app.querySelector(`[data-p="${p}"]`)?.setAttribute('class', st);
     const run = async () => {
-      const wifi = A.needWifi ? { ssid: $('ssid').value.trim(), password: $('wpass').value } : { ssid: null, password: null };
+      const wifi = w ? { ssid: w.ssid(), password: $('wpass').value } : { ssid: null, password: null };
       btn.disabled = true;
       say(out, '');
       try {
+        if (w && !wifi.ssid) throw new Error('Chọn hoặc nhập tên mạng Wi-Fi.');
+        await w?.ready;
         mark('ble', 'now');
         if (wifi.ssid) { setPref('ssid', wifi.ssid); mark('wifi', 'now'); }
         const p = await invoke('ble_pair', { name: A.ble, ...wifi });
@@ -615,13 +673,12 @@ function viewAddQR() {
   if (A.step === 2) {
     $app.innerHTML = `${bar(title, true)}${stepper(2, first)}
     <form class="panel" id="wifi"><div class="row"><span class="lead">${I.wifi}</span><div class="grow"><h3>Wi-Fi cho thiết bị</h3><span class="tag">Thiết bị ${esc(A.id)}</span></div></div>
-      <label for="ssid">Tên mạng Wi-Fi (2,4 GHz)</label><input id="ssid" autocomplete="off" autocapitalize="none" required value="${esc(pref('ssid', ''))}">
-      <label for="wpass">Mật khẩu Wi-Fi</label><div class="pass"><input id="wpass" type="password" autocomplete="off"><button type="button" class="link" id="eye" aria-label="Hiện mật khẩu">${I.eye}</button></div>
+      ${wifiFields()}
       <ol class="progress-steps" id="prog" hidden><li data-p="ble">Tìm thiết bị qua Bluetooth</li><li data-p="wifi">Gửi Wi-Fi cho thiết bị</li><li data-p="claim">Thêm vào ${esc(h.name)}</li></ol>
       <p class="result" data-result></p>
       <div class="actions"><button class="primary wide">Kết nối</button></div>
       <p class="center"><button type="button" class="link small" id="skip">Thiết bị đã có Wi-Fi, bỏ qua bước này</button></p></form>`;
-    $('eye').onclick = () => { $('wpass').type = $('wpass').type === 'password' ? 'text' : 'password'; };
+    const w = bindWifi(() => invoke('ble_wifi_scan', { device: A.id, setupCode: A.code }));
     const run = async (withWifi) => {
       const out = $app.querySelector('[data-result]');
       const btn = $app.querySelector('#wifi .primary');
@@ -631,9 +688,12 @@ function viewAddQR() {
       say(out, '');
       try {
         if (withWifi) {
-          setPref('ssid', $('ssid').value.trim());
+          const ssid = w.ssid();
+          if (!ssid) throw new Error('Chọn hoặc nhập tên mạng Wi-Fi.');
+          setPref('ssid', ssid);
           mark('ble', 'now');
-          await invoke('ble_provision', { device: A.id, setupCode: A.code, ssid: $('ssid').value.trim(), password: $('wpass').value });
+          await w.ready;
+          await invoke('ble_provision', { device: A.id, setupCode: A.code, ssid, password: $('wpass').value });
           mark('ble', 'done'); mark('wifi', 'done');
         } else { mark('ble', 'skip'); mark('wifi', 'skip'); }
         mark('claim', 'now');

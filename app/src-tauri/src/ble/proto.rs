@@ -295,3 +295,84 @@ mod tests {
         assert_eq!(status.encode_to_vec(), [0x52, 0x00]);
     }
 }
+
+// ---------- wifi_scan.proto (ESP-IDF wifi_provisioning, endpoint `prov-scan`) ----------
+
+pub const SCAN_START: i32 = 0;
+pub const SCAN_STATUS: i32 = 2;
+pub const SCAN_RESULT: i32 = 4;
+
+#[derive(Clone, PartialEq, Message)]
+pub struct WiFiScanPayload {
+    #[prost(int32, tag = "1")]
+    pub msg: i32,
+    #[prost(int32, tag = "2")]
+    pub status: i32,
+    #[prost(oneof = "WiFiScanBody", tags = "10, 11, 12, 13, 14, 15")]
+    pub payload: Option<WiFiScanBody>,
+}
+
+#[derive(Clone, PartialEq, Oneof)]
+pub enum WiFiScanBody {
+    #[prost(message, tag = "10")]
+    CmdScanStart(CmdScanStart),
+    #[prost(message, tag = "11")]
+    RespScanStart(Empty),
+    #[prost(message, tag = "12")]
+    CmdScanStatus(Empty),
+    #[prost(message, tag = "13")]
+    RespScanStatus(RespScanStatus),
+    #[prost(message, tag = "14")]
+    CmdScanResult(CmdScanResult),
+    #[prost(message, tag = "15")]
+    RespScanResult(RespScanResult),
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct CmdScanStart {
+    #[prost(bool, tag = "1")]
+    pub blocking: bool,
+    #[prost(bool, tag = "2")]
+    pub passive: bool,
+    #[prost(uint32, tag = "3")]
+    pub group_channels: u32,
+    #[prost(uint32, tag = "4")]
+    pub period_ms: u32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct RespScanStatus {
+    #[prost(bool, tag = "1")]
+    pub scan_finished: bool,
+    #[prost(uint32, tag = "2")]
+    pub result_count: u32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct CmdScanResult {
+    #[prost(uint32, tag = "1")]
+    pub start_index: u32,
+    #[prost(uint32, tag = "2")]
+    pub count: u32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct WiFiScanResult {
+    #[prost(bytes = "vec", tag = "1")]
+    pub ssid: Vec<u8>,
+    #[prost(uint32, tag = "2")]
+    pub channel: u32,
+    #[prost(int32, tag = "3")]
+    pub rssi: i32,
+    #[prost(bytes = "vec", tag = "4")]
+    pub bssid: Vec<u8>,
+    /// 0 = mạng mở, khác 0 = có mật khẩu (WifiAuthMode).
+    #[prost(int32, tag = "5")]
+    pub auth: i32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct RespScanResult {
+    #[prost(message, repeated, tag = "1")]
+    pub entries: Vec<WiFiScanResult>,
+}

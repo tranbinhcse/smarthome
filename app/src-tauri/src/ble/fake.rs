@@ -36,6 +36,8 @@ pub struct FakeBoard {
     pair: Option<(String, String, bool)>,
     /// Tài khoản SRP khác, chọn theo username ở lệnh bắt tay đầu (màn hình có hai).
     others: Vec<(String, Vec<u8>, BigUint)>,
+    /// Mạng dò được (`prov-scan`); rỗng = thiết bị không báo `wifi_scan`.
+    pub scan: Vec<(String, i32, i32)>,
 }
 
 impl FakeBoard {
@@ -71,6 +73,7 @@ impl FakeBoard {
             wifi: None,
             pair: None,
             others: vec![],
+            scan: vec![],
         }
     }
 
@@ -205,7 +208,8 @@ impl Transport for FakeBoard {
             PROV_VERSION => {
                 // Đúng chuỗi của màn: khối "inix" đứng sau "prov".
                 let inix = match &self.pair { Some((id, ..)) => format!(r#","inix":{{"ver":"{id}","cap":["display"]}}"#), None => String::new() };
-                Ok(format!(r#"{{"prov":{{"ver":"v1.1","sec_ver":2,"sec_patch_ver":{patch},"cap":[]}}{inix}}}"#).into_bytes())
+                let cap = if self.scan.is_empty() { "" } else { r#""wifi_scan""# };
+                Ok(format!(r#"{{"prov":{{"ver":"v1.1","sec_ver":2,"sec_patch_ver":{patch},"cap":[{cap}]}}{inix}}}"#).into_bytes())
             }
             PAIR => {
                 let (id, code, online) = self.pair.clone().ok_or("bo giả: endpoint lạ")?;
@@ -217,6 +221,21 @@ impl Transport for FakeBoard {
             LC_CONTROL => {
                 let req = LocalCtrlMessage::decode(self.open(data)?.as_slice()).map_err(|e| e.to_string())?;
                 let resp = self.control(req).encode_to_vec();
+                Ok(self.seal(&resp))
+            }
+            PROV_SCAN if !self.scan.is_empty() => {
+                let req = WiFiScanPayload::decode(self.open(data)?.as_slice()).map_err(|e| e.to_string())?;
+                let body = match req.payload {
+                    Some(WiFiScanBody::CmdScanStart(_)) => WiFiScanBody::RespScanStart(Empty {}),
+                    Some(WiFiScanBody::CmdScanStatus(_)) => WiFiScanBody::RespScanStatus(RespScanStatus { scan_finished: true, result_count: self.scan.len() as u32 }),
+                    Some(WiFiScanBody::CmdScanResult(c)) => {
+                        let page = self.scan.iter().skip(c.start_index as usize).take(c.count as usize);
+                        let entries = page.map(|(n, r, a)| WiFiScanResult { ssid: n.as_bytes().to_vec(), rssi: *r, auth: *a, ..Default::default() }).collect();
+                        WiFiScanBody::RespScanResult(RespScanResult { entries })
+                    }
+                    _ => return Err("bo giả: lệnh dò lạ".into()),
+                };
+                let resp = WiFiScanPayload { msg: req.msg + 1, payload: Some(body), ..Default::default() }.encode_to_vec();
                 Ok(self.seal(&resp))
             }
             PROV_CONFIG => {
@@ -314,6 +333,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn broken_version_reply_is_an_error_not_a_sensor() {
+        // Màn trả 0 byte cho proto-ver (lỗi "bo trả phiên bản lạ" ngày 28/11/2026): phải báo lỗi, không coi là bo cảm biến
+        // rồi chuyển sang luồng quét QR.
+        struct Mute;
+        impl Transport for Mute {
+            async fn call(&mut self, _: &str, _: &[u8]) -> Result<Vec<u8>, String> {
+                Ok(Vec::new())
+            }
+        }
+        assert!(display_pair(&mut Mute, None).await.is_err());
+    }
+
+    #[tokio::test]
     async fn sensor_board_is_not_a_display() {
         let mut b = board_for("ix7k2m9q4w1zte", "abcd23efgh");
         assert_eq!(display_pair(&mut b, None).await.unwrap(), None);
@@ -336,5 +368,23 @@ mod tests {
         let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", false);
         provision(&mut b, "ix7k2m9q4w1zte", "abcd23efgh", "NhaToi", "dung-mat-khau").await.unwrap();
         assert_eq!(b.wifi, Some(("NhaToi".into(), "dung-mat-khau".into())));
+    }
+
+    #[tokio::test]
+    async fn device_scan_lists_each_network_once_strongest_first() {
+        // 6 mục, quá một trang (app hỏi 4 mục mỗi lần): trùng tên giữ mạnh nhất, bỏ tên rỗng, mạng mở báo không mật khẩu.
+        let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", true);
+        b.scan = vec![("NhaToi".into(), -70, 3), ("Hang xom".into(), -80, 3), ("NhaToi".into(), -48, 3), ("".into(), -40, 3),
+            ("Cafe free".into(), -60, 0), ("Tang 2".into(), -65, 4)];
+        let want = vec![("NhaToi".to_string(), -48, true), ("Cafe free".to_string(), -60, false), ("Tang 2".to_string(), -65, true),
+            ("Hang xom".to_string(), -80, true)];
+        assert_eq!(wifi_networks(&mut b, "ix7k2m9q4w1zte", Some("abcd23efgh")).await.unwrap(), want); // luồng QR
+        assert_eq!(wifi_networks(&mut b, "ix7k2m9q4w1zte", None).await.unwrap(), want); // màn ghép không QR
+    }
+
+    #[tokio::test]
+    async fn device_without_scan_gives_an_empty_list() {
+        let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", true);
+        assert!(wifi_networks(&mut b, "ix7k2m9q4w1zte", Some("abcd23efgh")).await.unwrap().is_empty());
     }
 }

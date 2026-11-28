@@ -65,13 +65,14 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: iNIX dùng micro khi bạn bấm nút trợ lý để ra lệnh bằng giọng nói.
         NSSpeechRecognitionUsageDescription: iNIX chuyển lời bạn nói thành chữ để trợ lý hiểu lệnh điều khiển nhà.
-        NSLocationWhenInUseUsageDescription: iNIX dùng vị trí để lưu toạ độ nhà và tự báo khi bạn về hoặc rời nhà (chạy tự động hoá theo vị trí).
+        NSLocationWhenInUseUsageDescription: iNIX dùng vị trí để đọc tên Wi-Fi điện thoại đang nối khi cài thiết bị, lưu toạ độ nhà và tự báo khi bạn về hoặc rời nhà (chạy tự động hoá theo vị trí).
     entitlements:
       path: inix-app_iOS/inix-app_iOS.entitlements
       properties:
         aps-environment: development
         com.apple.developer.applesignin: [Default]
         com.apple.developer.associated-domains: ["webcredentials:inix.vn"]
+        com.apple.developer.networking.wifi-info: true
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full

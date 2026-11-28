@@ -33,7 +33,7 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>iNIX chuyển lời bạn nói thành chữ để trợ lý hiểu lệnh điều khiển nhà.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>iNIX dùng vị trí để lưu toạ độ nhà và tự báo khi bạn về hoặc rời nhà (chạy tự động hoá theo vị trí).</string>
+	<string>iNIX dùng vị trí để đọc tên Wi-Fi điện thoại đang nối khi cài thiết bị, lưu toạ độ nhà và tự báo khi bạn về hoặc rời nhà (chạy tự động hoá theo vị trí).</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>iNIX kết nối máy chủ và thiết bị trong mạng nhà.</string>
 	<key>UILaunchStoryboardName</key>
