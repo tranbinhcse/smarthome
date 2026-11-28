@@ -62,10 +62,11 @@ impl Session {
 }
 
 /// Đọc endpoint phiên bản (không mã hoá), trả về có dùng bộ đếm nonce hay không.
-/// Dạng: `{"local_ctrl":{"ver":"v1.0","sec_ver":2,"sec_patch_ver":1}}` hoặc `{"prov":{…}}`.
+/// Dạng: `{"local_ctrl":{"ver":"v1.0","sec_ver":2,"sec_patch_ver":1}}` hoặc `{"prov":{…}}`; màn hình gửi thêm khối `"inix"`.
+/// serde_json xếp khoá theo chữ cái, nên lấy khối có `sec_ver` chứ không lấy khối đầu tiên.
 pub fn counter_from_version(raw: &[u8]) -> Result<bool, String> {
     let v: Value = serde_json::from_slice(raw).map_err(|_| "bo trả phiên bản lạ")?;
-    let info = v.as_object().and_then(|o| o.values().next()).ok_or("bo trả phiên bản lạ")?;
+    let info = v.as_object().and_then(|o| o.values().find(|x| x.get("sec_ver").is_some())).ok_or("bo trả phiên bản lạ")?;
     if info["sec_ver"].as_i64() != Some(2) {
         return Err("bo không dùng Security 2".into());
     }
@@ -398,5 +399,9 @@ mod tests {
         assert!(counter_from_version(br#"{"local_ctrl":{"ver":"v1.0","sec_ver":2,"sec_patch_ver":1}}"#).unwrap());
         assert!(!counter_from_version(br#"{"prov":{"ver":"v1.1","sec_ver":2,"cap":["wifi_scan"]}}"#).unwrap());
         assert!(counter_from_version(br#"{"local_ctrl":{"ver":"v1.0","sec_ver":1,"sec_patch_ver":0}}"#).is_err());
+        // Màn hình iNIX (display/main/prov.c) gửi thêm khối "inix" cạnh "prov"; serde_json xếp khoá theo chữ cái nên "inix"
+        // đứng trước: phải lấy đúng khối có sec_ver, không lấy khối đầu tiên.
+        let panel = br#"{"prov":{"ver":"v1.1","sec_ver":2,"sec_patch_ver":1,"cap":[]},"inix":{"ver":"ix7k2m9q4w1zte","cap":["display"]}}"#;
+        assert!(counter_from_version(panel).unwrap());
     }
 }
