@@ -303,10 +303,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn qr_flow_sends_wifi_to_a_display_with_its_id() {
-        // Màn cũng hiện QR ix…:<setup_code>; luồng QR gọi `provision` với mã đó, nhưng SRP của màn là (id, id).
+    async fn qr_flow_never_lets_proto_ver_pick_the_password() {
+        // Thiết bị giả tên iNIX-xxxx tự xưng màn hình (SRP id, id): luồng QR vẫn bắt tay bằng mã trên nhãn, nên không bắt
+        // tay được và không nhận được Wi-Fi.
         let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", false);
-        provision(&mut b, "ix7k2m9q4w1zte", "abcd23efgh", "NhaToi", "dung-mat-khau").await.unwrap();
-        assert_eq!(b.wifi, Some(("NhaToi".into(), "dung-mat-khau".into())));
+        let e = provision(&mut b, "ix7k2m9q4w1zte", "abcd23efgh", "NhaToi", "dung-mat-khau").await.err().unwrap();
+        assert!(e.starts_with(WRONG_KEY), "{e}");
+        assert_eq!(b.wifi, None);
     }
 }

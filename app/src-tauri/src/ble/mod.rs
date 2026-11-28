@@ -199,12 +199,11 @@ pub fn display_of(raw: &[u8]) -> Option<String> {
     inix["ver"].as_str().map(str::to_string)
 }
 
-/// Nạp Wi-Fi rồi chờ bo báo nối được (tối đa ~30 giây). `pop` = mã nhận trên nhãn. Màn hình iNIX (dù người dùng
-/// quét QR trên màn) bắt tay bằng chính `id` làm mật khẩu.
+/// Nạp Wi-Fi rồi chờ bo báo nối được (tối đa ~30 giây). `pop` = mã nhận trên nhãn (QR). Luôn bắt tay bằng `pop`:
+/// `proto-ver` chưa xác thực, không được để nó chọn mật khẩu (thiết bị giả tên tự xưng màn hình sẽ nhận được Wi-Fi).
 pub async fn provision<T: Transport>(t: &mut T, device_id: &str, pop: &str, ssid: &str, pass: &str) -> Result<(), String> {
-    let ver = t.call(PROV_VERSION, b"").await?;
-    let pop = if display_of(&ver).is_some() { device_id } else { pop };
-    let mut s = handshake(t, PROV_SESSION, device_id, pop, counter_from_version(&ver)?).await?;
+    let counter = counter_from_version(&t.call(PROV_VERSION, b"").await?)?;
+    let mut s = handshake(t, PROV_SESSION, device_id, pop, counter).await?;
     send_wifi(&mut s, t, ssid, pass).await
 }
 
