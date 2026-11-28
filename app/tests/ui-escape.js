@@ -18,7 +18,8 @@ const rooms = [{ id: evil, name: 'Phòng khách' }, { id: 7, name: 'Bếp', kind
   { id: 8, name: 'Ngủ', photo: 5 }, { id: 9, name: 'Tắm', photo: '"><img src=x>' }]
   .map((r) => ({ ...r, id: idNum(r.id), floor: 1 })).filter((r) => r.id != null);
 S.home = { id: 1, rooms, role: 'owner' };
-S.devices = [{ id: evil, reported: {} }, { id: 'ixabc', name: 'Bộ phát nhạc', reported: { co2: 3000 }, online: true, room_id: 7 }].filter((d) => DEV_ID.test(d.id));
+S.devices = [{ id: evil, reported: {} }, { id: 'ixabc', name: 'Bộ phát nhạc', reported: { co2: 3000 }, online: true, room_id: 7 },
+  { id: 'ixpnl', model: 'panel', name: 'Màn phòng khách', reported: {}, online: true, room_id: 7 }].filter((d) => DEV_ID.test(d.id));
 S.things = [{ id: evil, kind: 'light', name: 'Đèn', state: { on: true } }, { id: 9, kind: '"><b>', name: 'Ổ', room_id: '3"x', state: {} },
   { id: 11, kind: 'gas_sensor', name: '"><img src=x>', room_id: 7, state: { gas: true } }]
   .map((t) => ({ ...t, id: idNum(t.id), room_id: idNum(t.room_id), kind: KINDS[t.kind] ? t.kind : 'switch' })).filter((t) => t.id != null);
@@ -40,7 +41,9 @@ const mItems = [evilItem, { ...evilItem, kind: 'playlist' }, { ...evilItem, id: 
 const li = libHtml({ recent: mItems, playlists: mItems, liked: mItems });
 Object.assign(S, saved);
 const photoOk = html.includes(OK_PHOTO) && html.includes('data-photov="5"') && !PHOTO_RE.test('data:image/png;base64,AA)') && roomImg(rooms[2]) === 'img/bathroom.jpg';
-const bad = !photoOk || /onmouseover|onerror|<img|<b>/.test(html) || /onmouseover|onerror|<img/.test(hz) || !hz.includes('Rò rỉ khí gas')
+// Màn hình treo tường (panel) không làm bo điều khiển, trang chi tiết là của màn chứ không phải thẻ nhạc của phòng.
+const panelOk = hubs().every(isHub) && hubs().length === 1 && boardControl(S.devices.find((d) => d.model === 'panel')).includes('Màn hình gắn tường');
+const bad = !panelOk || !photoOk || /onmouseover|onerror|<img|<b>/.test(html) || /onmouseover|onerror|<img/.test(hz) || !hz.includes('Rò rỉ khí gas')
   // Thẻ CO₂ của bo ghi loại cảm biến + số đo, không ghi tên bo.
   || !hz.includes('Cảm biến không khí · ') || hz.includes('Bộ phát nhạc')
   || /onmouseover|<img/.test(mu) || !mu.includes('&lt;img') || S.music.zones.length !== 1 || /onmouseover|<img/.test(lo) || !lo.includes('&lt;img') || /onmouseover|<img/.test(li) || !li.includes('&lt;img') || mItems.length !== 2;

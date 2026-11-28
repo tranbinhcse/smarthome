@@ -669,7 +669,7 @@ function defaultLink(kind) {
   if (kind === 'energy_meter') return ['wifi', 'shelly'];
   return ['wifi', 'tuya'];
 }
-const hubs = () => S.devices.filter((d) => d.online);
+const hubs = () => S.devices.filter((d) => d.online && isHub(d));
 
 // Thêm thiết bị trong nhà (POST …/things), qua một bo làm hub; S.addPrefill do màn dò thiết bị điền sẵn.
 function viewAddThing(kind) {
@@ -678,7 +678,7 @@ function viewAddThing(kind) {
   const pre = S.addPrefill?.kind === kind ? S.addPrefill : null;
   if (kind === 'camera' && ['hikvision', 'dahua'].includes(pre?.config?.brand)) return viewAddCamera(pre);
   const [l0, p0] = defaultLink(kind);
-  const st = { link: pre?.link || l0, protocol: pre?.config?.protocol || p0, via: pre?.via_device || hubs()[0]?.id || S.devices[0]?.id || '', cfg: { ...(pre?.config || {}) } };
+  const st = { link: pre?.link || l0, protocol: pre?.config?.protocol || p0, via: pre?.via_device || hubs()[0]?.id || S.devices.find(isHub)?.id || '', cfg: { ...(pre?.config || {}) } };
   const render = () => {
     const name = document.getElementById('tname')?.value ?? pre?.name ?? '';
     const room = document.getElementById('troom')?.value ?? '';
@@ -689,7 +689,7 @@ function viewAddThing(kind) {
       <label for="tname">Tên</label><input id="tname" required maxlength="64" placeholder="Ví dụ: ${esc(k.label)} phòng khách" value="${esc(name)}">
       <label for="troom">Phòng</label>${roomSelect('troom', room ? Number(room) : null)}
       <label for="tlink">Kết nối</label><select id="tlink">${Object.keys(PROTOS).map((l) => option(l, LINKS[l], st.link)).join('')}${option('', 'Không kết nối (thiết bị ảo để thử)', st.link)}</select>
-      ${st.link ? `<label for="tvia">Điều khiển qua</label><select id="tvia">${S.devices.map((d) => option(d.id, `${devName(d)}${d.online ? '' : ' (mất kết nối)'}`, st.via)).join('')}</select>
+      ${st.link ? `<label for="tvia">Điều khiển qua</label><select id="tvia">${S.devices.filter(isHub).map((d) => option(d.id, `${devName(d)}${d.online ? '' : ' (mất kết nối)'}`, st.via)).join('')}</select>
         <label for="tproto">Giao thức</label><select id="tproto">${PROTOS[st.link].map(([v, l]) => option(v, l, st.protocol)).join('')}</select>
         ${fields.map((f) => f === 'freq' ? `<label for="c-freq">${FIELD_LABEL.freq}</label><select id="c-freq" data-cfg="freq">${[315, 433, 868].map((v) => option(v, `${v} MHz`, st.cfg.freq ?? 433)).join('')}</select>`
           : `<label for="c-${f}">${FIELD_LABEL[f]}</label><input id="c-${f}" data-cfg="${f}" ${['password', 'local_key'].includes(f) ? 'type="password"' : NUM_FIELDS.includes(f) ? 'type="number" inputmode="numeric"' : ''} autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(st.cfg[f] ?? '')}">`).join('')}
@@ -1179,7 +1179,7 @@ async function viewRuleEdit(id, type) {
     const body = k === 'scene' ? `<select data-af="${i}" data-k="scene" aria-label="Kịch bản">${(S.scenes || []).map((sc) => option(sc.id, sc.name, a.scene)).join('')}</select>`
       : k === 'thing' ? `<select data-af="${i}" data-k="thing" aria-label="Thiết bị">${ctlThings().map((x) => option(x.id, x.name, a.thing)).join('')}</select>
           <select data-af="${i}" data-k="set" aria-label="Việc">${setOptions(findThing(a.thing)).map(([v, l]) => option(v, l, JSON.stringify(a.set))).join('')}</select>`
-      : k === 'device' ? `<select data-af="${i}" data-k="device" aria-label="Bộ điều khiển">${S.devices.map((d) => option(d.id, devName(d), a.device)).join('')}</select>
+      : k === 'device' ? `<select data-af="${i}" data-k="device" aria-label="Bộ điều khiển">${S.devices.filter(isHub).map((d) => option(d.id, devName(d), a.device)).join('')}</select>
           <select data-af="${i}" data-k="code" aria-label="Lệnh máy lạnh">${AC_CODES.map(([c, l]) => option(c, l, a.args?.code)).join('')}</select>`
       : `<input data-af="${i}" data-k="notify" maxlength="200" placeholder="Ví dụ: Phát hiện rò nước ở bếp" value="${esc(a.notify)}" aria-label="Nội dung thông báo">
           <select data-af="${i}" data-k="level" aria-label="Mức thông báo">${LEVELS.map(([v, l]) => option(v, l, a.level || 'info')).join('')}</select>`;
@@ -1428,7 +1428,7 @@ async function viewSecurity() {
     <p class="small muted">${sec ? (sec.armed ? 'Cửa mở, chuyển động sẽ báo ngay về máy.' : 'Chạm để bật khi ra khỏi nhà.') : 'Khi máy chủ hỗ trợ, bật một chạm khi ra khỏi nhà; cửa mở hay có chuyển động sẽ báo ngay.'}</p></div>
   ${locks.length ? `<h2>Khoá và cổng</h2><ul class="list">${locks.map((t) => row(itemOf(t))).join('')}</ul>` : ''}
   ${cams.length ? `<h2>Camera</h2><div class="grid cams">${cams.map((t) => `<button class="camcard" data-go="#/thing/${esc(t.id)}" data-cam="${esc(t.id)}">${I.cam}<span>${esc(t.name)}</span><small>${esc(roomName(t.room_id))}</small></button>`).join('')}</div>` : ''}
-  <h2>Cảm biến</h2><ul class="list">${sensors.map((t) => row(itemOf(t))).concat(S.devices.map((d) => row(itemOfDev(d)))).join('') || '<li class="muted">Chưa có cảm biến.</li>'}</ul>
+  <h2>Cảm biến</h2><ul class="list">${sensors.map((t) => row(itemOf(t))).concat(S.devices.filter(isHub).map((d) => row(itemOfDev(d)))).join('') || '<li class="muted">Chưa có cảm biến.</li>'}</ul>
   ${sec?.recent?.length ? `<h2>Gần đây</h2><ul class="list">${sec.recent.map((e) => `<li><span class="lead">${I[{ motion: 'motion', open: 'door', smoke: 'flame', leak: 'drop' }[e.event] || 'bell']}</span>
     <div class="grow"><h3>${esc(e.name || srcName(e))}: ${esc(EVENTS[e.event] || e.event)}</h3><span class="tag">${esc(ago(num(e.ts, 0)))}</span></div></li>`).join('')}</ul>` : ''}`;
   camThumbs();

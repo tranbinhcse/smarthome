@@ -152,9 +152,9 @@ async function viewSceneEdit(id) {
   if (!S.scenes) await loadScenes();
   const base = id === 'new' ? { name: '', icon: 'home', steps: [] } : S.scenes.find((x) => String(x.id) === id);
   if (!base) return nav('#/auto', { replace: true });
-  await Promise.all(S.devices.map((d) => fetchIr(d.id)));
+  await Promise.all(S.devices.filter(isHub).map((d) => fetchIr(d.id)));
   const draft = { name: base.name, icon: base.icon || 'home', category: base.category, steps: base.steps.map((st) => JSON.parse(JSON.stringify(st))) };
-  const targets = ctlThings().map((t) => [`t:${t.id}`, t.name]).concat(S.devices.map((d) => [`d:${d.id}`, `${devName(d)} (bộ điều khiển)`]));
+  const targets = ctlThings().map((t) => [`t:${t.id}`, t.name]).concat(S.devices.filter(isHub).map((d) => [`d:${d.id}`, `${devName(d)} (bộ điều khiển)`]));
   const targetOf = (st) => (st.thing != null ? `t:${st.thing}` : `d:${st.device}`);
   const thingStep = (t) => ({ thing: t.id, set: JSON.parse(setOptions(t)[0][0]) });
   const opt = (v, label, cur) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(label)}</option>`;

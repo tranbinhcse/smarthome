@@ -169,7 +169,7 @@ function tile(it) {
   }
   const d = it.d;
   // Bộ điều khiển: ô là cái loa (bản đầy đủ) hoặc con chip; số đo nằm ở mục không khí của phòng.
-  const art = `<span class="glow">${I[d.model === 'full' ? 'speaker' : 'chip']}</span>`;
+  const art = `<span class="glow">${I[d.model === 'full' ? 'speaker' : d.model === 'panel' ? 'tv' : 'chip']}</span>`;
   return `<div class="tile opens${smoke(d) ? ' alarm-tile' : ''}${d.online ? '' : ' lost'}" data-href="${esc(it.href)}" data-tile="${esc(it.key)}">${head}
     <div class="tile-art">${art}</div><div class="tile-foot"><span>${smoke(d) ? 'Phát hiện khói' : esc(d.online ? 'Đang kết nối' : offline(d))}</span></div></div>`;
 }
@@ -382,7 +382,7 @@ async function viewThing(t, tab) {
 
 // Bo của thiết bị đã bị gỡ: chọn bo khác (PATCH things/{id} {via_device, link}); khách/thành viên chỉ thấy thông báo.
 function hubPick(t) {
-  const boards = S.devices.filter((d) => d.online);
+  const boards = S.devices.filter((d) => d.online && isHub(d));
   if (!can(MANAGE) || !boards.length) return '<p class="notice">Thiết bị chưa gắn bộ điều khiển iNIX nên chưa điều khiển được. Nhờ chủ nhà chọn bộ điều khiển.</p>';
   return `<div class="notice hubpick"><p>Thiết bị chưa gắn bộ điều khiển iNIX. Chọn bộ điều khiển để dùng lại:</p>
     <select id="hubsel">${boards.map((d) => `<option value="${esc(d.id)}">${esc(devName(d))}</option>`).join('')}</select>
@@ -617,6 +617,7 @@ const roomSelect = (id, cur) => `<select id="${id}"><option value="">Chưa xếp
 const DEV_TABS = [['control', 'Điều khiển'], ['schedule', 'Lịch'], ['settings', 'Cài đặt']];
 // Phần điều khiển của bộ điều khiển: chỉ còn loa (bản đầy đủ). Âm lượng gửi lệnh `volume` khi thả tay (app.js).
 function boardControl(d) {
+  if (d.model === 'panel') return `<div class="stage"><span class="glow big">${I.tv}</span><p>Màn hình gắn tường hiển thị và điều khiển nhà qua máy chủ.</p></div><p class="small muted center">Đổi tên, xếp phòng hoặc gỡ màn hình ở tab Cài đặt. Gỡ khỏi nhà là màn đăng xuất ngay.</p>`;
   // Máy chủ có nhạc theo phòng: dùng thẻ nhạc của phòng (âm lượng, bài đang phát ở trình phát).
   const z = d.room_id != null && zoneOf(d.room_id);
   if (z) return `<div data-mslot="${esc(d.room_id)}">${musicCard(z)}</div>`;

@@ -6,7 +6,9 @@ const $toast = document.getElementById('toast');
 
 // ---------- từ vựng ----------
 
-const MODELS = { sensor: 'Bộ cảm biến đa chức năng', full: 'Bộ cảm biến kèm loa' };
+const MODELS = { sensor: 'Bộ cảm biến đa chức năng', full: 'Bộ cảm biến kèm loa', panel: 'Màn hình điều khiển' };
+// Màn hình treo tường (model panel) chỉ hiển thị và điều khiển nhà qua máy chủ: không làm hub cho thiết bị khác, không đo không khí.
+const isHub = (d) => d?.model !== 'panel';
 const ROLES = { owner: 'Chủ nhà', admin: 'Quản trị', member: 'Thành viên', guest: 'Khách', installer: 'Thợ lắp' };
 const MANAGE = ['owner', 'admin', 'installer'];
 const PEOPLE = ['owner', 'admin'];
