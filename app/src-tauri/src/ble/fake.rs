@@ -32,16 +32,23 @@ pub struct FakeBoard {
     patch: bool,
     pub props: Vec<(String, Vec<u8>)>,
     pub wifi: Option<(String, String)>,
-    /// Màn hình: (mã nhận, đã có Internet) trả qua `inix-pair`.
-    pair: Option<(String, bool)>,
+    /// Màn hình: (id, mã nhận, đã có Internet) trả qua `inix-pair`.
+    pair: Option<(String, String, bool)>,
+    /// Tài khoản SRP khác, chọn theo username ở lệnh bắt tay đầu (màn hình có hai).
+    others: Vec<(String, Vec<u8>, BigUint)>,
 }
 
 impl FakeBoard {
-    /// Màn hình iNIX (PROTOCOL.md mục 7, display/main/prov.c): SRP username = password = id, `proto-ver` có khối `inix`.
+    /// Màn hình iNIX (display/main/prov.c): luồng QR như bo (`<id>`, setup_code); đường không QR (`<id>-pair`, `<id>`);
+    /// `proto-ver` có khối `inix`.
     pub fn display(id: &str, code: &str, online: bool) -> FakeBoard {
-        let salt = rand::random::<[u8; 16]>();
-        let mut b = FakeBoard::new(id, &salt, srp::verifier::<Sha512>(&Group::esp(), &salt, id, id));
-        b.pair = Some((code.into(), online));
+        let g = Group::esp();
+        let (s1, s2) = (rand::random::<[u8; 16]>(), rand::random::<[u8; 16]>());
+        let mut b = FakeBoard::new(id, &s1, srp::verifier::<Sha512>(&g, &s1, id, code));
+        let user = format!("{id}-pair");
+        let v = srp::verifier::<Sha512>(&g, &s2, &user, id);
+        b.others.push((user, s2.to_vec(), v));
+        b.pair = Some((id.into(), code.into(), online));
         b
     }
 
@@ -63,6 +70,7 @@ impl FakeBoard {
             ],
             wifi: None,
             pair: None,
+            others: vec![],
         }
     }
 
@@ -98,6 +106,11 @@ impl FakeBoard {
         let req = SessionData::decode(data).map_err(|e| e.to_string())?;
         match req.into_sec2() {
             Some(Sec2Body::Sc0(c0)) => {
+                // Đổi sang tài khoản khớp username (một phiên protocomm chỉ có một verifier, chọn trước khi gửi B).
+                if let Some(i) = self.others.iter().position(|(u, _, _)| u.as_bytes() == c0.client_username) {
+                    let cur = (std::mem::take(&mut self.user), std::mem::take(&mut self.salt), std::mem::take(&mut self.v));
+                    (self.user, self.salt, self.v) = std::mem::replace(&mut self.others[i], cur);
+                }
                 if c0.client_username != self.user.as_bytes() {
                     return Err("bo giả: sai username".into());
                 }
@@ -187,13 +200,13 @@ impl Transport for FakeBoard {
             LC_VERSION => Ok(format!(r#"{{"local_ctrl":{{"ver":"v1.0","sec_ver":2,"sec_patch_ver":{patch}}}}}"#).into_bytes()),
             PROV_VERSION => {
                 // Đúng chuỗi của màn: khối "inix" đứng sau "prov".
-                let inix = if self.pair.is_some() { format!(r#","inix":{{"ver":"{}","cap":["display"]}}"#, self.user) } else { String::new() };
+                let inix = match &self.pair { Some((id, ..)) => format!(r#","inix":{{"ver":"{id}","cap":["display"]}}"#), None => String::new() };
                 Ok(format!(r#"{{"prov":{{"ver":"v1.1","sec_ver":2,"sec_patch_ver":{patch},"cap":[]}}{inix}}}"#).into_bytes())
             }
             PAIR => {
-                let (code, online) = self.pair.clone().ok_or("bo giả: endpoint lạ")?;
+                let (id, code, online) = self.pair.clone().ok_or("bo giả: endpoint lạ")?;
                 self.open(data)?; // protocomm giải mã yêu cầu trước khi gọi handler
-                let body = serde_json::json!({"id": self.user, "code": code, "online": online}).to_string();
+                let body = serde_json::json!({"id": id, "code": code, "online": online}).to_string();
                 Ok(self.seal(body.as_bytes()))
             }
             LC_SESSION | PROV_SESSION => self.session(data),
@@ -306,9 +319,18 @@ mod tests {
     async fn qr_flow_never_lets_proto_ver_pick_the_password() {
         // Thiết bị giả tên iNIX-xxxx tự xưng màn hình (SRP id, id): luồng QR vẫn bắt tay bằng mã trên nhãn, nên không bắt
         // tay được và không nhận được Wi-Fi.
-        let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", false);
+        let mut b = board_for("ix7k2m9q4w1zte", "ix7k2m9q4w1zte");
+        b.pair = Some(("ix7k2m9q4w1zte".into(), "abcd23efgh".into(), false));
         let e = provision(&mut b, "ix7k2m9q4w1zte", "abcd23efgh", "NhaToi", "dung-mat-khau").await.err().unwrap();
         assert!(e.starts_with(WRONG_KEY), "{e}");
         assert_eq!(b.wifi, None);
+    }
+
+    #[tokio::test]
+    async fn qr_flow_on_a_display_uses_the_setup_code() {
+        // Màn có cả hai tài khoản: quét QR ix…:<setup_code> rồi nạp Wi-Fi như bo.
+        let mut b = FakeBoard::display("ix7k2m9q4w1zte", "abcd23efgh", false);
+        provision(&mut b, "ix7k2m9q4w1zte", "abcd23efgh", "NhaToi", "dung-mat-khau").await.unwrap();
+        assert_eq!(b.wifi, Some(("NhaToi".into(), "dung-mat-khau".into())));
     }
 }

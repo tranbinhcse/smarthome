@@ -207,12 +207,13 @@ pub async fn provision<T: Transport>(t: &mut T, device_id: &str, pop: &str, ssid
     send_wifi(&mut s, t, ssid, pass).await
 }
 
-/// Ghép màn hình iNIX qua Bluetooth: bắt tay Security 2 với username = password = id, hỏi `inix-pair` lấy mã nhận; có
-/// `wifi` thì gửi Wi-Fi trong cùng phiên và chờ màn nối. Trả `{"id","code","online"}`; không phải màn hình: `None`.
+/// Ghép màn hình iNIX qua Bluetooth, không QR: bắt tay Security 2 với username `<id>-pair`, mật khẩu `<id>` (màn chọn bộ
+/// kiểm SRP theo username; `<id>` + setup_code là của luồng QR), hỏi `inix-pair` lấy mã nhận; có `wifi` thì gửi Wi-Fi trong
+/// cùng phiên và chờ màn nối. Trả `{"id","code","online"}`; không phải màn hình: `None`.
 pub async fn display_pair<T: Transport>(t: &mut T, wifi: Option<(&str, &str)>) -> Result<Option<Value>, String> {
     let ver = t.call(PROV_VERSION, b"").await?;
     let Some(id) = display_of(&ver) else { return Ok(None) };
-    let mut s = handshake(t, PROV_SESSION, &id, &id, counter_from_version(&ver)?).await?;
+    let mut s = handshake(t, PROV_SESSION, &format!("{id}-pair"), &id, counter_from_version(&ver)?).await?;
     let pair: Value = serde_json::from_slice(&s.call_raw(t, PAIR, b"{}").await?).map_err(|_| "màn hình trả mã ghép lạ")?;
     if let Some((ssid, pass)) = wifi {
         send_wifi(&mut s, t, ssid, pass).await?;
