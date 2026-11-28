@@ -196,6 +196,10 @@ impl FakeBoard {
 impl Transport for FakeBoard {
     async fn call(&mut self, endpoint: &str, data: &[u8]) -> Result<Vec<u8>, String> {
         let patch = u8::from(self.patch);
+        // Như ESP-IDF thật (đo trên màn iNIX-8373 ngày 28/11/2026): ghi rỗng vào endpoint phiên bản thì đọc lại 0 byte.
+        if data.is_empty() && matches!(endpoint, LC_VERSION | PROV_VERSION) {
+            return Ok(Vec::new());
+        }
         match endpoint {
             LC_VERSION => Ok(format!(r#"{{"local_ctrl":{{"ver":"v1.0","sec_ver":2,"sec_patch_ver":{patch}}}}}"#).into_bytes()),
             PROV_VERSION => {

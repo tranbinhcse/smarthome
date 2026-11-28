@@ -112,13 +112,16 @@ pub async fn handshake<T: Transport>(t: &mut T, endpoint: &str, user: &str, pass
 
 // ---------- esp_local_ctrl ----------
 
+/// Dữ liệu gửi khi hỏi phiên bản. ESP-IDF thật trả 0 byte nếu ghi rỗng (đo trên màn iNIX-8373, 28/11/2026), nên làm như
+/// công cụ esp_prov của Espressif: gửi "---".
+pub const VERSION_PROBE: &[u8] = b"---";
 pub const LC_VERSION: &str = "esp_local_ctrl/version";
 pub const LC_SESSION: &str = "esp_local_ctrl/session";
 pub const LC_CONTROL: &str = "esp_local_ctrl/control";
 
 /// Mở phiên điều khiển tại chỗ với bo. `local_key` (64 hex) dùng nguyên chuỗi làm mật khẩu SRP.
 pub async fn local_open<T: Transport>(t: &mut T, device_id: &str, local_key: &str) -> Result<Session, String> {
-    let counter = counter_from_version(&t.call(LC_VERSION, b"").await?)?;
+    let counter = counter_from_version(&t.call(LC_VERSION, VERSION_PROBE).await?)?;
     handshake(t, LC_SESSION, device_id, local_key, counter).await
 }
 
@@ -202,7 +205,7 @@ pub fn display_of(raw: &[u8]) -> Option<String> {
 /// Nạp Wi-Fi rồi chờ bo báo nối được (tối đa ~30 giây). `pop` = mã nhận trên nhãn (QR). Luôn bắt tay bằng `pop`:
 /// `proto-ver` chưa xác thực, không được để nó chọn mật khẩu (thiết bị giả tên tự xưng màn hình sẽ nhận được Wi-Fi).
 pub async fn provision<T: Transport>(t: &mut T, device_id: &str, pop: &str, ssid: &str, pass: &str) -> Result<(), String> {
-    let counter = counter_from_version(&t.call(PROV_VERSION, b"").await?)?;
+    let counter = counter_from_version(&t.call(PROV_VERSION, VERSION_PROBE).await?)?;
     let mut s = handshake(t, PROV_SESSION, device_id, pop, counter).await?;
     send_wifi(&mut s, t, ssid, pass).await
 }
@@ -211,7 +214,7 @@ pub async fn provision<T: Transport>(t: &mut T, device_id: &str, pop: &str, ssid
 /// kiểm SRP theo username; `<id>` + setup_code là của luồng QR), hỏi `inix-pair` lấy mã nhận; có `wifi` thì gửi Wi-Fi trong
 /// cùng phiên và chờ màn nối. Trả `{"id","code","online"}`; không phải màn hình: `None`.
 pub async fn display_pair<T: Transport>(t: &mut T, wifi: Option<(&str, &str)>) -> Result<Option<Value>, String> {
-    let ver = t.call(PROV_VERSION, b"").await?;
+    let ver = t.call(PROV_VERSION, VERSION_PROBE).await?;
     let Some(id) = display_of(&ver) else { return Ok(None) };
     let mut s = handshake(t, PROV_SESSION, &format!("{id}-pair"), &id, counter_from_version(&ver)?).await?;
     let pair: Value = serde_json::from_slice(&s.call_raw(t, PAIR, b"{}").await?).map_err(|_| "màn hình trả mã ghép lạ")?;
