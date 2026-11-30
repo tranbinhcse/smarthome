@@ -6,7 +6,8 @@ Lắp: (1) bắt đế lên trần; (2) đặt bo lên 4 trụ đế, vặn 4 tr
 trên trụ (kẹp bo); (3) chụp nắp, 4 vít M3×6 đầu bằng qua mặt nắp vào đầu cái của trụ. Nhựa cả trụ và vít: lỗ gần
 ăng-ten WiFi.
 
-Kích thước bảng cắm và phụ kiện chưa đo thật (PLUGIN, PMS, SMOKE, SPEAKER): đo rồi sửa số, chạy lại.
+Kích thước bảng cắm và phụ kiện chưa đo thật (PLUGIN, PMS, SPEAKER): đo rồi sửa số, chạy lại. Buồng khói in
+rời bằng nhựa đen (smoke_chamber_print, smoke_cap_print), cắm LED hồng ngoại 5 mm và photodiode 5 mm.
 
 Check: cad model dfm "$ID" --build-volume 256x256x256
 """
@@ -38,7 +39,11 @@ DIVIDER_BOTTOM = Z_BASE_TOP + 3.5                # trên gờ định vị của
 PLUGIN = {"J2": (21.0, 18.0), "J3": (16.0, 13.0), "J7": (14.0, 14.0)}
 PLUGIN_Z0 = 12.6        # mép dưới bảng cắm: đỉnh đế cắm 10,1 + nhựa hàng chân đực 2,5
 PMS = (48.0, 37.0, 12.0)
-SMOKE_D, SMOKE_H = 42.0, 14.0
+SMOKE_D, SMOKE_H = 42.0, 15.0  # buồng khói cao 15 mm (chủ nhà chốt); in rời (nhựa đen mờ), cắm vào vòng giữ trên mặt trong nắp
+SMOKE_RING_H = 5.0              # vòng giữ thấp: ống ngắm LED/photodiode nằm dưới vòng
+OPT_Z = 9.0                     # mặt phẳng quang, tính từ mặt áp nắp
+LED_ANGLE, PD_ANGLE = 0.0, 135.0   # trục LED và photodiode lệch 135°: tán xạ thuận 45°, không nhìn thẳng nhau
+VANES = 24
 SPEAKER_D, SPEAKER_H = 40.0, 6.0
 PETG = plastics.petg(process=fdm(layer_height_mm=0.2))
 
@@ -123,6 +128,62 @@ def logo_faces(c, placed=True):
     return sun, text
 
 
+def chamber_body():
+    """Thân buồng khói, tư thế in: đĩa áp nắp nằm trên bàn (z = 0), lớn dần về phía bo. Vách mê cung xiên chắn sáng
+    nhưng cho khói lọt; hai ống ngắm có khẩu độ 3 mm cho LED hồng ngoại 5 mm và photodiode 5 mm (cắm từ ngoài vào, gờ
+    đèn tựa miệng ống); bẫy sáng chữ V đối diện LED. Tâm buồng ở gốc toạ độ."""
+    R, H = SMOKE_D / 2, SMOKE_H
+    body = bd.Pos(0, 0, 0.8) * bd.Cylinder(R, 1.6)
+    keep_out = (LED_ANGLE, PD_ANGLE, LED_ANGLE + 180)
+    for i in range(VANES):
+        a = i * 360 / VANES
+        if any(abs((a - k + 180) % 360 - 180) < 11 for k in keep_out):
+            continue
+        body += bd.Rot(0, 0, a) * bd.Pos(R - 2.8, 0, 1.6 + (H - 3.2) / 2) * bd.Rot(0, 0, 40) * bd.Box(0.9, 7.0, H - 3.2)
+    trap = LED_ANGLE + 180                                            # bẫy sáng: hai tấm chữ V hứng tia LED
+    for side in (-1, 1):
+        body += (bd.Rot(0, 0, trap) * bd.Pos(R - 4.5, side * 2.2, 1.6 + (H - 3.2) / 2) * bd.Rot(0, 0, side * 35)
+                 * bd.Box(6.0, 0.9, H - 3.2))
+    for ang in (LED_ANGLE, PD_ANGLE):                                 # ống ngắm: khối đứng từ bàn in, lỗ ngang
+        body += bd.Rot(0, 0, ang) * bd.Pos((10 + R + 2) / 2, 0, (OPT_Z + 4) / 2) * bd.Box(R + 2 - 10, 8.0, OPT_Z + 4)
+    for ang in (LED_ANGLE, PD_ANGLE):
+        body -= bd.Rot(0, 0, ang) * bd.Pos((14 + R + 3) / 2, 0, OPT_Z) * bd.Rot(0, 90, 0) * bd.Cylinder(2.6, R + 3 - 14)
+        body -= bd.Rot(0, 0, ang) * bd.Pos(11.5, 0, OPT_Z) * bd.Rot(0, 90, 0) * bd.Cylinder(1.5, 6.0)
+    body.label, body.material = "smoke chamber", PETG
+    body.color = "#1b1b1b"
+    return body
+
+
+def chamber_cap(D=SMOKE_D, notch=True):
+    """Nắp đáy buồng (phía bo), tư thế in: đĩa Ø(D + 3,2) + gờ ôm ngoài đỉnh vách; notch: khoét chỗ hai ống ngắm
+    (buồng nhỏ của vỏ cảm biến có ống ở đầu kia, không khoét)."""
+    R = D / 2
+    cap = bd.Pos(0, 0, 0.8) * bd.Cylinder(R + 1.6, 1.6)
+    cap += bd.Pos(0, 0, 1.6 + 1.0) * bd.Cylinder(R + 1.6, 2.0) - bd.Pos(0, 0, 1.6 + 1.0) * bd.Cylinder(R + CLR / 2, 2.2)
+    for ang in (LED_ANGLE, PD_ANGLE) if notch else ():
+        cap -= bd.Rot(0, 0, -ang) * bd.Pos(R + 1, 0, 2.6) * bd.Box(6, 9, 2.4)
+    cap.label, cap.material = "smoke chamber cap", PETG
+    cap.color = "#1b1b1b"
+    return cap
+
+
+def chamber_installed(c):
+    """Thân + nắp đáy + LED + photodiode, đặt vào nắp vỏ (lật úp: đĩa áp mặt trong nắp)."""
+    x, y, _ = c["smoke"]
+    at = P(x, y, Z_FACE_IN - 0.05) * bd.Rot(180, 0, 0)          # khe 0,05 với mặt nắp
+    body = at * chamber_body()
+    cap = at * bd.Pos(0, 0, SMOKE_H) * bd.Rot(180, 0, 0) * chamber_cap()        # đĩa nắp tựa đỉnh vách
+    out = [body, cap]
+    for ang, name, color in ((LED_ANGLE, "IR LED 940nm", "#d8e6f2"), (PD_ANGLE, "photodiode PD333", "#101010")):
+        R = SMOKE_D / 2
+        part = at * bd.Rot(0, 0, ang) * bd.Pos(14 + 4.3, 0, OPT_Z) * bd.Rot(0, 90, 0) * bd.Cylinder(2.5, 8.6)
+        part.label, part.color = name, color
+        out.append(part)
+    body.label, body.color, body.material = "smoke chamber", "#1b1b1b", PETG
+    cap.label, cap.color, cap.material = "smoke chamber cap", "#1b1b1b", PETG
+    return out
+
+
 def silk_print(c):
     """Lớp mực in lụa trên mặt nắp (chỉ để xem, không in 3D): mặt trời hổ phách, chữ đậm."""
     out = []
@@ -187,9 +248,9 @@ def cover_shape(c):
         cuts += grille(x, y, r, *through, d=1.5 if r < 6 else 2.0, pitch=2.4 if r < 6 else 3.5)
     for x, y, d, h in c["rings"]:                # vòng giữ loa / buồng khói, 4 khe cho khói vào sườn buồng
         ring = cyl(x, y, d / 2 + CLR + 1.6, Z_FACE_IN - h, Z_FACE_IN + 0.01) - cyl(x, y, d / 2 + CLR, Z_FACE_IN - h - 1, Z_FACE_IN + 1)
-        if c.get("smoke") and (x, y) == c["smoke"][:2]:
-            for a in (0, 90):
-                ring -= P(x, y, Z_FACE_IN - h / 2) * bd.Rot(0, 0, a + 45) * bd.Box(d + 10, 10, h + 2)
+        if c.get("smoke") and (x, y) == c["smoke"][:2]:     # khe vòng đúng chỗ hai ống ngắm (buồng lật úp: góc đổi dấu)
+            for a in (-LED_ANGLE, -PD_ANGLE):
+                ring -= P(x, y, Z_FACE_IN - h / 2) * bd.Rot(0, 0, a) * bd.Box(d + 10, 10, h + 2)
         adds.append(ring)
     if c.get("smoke"):                           # vành khe quanh buồng khói, chừa ống và lưới gần đó
         x, y, _ = c["smoke"]
@@ -279,9 +340,6 @@ def extras(c):
     if c.get("pms"):
         x0, y0 = c["pms"]
         out.append(("PMS7003", box(x0, y0, x0 + PMS[0], y0 + PMS[1], Z_FACE_IN - PMS[2], Z_FACE_IN), "#9aa3ad"))
-    if c.get("smoke"):
-        x, y, _ = c["smoke"]
-        out.append(("smoke chamber", cyl(x, y, SMOKE_D / 2, Z_FACE_IN - SMOKE_H, Z_FACE_IN), "#222222"))
     x, y = c["speaker"]
     out.append(("speaker", cyl(x, y, SPEAKER_D / 2, Z_FACE_IN - SPEAKER_H, Z_FACE_IN), "#555555"))
     for name, (x0, y0, x1, y1, z0, z1) in c.get("blocks", {}).items():
@@ -296,7 +354,8 @@ def extras(c):
 def assembly(c, base, cover):
     board = xbf.read(str(REF / c["xbf"]))
     board.label = "board"
-    return bd.Compound(children=[base.shape, board, *extras(c), cover.shape, *silk_print(c)], label=c["name"] + " enclosure")
+    return bd.Compound(children=[base.shape, board, *extras(c), cover.shape, *silk_print(c), *chamber_installed(c)],
+                       label=c["name"] + " enclosure")
 
 
 def printable(shape, flip):
@@ -304,34 +363,6 @@ def printable(shape, flip):
     s.label, s.color, s.material = shape.label, shape.color, shape.material
     return s
 
-
-# ---- bo cảm biến 100 × 70 (x 50..150, y 50..120)
-SENSOR = {
-    "name": "sensor", "xbf": "node_s.xbf",
-    "board": (50.0, 50.0, 150.0, 120.0),
-    "holes": [(54.0, 54.0), (146.0, 54.0), (54.0, 116.0), (146.0, 116.0)],
-    "gap": {"top": 1.0, "left": 1.0, "right": 1.0, "bottom": 8.0},   # mép dưới: rãnh luồn dây vào 3 cọc vít
-    "bay": 48.0,                                                      # ngăn phụ: PMS7003 + loa
-    "divider_notch": (95.0, 140.0, 14.0),
-    "plugins": {"J2": (64.0, 63.0, 4), "J3": (74.0, 66.0, 4), "J7": (82.0, 84.0, 6)},
-    "tubes": [(139.0, 104.0, 5.4, 8.0), (132.0, 84.0, 5.4, 8.0),     # LED IR D1, D2 (kê chân cho chụp lọt ống)
-              (54.5, 104.0, 6.4, 6.0),                                # mắt thu IR U2
-              (74.0, 57.0, 3.2, Z_FACE_IN - 4.0)],                    # BH1750: que nhựa trong Ø3 dẫn sáng
-    "slots": [(57.0, 61.5, 79.0, 80.0)],                              # SCD41 + SGP41
-    "grilles": [(82.0, 90.4, 4.5), (128.0, 154.4, 17.0)],             # micro, loa
-    "smoke": (110.0, 100.0, 0),
-    "rings": [(110.0, 100.0, SMOKE_D, 6.0), (128.0, 154.4, SPEAKER_D, 5.0)],
-    "pms": (52.0, 135.9),
-    "speaker": (128.0, 154.4),
-    "logo": (80.0, 154.4, 14.0, 10.0), "logo_area": (52.0, 108.0, 140.0, 170.0),   # mặt nắp trên PMS7003
-    "u_slots": [("top", 84.0, 96.0, 7.0),                             # USB-C
-                ("right", 85.3, 98.7, 8.5)],                          # jack IR (lồi 3,5 mm qua mép bo)
-    "wall_vents": [("bottom", 52.0, 100.0, Z_FACE_IN - 12.0, Z_FACE_IN - 1.0),   # cửa gió PMS7003
-                   ("left", 137.0, 174.0, Z_FACE_IN - 12.0, Z_FACE_IN - 1.0),
-                   ("left", 56.0, 82.0, 3.0, 13.0)],                  # đối lưu qua SCD41/SGP41
-    "ceiling": [(65.0, 85.0), (135.0, 85.0), (65.0, 162.0), (140.0, 172.0)],
-    "cable": [(60.0, 121.5, 90.0, 126.5)],
-}
 
 # ---- bo đầy đủ 150 × 100 (x 50..200, y 50..150)
 FULL = {
@@ -350,7 +381,7 @@ FULL = {
               (114.0, 60.0, 162.0, 102.0), (114.0, 124.0, 186.0, 148.0)],   # nhiệt ampli, hạ áp
     "grilles": [(80.0, 86.4, 4.5), (176.0, 186.4, 17.0)],             # micro, loa
     "smoke": (128.0, 186.4, 0),
-    "rings": [(128.0, 186.4, SMOKE_D, 6.0), (176.0, 186.4, SPEAKER_D, 5.0)],
+    "rings": [(128.0, 186.4, SMOKE_D, SMOKE_RING_H), (176.0, 186.4, SPEAKER_D, 5.0)],
     "pms": (55.0, 167.9),
     "speaker": (176.0, 186.4),
     "logo": (75.0, 186.4, 12.0, 8.5), "logo_area": (51.5, 98.5, 172.0, 202.0),    # mặt nắp trên PMS7003
@@ -365,31 +396,6 @@ FULL = {
     "blocks": {"TPA3251 heatsink": (142.0, 75.0, 154.0, 97.0, 3.3, 15.0),   # trên đệm tản nhiệt 0,5 mm
                "SRX882S": (52.0, 118.0, 88.0, 122.0, 3.0, 16.0), "STX882": (88.5, 118.3, 101.5, 124.5, 3.0, 16.0)},
 }
-
-
-@model
-def sensor_cover():
-    return cover_shape(SENSOR)
-
-
-@model
-def sensor_base():
-    return base_shape(SENSOR)
-
-
-@model
-def sensor_cover_print():
-    return printable(sensor_cover().shape, flip=True)
-
-
-@model
-def sensor_logo_art():
-    return logo_art(SENSOR)
-
-
-@model
-def sensor_assembly():
-    return assembly(SENSOR, sensor_base(), sensor_cover())
 
 
 @model
@@ -413,14 +419,23 @@ def full_logo_art():
 
 
 @model
+def smoke_chamber_print():
+    return chamber_body()
+
+
+@model
+def smoke_cap_print():
+    return chamber_cap()
+
+
+@model
 def full_assembly():
     return assembly(FULL, full_base(), full_cover())
 
 
 if __name__ == "__main__":
-    sensor_assembly()
-    sensor_cover_print()
-    sensor_logo_art()
     full_assembly()
     full_cover_print()
     full_logo_art()
+    smoke_chamber_print()
+    smoke_cap_print()
