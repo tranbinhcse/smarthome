@@ -90,6 +90,12 @@ const PATHS = {
   aux: '<path d="M12 2v3M10 5h4v6h-4zM9 11h6l-1 5h-4zM12 16v6"/>',
   next: '<path d="M5 4.5l10 7.5-10 7.5z"/><path d="M19 5v14"/>',
   prev: '<path d="M19 4.5L9 12l10 7.5z"/><path d="M5 5v14"/>',
+  energy: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12.5 7L9 12.5h3l-.5 4.5 3.5-5.5h-3z"/>',
+  grid: '<path d="M8 22l4-19 4 19M6 8h12M4 13h16M9 14l6 6M15 14l-6 6"/>',
+  donut: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 4v4.5M18.9 16l-3.9-2.2"/>',
+  sankey: '<path d="M4 5v14M20 5v14M4 6c6 0 7 3 16 3M4 12c6 0 7-3 16-3M4 18c6 0 7-4 16-4"/>',
+  filter: '<path d="M3 6h18M6 12h12M10 18h4"/>',
+  coal: '<path d="M4 14h16l-2 6H6zM7 14l2-5 3 2 3-4 2 7"/>',
 };
 // I.tên → thẻ <svg>; tên lạ ra biểu tượng "i".
 const I = new Proxy({}, { get: (_, k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${PATHS[k] || PATHS.info}</svg>` });
@@ -343,6 +349,7 @@ async function route() {
       if (c === 'settings') return await viewDeviceSettings(dev);
       if (c === 'schedule') return await viewDeviceSchedule(dev);
       if (c === 'update') return await viewUpdate(dev);
+      if (c === 'rs485') return await viewEnergySetup(dev);
       return await viewDevice(dev);
     }
     if (a === 'thing') {
@@ -563,6 +570,7 @@ document.addEventListener('click', (ev) => {
   // Nút/ô nhập nằm trong một thẻ bấm được: để nút xử lý, không mở trang.
   const ctl = ev.target.closest('button, input, select, textarea, label, a');
   if (ctl && ctl !== el && el.contains(ctl)) return;
+  if (el.closest('.dwrap')) closeSheet(true);
   haptic('light');
   nav(el.dataset.go, { anim: 'in-left' });
 });

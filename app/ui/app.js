@@ -6,9 +6,11 @@ const $toast = document.getElementById('toast');
 
 // ---------- từ vựng ----------
 
-const MODELS = { sensor: 'Bộ cảm biến đa chức năng', full: 'Bộ cảm biến kèm loa', panel: 'Màn hình điều khiển' };
+const MODELS = { sensor: 'Bộ cảm biến đa chức năng', full: 'Bộ cảm biến kèm loa', panel: 'Màn hình điều khiển', energy: 'Bo năng lượng' };
 // Màn hình treo tường (model panel) chỉ hiển thị và điều khiển nhà qua máy chủ: không làm hub cho thiết bị khác, không đo không khí.
 const isHub = (d) => d?.model !== 'panel';
+// Bo có cảm biến không khí/khói và phát hồng ngoại (sensor, full); bo năng lượng chỉ đọc RS485.
+const hasAir = (d) => isHub(d) && d?.model !== 'energy';
 const ROLES = { owner: 'Chủ nhà', admin: 'Quản trị', member: 'Thành viên', guest: 'Khách', installer: 'Thợ lắp' };
 const MANAGE = ['owner', 'admin', 'installer'];
 const PEOPLE = ['owner', 'admin'];
@@ -72,6 +74,8 @@ const S = {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const nf = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
+const nf0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+const nf2 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const go = (hash) => nav(hash);
 // Dữ liệu máy chủ được chèn vào thuộc tính HTML (data-go, data-tile…): id phải là số nguyên, mã bo chỉ chữ và số.
 const idNum = (v) => (v != null && v !== '' && Number.isSafeInteger(Number(v)) ? Number(v) : null);
@@ -125,8 +129,11 @@ function fmt(key, v) {
   if (key === 'am_luong') return `${nf.format(v)}%`;
   if (key === 'khoi') return v === true || v >= 0.5 ? 'Có khói' : 'Bình thường';
   if (key === 'uptime') {
-    const h = Math.floor(v / 3600);
-    return h >= 24 ? `${Math.floor(h / 24)} ngày` : h >= 1 ? `${h} giờ` : `${Math.floor(v / 60)} phút`;
+    const s = Math.max(0, Math.floor(Number(v) || 0));
+    const d_ = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d_ >= 1) return `${d_} ngày${h ? ` ${h} giờ` : ''}`;
+    if (h >= 1) return `${h} giờ${m ? ` ${m} phút` : ''}`;
+    return m >= 1 ? `${m} phút` : `${s} giây`;
   }
   return typeof v === 'number' ? nf.format(v) : esc(v);
 }
@@ -341,8 +348,17 @@ async function releaseDevice(d) {
 
 // ---------- lịch sử ----------
 
+const THING_METRICS = {
+  pv_w: { label: 'Công suất mặt trời', unit: 'W' },
+  load_w: { label: 'Tải nhà', unit: 'W' },
+  soc: { label: 'Dung lượng pin', unit: '%' },
+  power_w: { label: 'Công suất', unit: 'W' },
+  voltage: { label: 'Điện áp', unit: 'V' },
+};
+const metricOf = (k) => READINGS[k] || THING_METRICS[k] || { label: k, unit: '' };
+
 async function viewHistory(d, key, hours = 24) {
-  const s = READINGS[key] || { label: key, unit: '' };
+  const s = metricOf(key);
   $app.innerHTML = `${bar(s.label, `#/dev/${encodeURIComponent(d.id)}`)}
   <p class="muted">${esc(devName(d))}</p>
   <div class="tabs" role="tablist">${[[24, '24 giờ'], [168, '7 ngày'], [720, '30 ngày']].map(([h, l]) => `<button role="tab" aria-selected="${h === hours}" data-hours="${h}">${l}</button>`).join('')}</div>
@@ -369,8 +385,8 @@ function chart(points, key, hours) {
   const tf = new Intl.DateTimeFormat('vi-VN', hours <= 24 ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit' });
   const mid = (lo + hi) / 2;
   const avg = vs.reduce((a, b) => a + b, 0) / vs.length;
-  const unit = READINGS[key]?.unit || '';
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Biểu đồ ${esc(READINGS[key]?.label || key)}">
+  const unit = metricOf(key).unit;
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Biểu đồ ${esc(metricOf(key).label)}">
     <g class="grid">${[hi, mid, lo].map((v) => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/>`).join('')}</g>
     ${[hi, mid, lo].map((v) => `<text x="${P.l - 8}" y="${y(v) + 7}" text-anchor="end">${nf.format(v)}</text>`).join('')}
     <path class="area" d="${area}"/><path class="line" d="${line}"/>
@@ -503,6 +519,9 @@ function patchDevice(id) {
   });
   document.querySelectorAll(`[data-online="${CSS.escape(id)}"]`).forEach((el) => (el.className = `dot ${d.online ? 'on' : 'off'}`));
   document.querySelectorAll(`[data-status="${CSS.escape(id)}"]`).forEach((el) => (el.textContent = d.online ? 'Đang kết nối' : offline(d)));
+  if (v.rssi !== undefined && typeof signal === 'function') {
+    document.querySelectorAll(`[data-sig="${CSS.escape(id)}"]`).forEach((el) => (el.textContent = signal(v.rssi)));
+  }
 }
 
 function onEvent(e) {
@@ -538,6 +557,7 @@ function onEvent(e) {
       d.last_seen = Date.now() / 1000;
       raiseAlert('offline', 'Thiết bị mất kết nối', devName(d));
     }
+    if (d.model === 'energy' && typeof patchEnergyFlow === 'function') patchEnergyFlow();
     if (live) route(); else patchDevice(d.id);
   } else if (e.type === 'ack') {
     S.acks.set(e.command, e);

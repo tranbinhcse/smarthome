@@ -185,6 +185,7 @@ async function viewHome() {
   </section>
   ${hazCards(haz)}
   ${airCards(env, weather)}
+  ${energySection()}
   ${lost ? `<button class="notice" data-go="#/devices/offline">${I.alert}<span>${lost} thiết bị mất kết nối</span>${I.chev}</button>` : ''}
   ${askNotify ? `<div class="panel ask"><span class="lead">${I.bell}</span><div class="grow"><h3>Nhận cảnh báo ngay trên máy</h3><span class="tag">Khói, rò nước, cửa mở khi vắng nhà.</span></div>
     <div class="row"><button class="link" id="nlater">Để sau</button><button class="primary" id="non">Bật</button></div></div>` : ''}
@@ -504,7 +505,8 @@ function viewAdd() {
     <div class="actions stack"><button class="primary wide" data-go="#/devices/add/qr">${I.qr} Quét mã QR trên nhãn</button><button class="wide" id="rescan">${I.auto} Dò lại</button></div>`
   : `
     <h2>Thiết bị iNIX</h2>
-    <div class="kinds"><button data-go="#/devices/add/qr">${I.chip}<span>Bộ cảm biến iNIX</span><small>Quét mã QR</small></button></div>
+    <div class="kinds"><button data-go="#/devices/add/qr">${I.chip}<span>Bộ cảm biến iNIX</span><small>Quét mã QR</small></button>
+      <button data-go="#/devices/add/qr">${I.energy}<span>Bo năng lượng iNIX</span><small>Quét mã QR</small></button></div>
     ${groups.map(([g, l]) => `<h2>${l}</h2><div class="kinds">${Object.entries(KINDS).filter(([, k]) => k.group === g).map(([key, k]) => `<button data-kind="${key}" class="${S.support.things ? '' : 'soon-off'}">${I[k.icon]}<span>${k.label}</span></button>`).join('')}</div>`).join('')}
     <h2>Kết nối khác</h2>
     <ul class="list"><li class="go" data-kind="camera"><span class="lead">${I.cam}</span><div class="grow"><h3>Camera IP</h3><span class="tag">Camera trong mạng nhà (ONVIF, RTSP)</span></div><span class="chev">${I.chev}</span></li>
@@ -744,11 +746,16 @@ function viewAddQR() {
   }
   // Xong.
   const done = findDev(A.id);
+  const encId = encodeURIComponent(A.id);
   $app.innerHTML = `${bar(title, true)}
   <div class="center"><div class="okmark">${I.check}</div><h1>Đã thêm thiết bị</h1>
   <p class="muted">${esc(done ? devName(done) : A.id)}${A.room ? ` · ${esc(roomName(A.room))}` : ''}</p></div>
-  <div class="actions stack"><button class="primary wide" id="open">Xem thiết bị</button><button class="wide" id="more_">Thêm thiết bị khác</button></div>`;
-  $('open').onclick = () => { S.add = null; nav(`#/dev/${encodeURIComponent(A.id)}`, { replace: true }); };
+  <div class="actions stack">
+    ${done?.model === 'energy' ? `<button class="primary wide" id="rs485">Thiết lập thiết bị RS485</button><button class="wide" id="open">Xem bo năng lượng</button>`
+      : '<button class="primary wide" id="open">Xem thiết bị</button>'}
+    <button class="wide" id="more_">Thêm thiết bị khác</button></div>`;
+  if ($('rs485')) $('rs485').onclick = () => { S.add = null; nav(`#/dev/${encId}/rs485`, { replace: true }); };
+  $('open').onclick = () => { S.add = null; nav(`#/dev/${encId}`, { replace: true }); };
   $('more_').onclick = () => { S.add = null; nav('#/devices/add', { replace: true }); };
 }
 
@@ -760,16 +767,16 @@ const PROTOS = {
   rf: [['learned', 'Học từng nút']],
   zigbee: [['zcl', 'Zigbee']],
   matter: [['matter', 'Matter']],
-  rs485: [['modbus', 'Modbus']],
+  rs485: [['modbus', 'Modbus (biến tần / đồng hồ)'], ['jk_rs485', 'JK BMS (RS485 nội bộ)']],
 };
 const FIELDS = {
   tuya: ['host', 'uid', 'local_key'], onvif: ['host', 'port', 'user', 'password'], rtsp: ['host', 'port', 'path', 'user', 'password'], hikvision: ['host', 'port', 'user', 'password'],
   shelly: ['host', 'user', 'password'], esphome: ['host', 'port', 'password'], http: ['host', 'port', 'path'],
   tuya_ble: ['mac', 'uid', 'local_key'], xiaomi: ['mac'], switchbot: ['mac'], generic: ['mac'],
-  learned: ['brand'], ac: ['brand'], zcl: ['mac'], matter: ['node'], modbus: ['addr', 'brand', 'model'],
+  learned: ['brand'], ac: ['brand'], zcl: ['mac'], matter: ['node'], modbus: ['model', 'addr', 'grid_ct'], jk_rs485: [],
 };
 const FIELD_LABEL = { host: 'Địa chỉ IP trong mạng nhà', port: 'Cổng', user: 'Tài khoản', password: 'Mật khẩu', uid: 'Mã thiết bị (device ID)',
-  local_key: 'Local key', mac: 'Địa chỉ MAC', path: 'Đường dẫn', brand: 'Hãng', model: 'Model', node: 'Node ID', addr: 'Địa chỉ Modbus', freq: 'Tần số (MHz)' };
+  local_key: 'Local key', mac: 'Địa chỉ MAC', path: 'Đường dẫn', brand: 'Hãng', model: 'Model', node: 'Node ID', addr: 'Địa chỉ Modbus', grid_ct: 'Cảm biến dòng lưới (CT)', freq: 'Tần số (MHz)' };
 const NUM_FIELDS = ['port', 'addr', 'node', 'freq'];
 // Kênh hợp lý nhất cho từng loại khi thêm thủ công.
 function defaultLink(kind) {
@@ -778,8 +785,9 @@ function defaultLink(kind) {
   if (['curtain', 'gate', 'rolling_door'].includes(kind)) return ['rf', 'learned'];
   if (kind === 'camera') return ['wifi', 'onvif'];
   if (/_sensor$/.test(kind)) return ['ble', 'xiaomi'];
-  if (['solar', 'battery'].includes(kind)) return ['rs485', 'modbus'];
-  if (kind === 'energy_meter') return ['wifi', 'shelly'];
+  if (kind === 'solar') return ['rs485', 'modbus'];
+  if (kind === 'battery') return ['rs485', 'jk_rs485'];
+  if (kind === 'energy_meter') return energyBoards().length ? ['rs485', 'modbus'] : ['wifi', 'shelly'];
   return ['wifi', 'tuya'];
 }
 const hubs = () => S.devices.filter((d) => d.online && isHub(d));
@@ -791,28 +799,42 @@ function viewAddThing(kind) {
   const pre = S.addPrefill?.kind === kind ? S.addPrefill : null;
   if (kind === 'camera' && ['hikvision', 'dahua'].includes(pre?.config?.brand)) return viewAddCamera(pre);
   const [l0, p0] = defaultLink(kind);
-  const st = { link: pre?.link || l0, protocol: pre?.config?.protocol || p0, via: pre?.via_device || hubs()[0]?.id || S.devices.find(isHub)?.id || '', cfg: { ...(pre?.config || {}) } };
+  const link0 = pre?.link || l0;
+  const st = { link: link0, protocol: pre?.config?.protocol || p0,
+    via: pre?.via_device || (link0 === 'rs485' ? energyBoards()[0]?.id : '') || hubs()[0]?.id || S.devices.find(isHub)?.id || '',
+    cfg: { ...(pre?.config || {}) } };
+  const rsProtosFor = () => (kind === 'battery' ? PROTOS.rs485 : PROTOS.rs485.filter(([p]) => p === 'modbus'));
   const render = () => {
     const name = document.getElementById('tname')?.value ?? pre?.name ?? '';
     const room = document.getElementById('troom')?.value ?? '';
     const fields = (FIELDS[st.protocol] || []).concat(st.link === 'rf' ? ['freq'] : []);
+    const protos = st.link === 'rs485' ? rsProtosFor() : (PROTOS[st.link] || []);
+    if (st.link && !protos.some(([p]) => p === st.protocol)) st.protocol = protos[0][0];
+    const hubOpts = S.devices.filter(isHub).slice().sort((a, b) => (st.link === 'rs485' ? (b.model === 'energy' ? 1 : 0) - (a.model === 'energy' ? 1 : 0) : 0));
     $app.innerHTML = `${bar(`Thêm ${k.label.toLowerCase()}`, true)}
     <div class="devhead"><div class="pic">${I[k.icon]}</div></div>
     <form class="panel" id="thing">
       <label for="tname">Tên</label><input id="tname" required maxlength="64" placeholder="Ví dụ: ${esc(k.label)} phòng khách" value="${esc(name)}">
       <label for="troom">Phòng</label>${roomSelect('troom', room ? Number(room) : null)}
       <label for="tlink">Kết nối</label><select id="tlink">${Object.keys(PROTOS).map((l) => option(l, LINKS[l], st.link)).join('')}${option('', 'Không kết nối (thiết bị ảo để thử)', st.link)}</select>
-      ${st.link ? `<label for="tvia">Điều khiển qua</label><select id="tvia">${S.devices.filter(isHub).map((d) => option(d.id, `${devName(d)}${d.online ? '' : ' (mất kết nối)'}`, st.via)).join('')}</select>
-        <label for="tproto">Giao thức</label><select id="tproto">${PROTOS[st.link].map(([v, l]) => option(v, l, st.protocol)).join('')}</select>
-        ${fields.map((f) => f === 'freq' ? `<label for="c-freq">${FIELD_LABEL.freq}</label><select id="c-freq" data-cfg="freq">${[315, 433, 868].map((v) => option(v, `${v} MHz`, st.cfg.freq ?? 433)).join('')}</select>`
-          : `<label for="c-${f}">${FIELD_LABEL[f]}</label><input id="c-${f}" data-cfg="${f}" ${['password', 'local_key'].includes(f) ? 'type="password"' : NUM_FIELDS.includes(f) ? 'type="number" inputmode="numeric"' : ''} autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(st.cfg[f] ?? '')}">`).join('')}
+      ${st.link ? `<label for="tvia">${st.link === 'rs485' ? 'Bo năng lượng' : 'Điều khiển qua'}</label><select id="tvia">${hubOpts.map((d) => option(d.id, `${devName(d)}${d.online ? '' : ' (mất kết nối)'}`, st.via)).join('')}</select>
+        <label for="tproto">Giao thức</label><select id="tproto">${protos.map(([v, l]) => option(v, l, st.protocol)).join('')}</select>
+        ${st.link === 'rs485'
+          ? rs485ConfigHtml(kind, st.protocol, st.cfg, 'c')
+          : fields.map((f) => f === 'freq' ? `<label for="c-freq">${FIELD_LABEL.freq}</label><select id="c-freq" data-cfg="freq">${[315, 433, 868].map((v) => option(v, `${v} MHz`, st.cfg.freq ?? 433)).join('')}</select>`
+            : `<label for="c-${f}">${FIELD_LABEL[f]}</label><input id="c-${f}" data-cfg="${f}" ${['password', 'local_key'].includes(f) ? 'type="password"' : NUM_FIELDS.includes(f) ? 'type="number" inputmode="numeric"' : ''} autocapitalize="none" autocomplete="off" spellcheck="false" value="${esc(st.cfg[f] ?? '')}">`).join('')}
         ${st.link === 'ir' || st.link === 'rf' ? '<p class="small muted">Thêm xong, vào trang thiết bị → "Học nút mới" và bấm từng nút trên remote cũ, hướng về bộ điều khiển iNIX.</p>' : ''}
         ${fields.some((f) => ['password', 'local_key'].includes(f)) ? '<p class="small muted">Mật khẩu và local key được máy chủ lưu mã hoá, không gửi lại về app.</p>' : ''}` : ''}
       <div class="actions"><button class="primary wide">Thêm vào ${esc(S.home.name)}</button></div><p class="result" data-result></p>
     </form>`;
     const $ = (id) => document.getElementById(id);
-    $app.querySelectorAll('[data-cfg]').forEach((el) => (el.onchange = el.oninput = () => (st.cfg[el.dataset.cfg] = el.value)));
-    $('tlink').onchange = (e) => { st.link = e.target.value; st.protocol = st.link ? PROTOS[st.link][0][0] : ''; render(); };
+    $app.querySelectorAll('[data-cfg], [data-rscfg]').forEach((el) => (el.onchange = el.oninput = () => (st.cfg[el.dataset.cfg || el.dataset.rscfg] = el.value)));
+    $('tlink').onchange = (e) => {
+      st.link = e.target.value;
+      st.protocol = st.link ? (st.link === 'rs485' ? rsProtosFor()[0][0] : PROTOS[st.link][0][0]) : '';
+      if (st.link === 'rs485' && energyBoards().length) st.via = energyBoards()[0].id;
+      render();
+    };
     if ($('tproto')) $('tproto').onchange = (e) => { st.protocol = e.target.value; render(); };
     if ($('tvia')) $('tvia').onchange = (e) => (st.via = e.target.value);
     $('thing').onsubmit = async (ev) => {
@@ -821,20 +843,118 @@ function viewAddThing(kind) {
       const body = { kind, name: $('tname').value.trim(), room_id: $('troom').value ? Number($('troom').value) : null };
       if (st.link) {
         if (!st.via) return say(out, 'Nhà chưa có bộ điều khiển iNIX để kết nối thiết bị này.', 'err');
-        const config = { protocol: st.protocol };
-        for (const f of fields) {
-          const v = String(st.cfg[f] ?? '').trim();
-          if (v) config[f] = NUM_FIELDS.includes(f) ? Number(v) : v;
+        let config;
+        if (st.link === 'rs485') {
+          config = buildRs485Config(kind, st.protocol, $('c-model')?.value ?? st.cfg.model, $('c-addr')?.value ?? st.cfg.addr, $('c-ct')?.value ?? st.cfg.grid_ct);
+        } else {
+          config = { protocol: st.protocol };
+          for (const f of fields) {
+            const v = String(st.cfg[f] ?? '').trim();
+            if (v) config[f] = NUM_FIELDS.includes(f) ? Number(v) : v;
+          }
         }
         Object.assign(body, { link: st.link, via_device: st.via, config });
       }
       const r = await api('POST', `/v1/homes/${S.home.id}/things`, body).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
-      if (![200, 201].includes(r.status)) return say(out, errOf(r), 'err');
+      if (![200, 201].includes(r.status)) return say(out, st.link === 'rs485' ? rs485Error(r) : errOf(r), 'err');
       S.addPrefill = null;
       await ensureHome(S.home.id, true);
       haptic('success');
       toast(`Đã thêm ${body.name}.`);
       nav(`#/thing/${idNum(r.body.id)}`, { replace: true });
+    };
+  };
+  render();
+}
+
+// Thiết lập nhanh các thiết bị RS485 gắn bo năng lượng (thay thế script add_things.py).
+function viewEnergySetup(d) {
+  if (!can(MANAGE)) { toast('Chỉ chủ nhà, quản trị hoặc thợ lắp được cấu hình thiết bị.'); return nav(`#/dev/${encodeURIComponent(d.id)}`, { replace: true }); }
+  const enc = encodeURIComponent(d.id);
+  const linked = (S.things || []).filter((t) => String(t.via_device) === String(d.id) && t.link === 'rs485');
+  const hasPair = (kind, proto) => linked.some((t) => t.kind === kind && (t.config?.protocol || 'modbus') === proto);
+  let tab = 'quick';
+  const render = () => {
+    const hasSolar = hasPair('solar', 'modbus'), hasMeter = hasPair('energy_meter', 'modbus');
+    const hasJk = hasPair('battery', 'jk_rs485'), hasBatMb = hasPair('battery', 'modbus');
+    const defBat = hasJk ? (hasBatMb ? 'none' : 'modbus') : 'jk_rs485';
+    $app.innerHTML = `${bar('Thiết bị RS485', true, '', devName(d))}
+    <div class="seg" role="tablist">
+      <button role="tab" aria-selected="${tab === 'quick'}" data-rstab="quick">Thiết lập nhanh</button>
+      <button role="tab" aria-selected="${tab === 'single'}" data-rstab="single">Thêm từng thiết bị</button>
+    </div>
+    ${tab === 'quick' ? `<form class="panel" id="rsquick">
+      <p class="small muted" style="margin-top:0">Tạo các thiết bị RS485 gắn bo năng lượng <b>${esc(devName(d))}</b>. Thiết bị cùng loại và giao thức đã có sẽ được giữ nguyên.</p>
+      <label for="rs-model">Model biến tần</label>
+      <select id="rs-model">${INV_MODELS.map(([k, l]) => option(k, l, 'deye_1p')).join('')}</select>
+      <label for="rs-addr">Địa chỉ Modbus (1–247)</label>
+      <input id="rs-addr" type="number" min="1" max="247" inputmode="numeric" value="1">
+      <label for="rs-ct">Cảm biến dòng lưới (CT)</label>
+      <select id="rs-ct">${GRID_CTS.map(([k, l]) => option(k, l, 'internal')).join('')}</select>
+      <label for="rs-room">Phòng</label>${roomSelect('rs-room', d.room_id)}
+      <h2>Thiết bị cần tạo</h2>
+      <div class="stack">
+        <div class="rs-item"><label class="check"><input type="checkbox" id="rs-en-solar" ${hasSolar ? '' : 'checked'}><b>Điện mặt trời</b>${hasSolar ? '<span class="soon">đã có</span>' : ''}</label>
+          <input id="rs-n-solar" maxlength="64" value="Điện mặt trời" aria-label="Tên thiết bị điện mặt trời"></div>
+        <div class="rs-item"><label class="check"><input type="checkbox" id="rs-en-meter" ${hasMeter ? '' : 'checked'}><b>Đồng hồ điện tổng</b>${hasMeter ? '<span class="soon">đã có</span>' : ''}</label>
+          <input id="rs-n-meter" maxlength="64" value="Đồng hồ điện tổng" aria-label="Tên đồng hồ điện"></div>
+        <div class="rs-item"><label for="rs-bat-proto" style="margin-top:0">Pin lưu trữ ${(hasJk || hasBatMb) ? '<span class="soon">đã có trên bo</span>' : ''}</label>
+          <select id="rs-bat-proto">${option('jk_rs485', 'JK BMS (RS485 nội bộ)', defBat)}${option('modbus', 'Modbus (qua biến tần)', defBat)}${option('none', 'Không thêm pin', defBat)}</select>
+          <input id="rs-n-bat" maxlength="64" value="Pin lưu trữ" aria-label="Tên pin lưu trữ" style="margin-top:8px"${defBat === 'none' ? ' hidden' : ''}></div>
+      </div>
+      <div class="actions"><button class="primary wide">Tạo thiết bị đã chọn</button></div>
+      <p class="result" data-result></p>
+    </form>` : `<div class="panel stack">
+      <p class="small muted" style="margin:0">Chọn từng loại thiết bị RS485 để tự nhập tên và thông số riêng:</p>
+      <ul class="list">
+        ${RS485_KINDS.map((k) => `<li class="go" data-rsadd="${k}"><span class="lead">${I[KINDS[k].icon]}</span><div class="grow"><h3>${esc(KINDS[k].label)}</h3>
+          <span class="tag">${k === 'battery' ? 'JK BMS RS485 hoặc Modbus' : 'Modbus RTU (Deye 1 pha / 3 pha)'}</span></div><span class="chev">${I.chev}</span></li>`).join('')}
+      </ul>
+    </div>`}
+    ${linked.length ? `<h2>Đang gắn vào bo <span class="tag">${linked.length}</span></h2>
+      <ul class="list">${linked.map((t) => `<li class="go" data-go="#/thing/${esc(t.id)}/settings"><span class="lead">${I[kindOf(t).icon]}</span>
+        <div class="grow"><h3>${esc(t.name)}</h3><span class="tag">${esc(rs485Summary(t))}</span></div><span class="chev">${I.chev}</span></li>`).join('')}</ul>` : ''}`;
+    $app.querySelectorAll('[data-rstab]').forEach((b) => (b.onclick = () => { haptic('select'); tab = b.dataset.rstab; render(); }));
+    $app.querySelectorAll('[data-rsadd]').forEach((li) => (li.onclick = () => {
+      const k = li.dataset.rsadd;
+      S.addPrefill = { kind: k, link: 'rs485', via_device: d.id, config: { protocol: k === 'battery' ? 'jk_rs485' : 'modbus', model: 'deye_1p', addr: 1 } };
+      nav(`#/devices/add/${k}`);
+    }));
+    const bp = document.getElementById('rs-bat-proto');
+    if (bp) bp.onchange = () => { document.getElementById('rs-n-bat').hidden = bp.value === 'none'; };
+    const form = document.getElementById('rsquick');
+    if (form) form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const $ = (id) => document.getElementById(id);
+      const out = form.querySelector('[data-result]');
+      const btn = form.querySelector('.primary');
+      const model = $('rs-model').value, addr = $('rs-addr').value, ct = $('rs-ct').value;
+      const room = $('rs-room').value ? Number($('rs-room').value) : null;
+      const want = [];
+      if ($('rs-en-solar').checked) want.push({ kind: 'solar', name: $('rs-n-solar').value.trim() || 'Điện mặt trời', proto: 'modbus' });
+      if ($('rs-en-meter').checked) want.push({ kind: 'energy_meter', name: $('rs-n-meter').value.trim() || 'Đồng hồ điện tổng', proto: 'modbus' });
+      if ($('rs-bat-proto').value !== 'none') want.push({ kind: 'battery', name: $('rs-n-bat').value.trim() || 'Pin lưu trữ', proto: $('rs-bat-proto').value });
+      if (!want.length) return say(out, 'Chọn ít nhất một thiết bị để tạo.', 'err');
+      const todo = want.filter((w) => !hasPair(w.kind, w.proto));
+      if (!todo.length) return say(out, 'Các thiết bị đã chọn đều đã có trên bo này.', 'ok');
+      btn.disabled = true;
+      say(out, 'Đang tạo thiết bị…');
+      let created = 0, errs = [];
+      for (const w of todo) {
+        const body = { kind: w.kind, name: w.name, room_id: room, via_device: d.id, link: 'rs485', config: buildRs485Config(w.kind, w.proto, model, addr, ct) };
+        const r = await api('POST', `/v1/homes/${S.home.id}/things`, body).catch((e) => ({ status: 0, body: { error: msgOf(e) } }));
+        if ([200, 201].includes(r.status)) created++;
+        else errs.push(`${w.name}: ${rs485Error(r)}`);
+      }
+      if (created) await ensureHome(S.home.id, true);
+      btn.disabled = false;
+      if (errs.length) {
+        haptic('error');
+        return say(out, errs.join(' · '), 'err');
+      }
+      haptic('success');
+      toast(`Đã tạo ${created} thiết bị RS485.`);
+      nav(`#/dev/${enc}`, { replace: true });
     };
   };
   render();
@@ -927,7 +1047,7 @@ function drawScan() {
     // Thiết bị mới: chạm để ghép (màn hình ghép thẳng qua Bluetooth, bo cảm biến sang quét QR). Bo trong nhà luôn phát
     // Bluetooth để điều khiển tại chỗ; màn hình trong nhà chỉ phát khi mất Wi-Fi, nên chạm là ghép lại để đổi Wi-Fi.
     const pair = !d || !isHub(d);
-    return `<li class="go" ${pair ? `data-ble="${esc(name)}"` : `data-go="#/dev/${esc(encodeURIComponent(d.id))}"`}><span class="lead">${d && !isHub(d) ? I.tv : I.chip}</span>
+    return `<li class="go" ${pair ? `data-ble="${esc(name)}"` : `data-go="#/dev/${esc(encodeURIComponent(d.id))}"`}><span class="lead">${I[d ? devIcon(d) : 'chip']}</span>
       <div class="grow"><h3>${esc(d ? devName(d) : name)}</h3><span class="tag">${!d ? 'Thiết bị iNIX mới · Chạm để thêm' : pair ? 'Đã có trong nhà · Chạm để nối lại Wi-Fi' : 'Đã có trong nhà'}</span></div><span class="chev">${I.chev}</span></li>`;
   });
   // Thiết bị điện thoại thấy trong mạng nhà.
@@ -1253,7 +1373,7 @@ async function viewRuleEdit(id, type) {
   if (id !== 'new' && !base) return nav('#/auto', { replace: true });
   const seed = S.ruleSeed || {};
   S.ruleSeed = null;
-  const sensors = S.devices;
+  const sensors = S.devices.filter(hasAir);
   const evThings = S.things.filter((t) => KIND_EVENTS[t.kind]);
   const defaults = {
     time: () => ({ type: 'time', at: '06:00', days: [1, 2, 3, 4, 5, 6, 7] }),
@@ -1296,7 +1416,7 @@ async function viewRuleEdit(id, type) {
     const body = k === 'scene' ? `<select data-af="${i}" data-k="scene" aria-label="Kịch bản">${(S.scenes || []).map((sc) => option(sc.id, sc.name, a.scene)).join('')}</select>`
       : k === 'thing' ? `<select data-af="${i}" data-k="thing" aria-label="Thiết bị">${ctlThings().map((x) => option(x.id, x.name, a.thing)).join('')}</select>
           <select data-af="${i}" data-k="set" aria-label="Việc">${setOptions(findThing(a.thing)).map(([v, l]) => option(v, l, JSON.stringify(a.set))).join('')}</select>`
-      : k === 'device' ? `<select data-af="${i}" data-k="device" aria-label="Bộ điều khiển">${S.devices.filter(isHub).map((d) => option(d.id, devName(d), a.device)).join('')}</select>
+      : k === 'device' ? `<select data-af="${i}" data-k="device" aria-label="Bộ điều khiển">${S.devices.filter(hasAir).map((d) => option(d.id, devName(d), a.device)).join('')}</select>
           <select data-af="${i}" data-k="code" aria-label="Lệnh máy lạnh">${AC_CODES.map(([c, l]) => option(c, l, a.args?.code)).join('')}</select>`
       : `<input data-af="${i}" data-k="notify" maxlength="200" placeholder="Ví dụ: Phát hiện rò nước ở bếp" value="${esc(a.notify)}" aria-label="Nội dung thông báo">
           <select data-af="${i}" data-k="level" aria-label="Mức thông báo">${LEVELS.map(([v, l]) => option(v, l, a.level || 'info')).join('')}</select>`;
@@ -1394,16 +1514,22 @@ async function viewRuleEdit(id, type) {
 
 // ---------- năng lượng ----------
 
-const RANGES = [['day', 'Ngày', 'hôm qua'], ['week', 'Tuần', 'tuần trước'], ['month', 'Tháng', 'tháng trước']];
+const RANGES = [['day', 'Ngày', 'hôm qua'], ['week', 'Tuần', 'tuần trước'], ['month', 'Tháng', 'tháng trước'], ['year', 'Năm', 'năm trước']];
 function bars(buckets, range) {
   if (!buckets?.length) return '<p class="empty">Chưa có số liệu trong khoảng này.</p>';
   const W = 600, H = 230, P = { l: 48, r: 6, t: 14, b: 30 };
   const max = Math.max(...buckets.map((b) => b[1]), 0.001);
   const bw = (W - P.l - P.r) / buckets.length;
   const y = (v) => H - P.b - (v / max) * (H - P.t - P.b);
-  const lab = (ts) => { const d = new Date(ts * 1000); return range === 'day' ? `${d.getHours()}h` : range === 'week' ? ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()] : d.getDate(); };
+  const lab = (ts) => {
+    const d = new Date(ts * 1000);
+    if (range === 'day') return `${d.getHours()}h`;
+    if (range === 'week') return ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d.getDay()];
+    if (range === 'year') return `T${d.getMonth() + 1}`;
+    return d.getDate();
+  };
   const every = Math.ceil(buckets.length / 8);
-  return `<div class="bars"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Điện năng theo ${range === 'day' ? 'giờ' : 'ngày'}">
+  return `<div class="bars"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Điện năng theo ${range === 'day' ? 'giờ' : range === 'year' ? 'tháng' : 'ngày'}">
     <g class="grid">${[max, max / 2, 0].map((v) => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${P.l - 8}" y="${y(v) + 6}" text-anchor="end">${nf.format(v)}</text>`).join('')}</g>
     ${buckets.map(([ts, v], i) => `<rect class="bar" x="${(P.l + i * bw + bw * 0.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${Math.max(H - P.b - y(v), 1).toFixed(1)}" rx="${Math.min(6, bw * 0.3).toFixed(1)}" data-tip="${esc(`${nf.format(v)} kWh · ${lab(ts)}`)}"/>
       ${i % every === 0 ? `<text x="${(P.l + i * bw + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(lab(ts))}</text>` : ''}`).join('')}
@@ -1421,8 +1547,9 @@ document.addEventListener('click', (ev) => {
   haptic('select');
 });
 
-async function energyData(range) {
-  const r = await api('GET', `/v1/homes/${S.home.id}/energy?range=${range}`).catch(() => null);
+async function energyData(range, thingId = null) {
+  const q = thingId != null ? `&thing=${encodeURIComponent(thingId)}` : '';
+  const r = await api('GET', `/v1/homes/${S.home.id}/energy?range=${range}${q}`).catch(() => null);
   return unsupported(r) ? false : r.status === 200 ? r.body : null;
 }
 
@@ -1430,7 +1557,7 @@ function kpis(e, range) {
   const total = num(e.range_kwh, (e.buckets || []).reduce((a, b) => a + num(b[1], 0), 0));
   const price = Number(pref('kwh-price', 3000));
   const cost = e.cost_vnd ?? total * price;
-  const prev = RANGES.find((x) => x[0] === range)[2];
+  const prev = (RANGES.find((x) => x[0] === range) || RANGES[0])[2];
   const ch = e.change_pct;
   const change = ch == null ? '' : `<small class="${ch <= 0 ? 'down' : 'up'}">${ch <= 0 ? '↓' : '↑'} ${nf.format(Math.abs(ch))}% ${ch <= 0 ? 'ít hơn' : 'nhiều hơn'} ${prev}</small>`;
   return `<div class="kpis"><div class="kpi"><span>Tổng điện năng</span><i>${I.bolt}</i><b>${nf.format(total)} <small>kWh</small></b>${change}</div>
@@ -1438,27 +1565,87 @@ function kpis(e, range) {
 }
 
 async function viewEnergy() {
-  const range = S.energyRange || 'week';
+  const sys = energySystem();
+  const range = S.energyRange || (sys.hasSystem ? 'day' : 'week');
+  const flow = sys.hasSystem ? `<div data-eflow="" data-ef-title="1" data-ef-link="0">${energyFlowHtml(null, { title: true, linkEnergy: false })}</div>` : '';
+  const energyList = () => {
+    const devs = S.devices.filter((d) => d.model === 'energy');
+    const ths = (S.things || []).filter((t) => RS485_KINDS.includes(t.kind));
+    if (!devs.length && !ths.length) return '';
+    return `<h2>Thiết bị năng lượng</h2><ul class="list">
+      ${devs.map((d) => `<li class="go" data-go="#/dev/${esc(encodeURIComponent(d.id))}"><span class="lead${d.online ? '' : ' off'}">${I.energy}</span>
+        <div class="grow"><h3>${esc(devName(d))}</h3><span class="tag">${esc(MODELS[d.model])} · ${d.online ? 'Đang kết nối' : esc(offline(d))}</span></div><span class="chev">${I.chev}</span></li>`).join('')}
+      ${ths.map((t) => `<li class="go" data-go="#/thing/${esc(t.id)}"><span class="lead${t.online === false ? ' off' : ''}">${I[kindOf(t).icon]}</span>
+        <div class="grow"><h3>${esc(t.name)}</h3><span class="tag" data-ts="${esc(t.id)}">${esc(thingStatus(t))}</span></div><span class="chev">${I.chev}</span></li>`).join('')}
+    </ul>`;
+  };
   const head = `${bar('Năng lượng', true, '', S.home.name)}<div class="seg" role="tablist">${RANGES.map(([k, l]) => `<button role="tab" aria-selected="${k === range}" data-range-btn="${k}">${l}</button>`).join('')}</div>`;
-  $app.innerHTML = `${head}<p class="muted">Đang tải…</p>`;
-  const e = await energyData(range);
+  $app.innerHTML = `${head}${flow}<p class="muted">Đang tải…</p>`;
+
+  const meters = (S.things || []).filter((t) => t.kind === 'energy_meter');
+  const meterId = sys.meter && (sys.meter.link === 'rs485' || meters.length > 1) ? sys.meter.id : null;
+  const hours = { day: 24, week: 168, month: 720, year: 2160 }[range] || 24;
+  const nowTs = Math.floor(Date.now() / 1000);
+  const start = range === 'day' ? Math.floor((nowTs + 25200) / 86400) * 86400 - 25200 : nowTs - hours * 3600;
+  const end = range === 'day' ? start + 86400 : nowTs;
+  const fetchHist = (thing, key) => (!thing
+    ? Promise.resolve([])
+    : api('GET', `/v1/homes/${S.home.id}/history?device=${encodeURIComponent(`thing:${thing.id}`)}&key=${key}&hours=${hours}`)
+      .then((r) => (r?.status === 200 ? r.body?.points || [] : []))
+      .then((pts) => pts.filter((p) => Number(p[0]) >= start && Number(p[0]) <= end))
+      .catch(() => []));
+
+  const [e, pvPts, loadPts, gridPts, battPts, socPts] = await Promise.all([
+    energyData(range, meterId),
+    ...(sys.hasSystem
+      ? [fetchHist(sys.solar, 'pv_w'), fetchHist(sys.solar, 'load_w'), fetchHist(sys.meter, 'power_w'), fetchHist(sys.batt, 'power_w'), fetchHist(sys.batt, 'soc')]
+      : [Promise.resolve([]), Promise.resolve([]), Promise.resolve([]), Promise.resolve([]), Promise.resolve([])]),
+  ]);
+
+  const hist = { range, start, end, series: { pv: pvPts, load: loadPts, grid: gridPts, batt: battPts, soc: socPts } };
+  const distModel = sys.hasSystem ? energyDistModel(sys, hist, e || null, range) : null;
+  let distMode = S.energyDistMode || pref('energy-dist-mode', 'donut');
+  if (!['donut', 'sankey'].includes(distMode)) distMode = 'donut';
+  const deyeWidgets = sys.hasSystem
+    ? `${energyHistoryHtml(hist)}<div id="edist">${energyDistHtml(distModel, distMode)}</div>${energyEcoHtml(distModel.pv, range)}`
+    : '';
+
   if (e === false) {
-    $app.innerHTML = `${head}<div class="devhead"><div class="pic">${I.bolt}</div></div>
-    <p class="empty">Theo dõi điện năng sẽ có khi máy chủ hỗ trợ. Cần đồng hồ điện hoặc ổ cắm đo điện trong nhà; app sẽ hiện tổng kWh, tiền điện, thiết bị tốn điện nhất.</p>`;
+    $app.innerHTML = `${head}${flow}${deyeWidgets}${sys.hasSystem ? '' : `<div class="devhead"><div class="pic">${I.bolt}</div></div>`}
+    <p class="empty">Theo dõi điện năng sẽ có khi máy chủ hỗ trợ. Cần đồng hồ điện hoặc ổ cắm đo điện trong nhà; app sẽ hiện tổng kWh, tiền điện, thiết bị tốn điện nhất.</p>${energyList()}`;
   } else if (!e) {
-    $app.innerHTML = `${head}<p class="empty">Không tải được số liệu điện năng.</p>`;
+    $app.innerHTML = `${head}${flow}${deyeWidgets}<p class="empty">Không tải được số liệu điện năng.</p>${energyList()}`;
   } else {
     const total = num(e.range_kwh, 0) || (e.top || []).reduce((a, b) => a + num(b.kwh, 0), 0) || 1;
     const share = (kwh) => Math.min(100, Math.round((num(kwh, 0) / total) * 100));
-    $app.innerHTML = `${head}${kpis(e, range)}
-    <div class="panel"><div class="row between"><h3>Tổng quan</h3>${e.power_w != null ? `<span class="tag">Đang dùng ${nf.format(e.power_w)} W</span>` : ''}</div>${bars(e.buckets, range)}</div>
+    $app.innerHTML = `${head}${flow}${deyeWidgets}${kpis(e, range)}
+    <div class="panel"><div class="row between"><h3>Tổng quan</h3>${e.power_w != null ? `<span class="tag">Đang dùng ${esc(fmtW(e.power_w, true).text)}</span>` : ''}</div>${bars(e.buckets, range)}</div>
     ${e.top?.length ? `<h2>Tốn điện nhiều nhất</h2><ul class="list">${e.top.map((x) => {
       const t = findThing(x.thing);
       return `<li ${t ? `class="go" data-go="#/thing/${esc(t.id)}"` : ''}><span class="lead">${I[t ? kindOf(t).icon : 'bolt']}</span><div class="grow"><div class="row between"><h3>${esc(t?.name || x.name || 'Thiết bị')}</h3><span class="tag">${nf.format(num(x.kwh, 0))} kWh · ${share(x.kwh)}%</span></div>
         <div class="meter"><i style="width:${share(x.kwh)}%"></i></div></div>${t ? `<span class="chev">${I.chev}</span>` : ''}</li>`;
     }).join('')}</ul>` : ''}
     ${e.by_room?.length ? `<h2>Theo phòng</h2><ul class="list">${e.by_room.map((x) => `<li><span class="lead">${I.rooms}</span><div class="grow"><div class="row between"><h3>${esc(x.room_id == null ? 'Chung (không thuộc phòng)' : roomName(idNum(x.room_id)))}</h3><span class="tag">${nf.format(num(x.kwh, 0))} kWh · ${share(x.kwh)}%</span></div>
-      <div class="meter"><i style="width:${share(x.kwh)}%"></i></div></div></li>`).join('')}</ul>` : ''}`;
+      <div class="meter"><i style="width:${share(x.kwh)}%"></i></div></div></li>`).join('')}</ul>` : ''}
+    ${energyList()}`;
+  }
+  if (sys.hasSystem) {
+    bindEnergyHistory($app.querySelector('[data-eh]'), hist);
+    const bindDist = () => {
+      const box = document.getElementById('edist');
+      if (!box) return;
+      box.querySelectorAll('[data-dist-mode]').forEach((b) => (b.onclick = () => {
+        const m = b.dataset.distMode;
+        if (!['donut', 'sankey'].includes(m) || m === distMode) return;
+        distMode = m;
+        S.energyDistMode = m;
+        setPref('energy-dist-mode', m);
+        haptic('select');
+        box.innerHTML = energyDistHtml(distModel, distMode);
+        bindDist();
+      }));
+    };
+    bindDist();
   }
   $app.querySelectorAll('[data-range-btn]').forEach((b) => (b.onclick = () => { haptic('select'); S.energyRange = b.dataset.rangeBtn; viewEnergy(); }));
   const p = document.getElementById('price');
@@ -1470,6 +1657,34 @@ async function viewEnergy() {
 
 async function viewUsage(head, t) {
   $app.innerHTML = `${head}<p class="muted">Đang tải…</p>`;
+  if (t.kind === 'energy_meter') {
+    const [rw, rm, hp] = await Promise.all([
+      api('GET', `/v1/homes/${S.home.id}/energy?range=week&thing=${t.id}`).catch(() => null),
+      api('GET', `/v1/homes/${S.home.id}/energy?range=month&thing=${t.id}`).catch(() => null),
+      api('GET', `/v1/homes/${S.home.id}/history?device=${encodeURIComponent(`thing:${t.id}`)}&key=power_w&hours=24`).catch(() => null),
+    ]);
+    const w = rw?.status === 200 ? rw.body : null, m = rm?.status === 200 ? rm.body : null;
+    const pts = hp?.status === 200 ? hp.body?.points || [] : [];
+    const price = Number(pref('kwh-price', 3000));
+    $app.innerHTML = `${head}
+      ${w || m ? `<div class="kpis">
+        <div class="kpi"><span>7 ngày qua</span><i>${I.bolt}</i><b>${nf.format(num(w?.range_kwh, 0))} <small>kWh</small></b>${w?.today_kwh != null ? `<small>Hôm nay ${nf.format(num(w.today_kwh, 0))} kWh</small>` : ''}</div>
+        <div class="kpi"><span>30 ngày qua</span><i>₫</i><b>${nf.format(num(m?.month_kwh ?? m?.range_kwh, 0))} <small>kWh</small></b><small>${vnd.format(m?.cost_vnd ?? num(m?.range_kwh, 0) * price)}</small></div>
+      </div>` : ''}
+      ${w?.buckets?.length ? `<div class="panel"><h3>Điện mua theo ngày (7 ngày)</h3>${bars(w.buckets, 'week')}</div>` : ''}
+      <div class="panel" style="margin-top:12px"><h3>Công suất lưới 24 giờ</h3>${chart(pts, 'power_w', 24)}</div>
+      <button class="panel rowbtn" data-go="#/more/energy"><span>Năng lượng cả nhà<b>Xem chi tiết</b></span>${I.chev}</button>`;
+    return;
+  }
+  if (t.kind === 'solar' || t.kind === 'battery') {
+    const keys = t.kind === 'solar' ? [['pv_w', 'Công suất mặt trời 24 giờ'], ['load_w', 'Tải nhà 24 giờ']]
+      : [['soc', 'Dung lượng pin (SOC) 24 giờ'], ['power_w', 'Công suất sạc / xả 24 giờ']];
+    const res = await Promise.all(keys.map(([k]) => api('GET', `/v1/homes/${S.home.id}/history?device=${encodeURIComponent(`thing:${t.id}`)}&key=${k}&hours=24`).catch(() => null)));
+    $app.innerHTML = `${head}
+      ${keys.map(([k, title], i) => `<div class="panel" style="margin-bottom:12px"><h3>${title}</h3>${chart(res[i]?.status === 200 ? res[i].body?.points || [] : [], k, 24)}</div>`).join('')}
+      <button class="panel rowbtn" data-go="#/more/energy"><span>Luồng năng lượng nhà<b>Xem tổng quan</b></span>${I.chev}</button>`;
+    return;
+  }
   const [w, m] = await Promise.all([energyData('week'), energyData('month')]);
   const mine = (e) => (e && e.top || []).find((x) => idNum(x.thing) === t.id);
   const pct = (e) => Math.round((num(mine(e)?.kwh, 0) / (num(e?.range_kwh, 0) || 1)) * 100);
@@ -1545,7 +1760,7 @@ async function viewSecurity() {
     <p class="small muted">${sec ? (sec.armed ? 'Cửa mở, chuyển động sẽ báo ngay về máy.' : 'Chạm để bật khi ra khỏi nhà.') : 'Khi máy chủ hỗ trợ, bật một chạm khi ra khỏi nhà; cửa mở hay có chuyển động sẽ báo ngay.'}</p></div>
   ${locks.length ? `<h2>Khoá và cổng</h2><ul class="list">${locks.map((t) => row(itemOf(t))).join('')}</ul>` : ''}
   ${cams.length ? `<h2>Camera</h2><div class="grid cams">${cams.map((t) => `<button class="camcard" data-go="#/thing/${esc(t.id)}" data-cam="${esc(t.id)}">${I.cam}<span>${esc(t.name)}</span><small>${esc(roomName(t.room_id))}</small></button>`).join('')}</div>` : ''}
-  <h2>Cảm biến</h2><ul class="list">${sensors.map((t) => row(itemOf(t))).concat(S.devices.filter(isHub).map((d) => row(itemOfDev(d)))).join('') || '<li class="muted">Chưa có cảm biến.</li>'}</ul>
+  <h2>Cảm biến</h2><ul class="list">${sensors.map((t) => row(itemOf(t))).concat(S.devices.filter(hasAir).map((d) => row(itemOfDev(d)))).join('') || '<li class="muted">Chưa có cảm biến.</li>'}</ul>
   ${sec?.recent?.length ? `<h2>Gần đây</h2><ul class="list">${sec.recent.map((e) => `<li><span class="lead">${I[{ motion: 'motion', open: 'door', smoke: 'flame', leak: 'drop' }[e.event] || 'bell']}</span>
     <div class="grow"><h3>${esc(e.name || srcName(e))}: ${esc(EVENTS[e.event] || e.event)}</h3><span class="tag">${esc(ago(num(e.ts, 0)))}</span></div></li>`).join('')}</ul>` : ''}`;
   camThumbs();
