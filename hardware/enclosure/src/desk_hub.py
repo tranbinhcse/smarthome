@@ -16,11 +16,12 @@ riêng 36° (bản 6) bị chê "vát mạnh như góc nhọn" và phải thẳn
 Sắp xếp bên trong (ảnh lát cắt chủ nhà gửi, làm ở giai đoạn 2): bo chính song song và sát sau màn, ăng-ten Wi-Fi ở cạnh trên bo, xa loa;
 nguồn hở và loa ở phần dưới; khe thoát nhiệt tự nhiên ở hông và lưng phần trên; cổng ở lưng.
 
-Giai đoạn 2 (bản 6 lòng vỏ): vỏ in liền một khối (úp mặt màn, support cây trong lòng đế), chỉ tấm đáy rời bắt 4 vít từ dưới;
-cổng một hàng trong hốc lưng. Màn: 2 vít cạnh dưới + 2 móc bật trên vỏ; bo full gài ngàm vào khung đỡ; mic, cảm biến sáng, 3 mắt
-hồng ngoại nằm trong ngàm in liền vỏ; dải liên kết sau rãnh LED nối khối màn với đế. Hướng dẫn: DESK_HUB.md.
-Kiểm: cad model interference <desk_hub_assembly>; cad model dfm <desk_shell_print> --process printing --technology fdm
---build-volume 256x256x256 (và mask, plate, carrier).
+Bản 8 (2026-12-01, sau bản in thử bản 7: hốc cổng in hỏng khi in úp mặt, kính màn không lọt cửa): còn 2 mảnh in. THÂN = vỏ + đáy
+liền một khối với mọi ngàm (màn, bo full, nguồn, cảm biến, loa, mic, cảm biến sáng, hồng ngoại), in đứng trên hông trái; NẮP HÔNG
+PHẢI bắt 4 vít M3. Mọi linh kiện luồn ngang vào qua miệng hông phải. Ngàm dày gấp 3 bản 7. Cửa màn rộng thêm 5 × 2. Hướng dẫn:
+DESK_HUB.md.
+Kiểm: cad model interference <desk_hub_assembly>; cad model dfm <desk_body_print | desk_cover_print> --process printing
+--technology fdm --build-volume 256x256x256; cad run src/desk_hub_paths.py (đường lắp).
 Toạ độ: X trái → phải (0..W), Y trước → sau (0..D), Z lên; mặt bàn z = 0.
 """
 import math
@@ -209,19 +210,18 @@ PCB_F = GLASS_D + LCD_T                # 4,0: mặt trước mạch vàng tựa 
 D_BACK = PCB_F + DPCB_T + DBACK        # 11,0: sau linh kiện mặt sau mạch màn
 FPC_X, FPC_W = -DPCB[0] / 2 + 152.5, 29.0   # khe cáp cảm ứng FPC ở rãnh khuyết mép dưới phải (138..167 mm từ mép trái mạch)
 AA, AA_OFF = (153.84, 85.63), (0.0, 2.5)    # vùng hiển thị trên kính 160 × 99 (viền dưới lớn hơn phía FPC)
-WIN = (LCD[0] + 0.4, LCD[1] + 0.4)          # cửa xuyên mặt trước cho kính đen 160 × 99 (+0,2 mỗi bên)
+WIN = (LCD[0] + 0.4 + 5.0, LCD[1] + 0.4 + 2.0)   # cửa kính: bản 7 160,4 × 99,4 không lọt kính thật, chủ nhà 2026-12-01: dài +5, rộng +2
 
 # bo full song song sau màn, mặt linh kiện quay vào trong (tản nhiệt, cuộn cảm ra khoang giữa), mép ESP32 (y KiCad 50) lên đỉnh
-CARRIER_D = (D_BACK + 1.0, D_BACK + 3.0)   # khung đỡ bo (sau mạch màn; 2 vít M2.5 × 12 xuyên khung + ống đệm + lỗ mạch màn vào trụ vỏ)
 BOARD_T = D_BACK + 1.0 + 14.4 + 1.0    # 27,4: mặt sau bo full cách mặt ngoài (RF433 hàn lật cao 14,4 hướng về màn)
 BOARD_DS = 7.0                         # tâm bo cao hơn tâm màn 7 dọc mặt
-BOARD_BOSS = [(-71.0, BOARD_DS + 46.0), (71.0, BOARD_DS + 46.0), (-71.0, BOARD_DS - 46.0), (71.0, BOARD_DS - 46.0)]
 
 # nguồn hở nằm ngang ở đáy sau, lún 4 mm vào hõm tấm đáy, đứng trên 4 trụ (vít nylon từ dưới); không bao kín (chủ nhà: chỉ cần
 # 1 vách mỏng chắn nhiệt toả sang cụm cảm biến ở đáy trước). Giả định KN10 116 × 66 × 35, đầu AC bên trái (đo thật KN8, KN10 rồi sửa)
-PSU = (59.5, 60.0, 6.0, 116.0, 66.0, 35.0)   # x0, y0, z0 (mặt dưới mạch), dài, rộng, cao; trái nguồn chừa chỗ C8 + công tắc
+PSU = (59.5, 58.5, 6.0, 116.0, 66.0, 35.0)   # x0, y0, z0 (mặt dưới mạch), dài, rộng, cao; trái nguồn chừa chỗ C8 + công tắc;
+#                                              bản 8: y0 60 -> 58,5 cho nguồn luồn ngang lọt qua 2 ống LED hồng ngoại
 PSU_POCKET = 2.0                       # đáy hõm: tấm đáy còn dày 2 dưới nguồn
-HEAT_WALL = (49.0, 1.6, 26.0)          # vách chắn nhiệt: y, dày, đỉnh z (dưới mép sâu nhất của bo full 2 mm)
+HEAT_WALL = (53.5, 1.6, 26.0)          # vách chắn nhiệt: y, dày, đỉnh z; bản 8 lùi từ 49 cho lẫy sau PMS7003
 # cổng mặt sau theo tính năng bo full (chủ nhà: ảnh mẫu chỉ để tham khảo):
 # tên, tâm x, tâm z, khoét rộng, cao, sâu thân trong, mặt bích ngoài rộng, cao
 # mọi cổng nằm trong hốc cổng lõm ở lưng đế, mặt đứng 90° (chủ nhà); không có vị trí cắm nào khác.
@@ -230,24 +230,19 @@ PORTS = [("AC inlet C8 28.3x16 (snap 19x11.8)", 29.15, 21.5, 19.2, 12.2, 18.5, 2
          ("power switch KCD1-101 15x21", 51.8, 21.5, 13.2, 20.2, 20.0, 15.0, 21.0, "bay"),   # công tắc rời 6 A 250 V, đứng
          ("speaker terminal 4P spring clip 64x18", 120.0, 21.5, 46.0, 13.0, 8.0, 64.0, 18.0, "bay")]  # loa ngoài L/R:
 #                                                                                   tấm ngoài, 2 vít M3 cách 55 (chủ nhà gửi)
-BAY = (14.0, W - 14.0, 6.0, 37.0)      # hốc cổng lưng đế: x0, x1, z0, z1
+BAY = (14.0, W - 16.0, 6.0, 37.0)      # hốc cổng lưng đế: x0, x1, z0, z1 (bản 8: đầu phải 182, vách hốc nằm trọn trong thân)
 Y_BAY = 136.5                          # mặt đứng của hốc (lõm 11 mm ở chân, 17 mm ở đỉnh hốc); mặt trong cách nguồn 2 mm
 R_BAY = 5.0
 SPK_SCREWS = 27.5                      # nửa khoảng cách 2 lỗ vít cọc loa
 VENT_Z, VENT_L, VENT_X = 88.0, 18.0, (34.0, 166.0)   # hàng khe tản nhiệt dọc trên lưng khối màn (khí nóng nguồn, ampli ra)
 FUSE = (30.0, 84.0, 110.0, 14.5, 5.5)  # đế cầu chì 5 × 20 nằm dọc Y trong ngăn C8: x, y0, y1, z tâm, bán kính
 
-# vỏ liền một khối (chủ nhà 2026-11-24: "vỏ làm liền khối, chỉ có đế là rời bắt vít vào"): tấm đáy bắt 4 vít M3 × 12 tự ren từ dưới
-# vào 4 trụ ngắn trong lòng đế (trụ có gân ra vách hông)
-# 4 góc (chủ nhà: vít ở 4 góc, không lơ lửng): trước trên đường chéo góc bo R14 tấm đáy (đủ chỗ lỗ loe), sau ngay trước vách hốc cổng
-COLUMNS = [(19.0, 17.5), (W - 19.0, 17.5), (17.0, 129.0), (W - 17.0, 129.0)]
-COL_R, COL_HOLE, COL_PILOT, PLATE_BOSS_H = 4.5, 1.7, 1.3, 9.0     # trụ cao 9 (dưới thân ổ C8)
 PLUG = 2.0                             # gờ tấm đáy cắm vào miệng đáy vành đế
 
 # cảm biến khí + mic: khoang trước đáy, dưới mép dưới bo full
 # ngàm trên tấm đáy (chủ nhà: bo mạch dùng ngàm giữ): PMS7003 đặt thẳng trên gờ tấm đáy, 2 lẫy bật hai đầu ngắn + 2 vấu chặn sau;
 # bo SCD41 / SGP41 kê 4 chân 5 mm (lẫy đủ dài để bật không gãy), 2 lẫy bật ôm mép trước / sau + 2 vách chặn hai bên
-SENSOR_PAD = 5.0
+SENSOR_PAD = 8.0                       # bản 8: kê 8 cho lẫy dài, dày 4,5 vẫn uốn được
 PMS_AT = (24.0, 10.0, Z_SK + PLUG)     # góc PMS7003 48 × 37 × 12, đứng trên gờ tấm đáy
 SCD41_AT, SGP41_AT = (78.0, 13.5, Z_SK + PLUG + SENSOR_PAD), (104.0, 13.5, Z_SK + PLUG + SENSOR_PAD)
 SCD41_PCB, SGP41_PCB = (21.0, 18.0), (16.0, 13.0)
@@ -368,12 +363,21 @@ def lux_cuts():
     return [loc * bd.Cylinder(1.6, 8.0), loc * bd.Pos(0, 0, -(WALL + 0.1)) * bd.Box(5.0, 3.6, 1.0, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))]
 
 
-def u_frame(loc, pw, ph, depth, t=1.0):
-    """Ngàm chữ U (hở trên) áp mặt trong vách trước: mạch / linh kiện pw × ph thả từ trên xuống, sâu `depth` sau mặt trong vách."""
+def u_frame(loc, pw, ph, depth, t=None):
+    """Ngàm chữ U (hở trên) áp mặt trong vách: mạch / linh kiện pw × ph thả từ trên xuống, sâu `depth` sau mặt trong vách. Thành dày
+    t (bản 8: 3, gấp 3 bản 7). Dưới thành thấp nhất theo x có nêm 45° nối vào vách: thân in đứng (x lên trên) không có mặt chìa."""
+    t = K3 if t is None else t
     mn = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
-    outer = bd.Pos(0, -t / 2, -(WALL + depth)) * bd.Box(pw + 2 * t, ph + t, depth + 0.3, align=mn)
+    h = depth + 0.3
+    outer = bd.Pos(0, -t / 2, -(WALL + depth)) * bd.Box(pw + 2 * t, ph + t, h, align=mn)
     pocket = bd.Pos(0, 1.0, -(WALL + depth + 0.1)) * bd.Box(pw, ph + 2.0, depth + 0.5, align=mn)
-    return loc * (outer - pocket)
+    fr = loc * (outer - pocket)
+    x_min = fr.bounding_box().min.X
+    wide = loc * (bd.Pos(0, -t / 2, -(WALL + depth)) * bd.Box(pw + 2 * t + 2 * h + 2.0, ph + t, h, align=mn))
+    wall_pt = (loc * bd.Pos(0, 0, -WALL)).position
+    out = (loc * bd.Pos(0, 0, 1)).position - loc.position
+    wedge = (wide & halfspace(bd.Vector(x_min + 0.2, 0, 0), bd.Vector(-1, 0, 0))) - lead_in(x_min - h - 0.2, wall_pt, out)
+    return fr.fuse(wedge)
 
 
 def lux_frame():
@@ -401,59 +405,10 @@ def ir_windows():
     return [ir_loc(x) * bd.Cylinder(2.6, 8) for x in (*IR_LED_X, IR_RX_X)]
 
 
-def display_blocks():
-    """Khung đỡ màn sau viền vỏ (vỏ chỗ màn dày 4 mm bằng kính đen 160 × 99 × 4): vách trước dày tới mặt trước mạch màn quanh
-    cửa kính, đủ ôm mép mạch 181 × 108 × 1; gờ chặn hai bên trái / phải; 2 gờ gài cố định mép trên mạch tại x = ±75 (tránh TF
-    và các giắc nối); 4 khối góc nối ra vách hông; 2 khối dưới có lỗ mồi vít M2.5 (sâu 2,6 mm, còn 1,4 mm mặt trước)."""
-    env = cavity(0.5)                                                   # thân lùi 0,5: không mặt nào trùng mặt ngoài vỏ
-    blocks, pilots = [], []
-    hx, hs = DPCB[0] / 2 + 1.5, DPCB[1] / 2 + 1.5                   # khung ra quá mép mạch 1,5
-    wx, ws = WIN[0] / 2, WIN[1] / 2                                     # mép trong khung = cửa kính đen 160 × 99 (+0,2)
-    dz, dt = (0.5 + PCB_F) / 2, PCB_F - 0.5
-    blocks.append((at_face(S_MID, dz) * (bd.Box(2 * hx, 2 * hs, dt) - bd.Box(2 * wx, 2 * ws, dt + 2))) & env)
-    for sx in (-1, 1):                                                  # gờ chặn mép trái / phải mạch (sau khung)
-        blocks.append(at_face(S_MID, PCB_F + (DPCB_T + 0.6) / 2 - 0.05, sx * (DPCB[0] / 2 + 0.8)) * bd.Box(1.2, DPCB[1] - 24.0, DPCB_T + 0.7))
-    sp, dpb = S_MID + DPCB[1] / 2, PCB_F + DPCB_T                       # mép trên mạch màn, mặt sau mạch màn (5,0)
-    for sx in (-1, 1):                                                  # 2 gờ gài cố định mép trên mạch màn tại ±75 (tránh TF/giắc)
-        blocks.append(_poly_sd([(sp + 0.3, 3.5), (sp + 2.0, 3.5), (sp + 2.0, dpb + 1.8),
-                                (sp - 1.2, dpb + 1.8), (sp - 1.2, dpb + 0.25), (sp + 0.3, dpb + 0.25)], sx * 75.0, 8.0) & env)
-    # khe cho cáp cảm ứng FPC của LCD vòng qua mép dưới mạch (138..167 mm từ mép trái mạch, chừa 2,2 mm vách ngoài)
-    pilots.append(at_face(S_MID - (ws + hs) / 2, (2.2 + PCB_F) / 2 + 0.05, FPC_X) * bd.Box(FPC_W, hs - ws + 0.4, PCB_F - 2.2 + 0.1))
-    mn = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            x, ds = sx * (DPCB[0] / 2 - DHOLE), sy * (DPCB[1] / 2 - DHOLE)
-            x_in, x_out = sx * (hx - 1.5), sx * (W / 2 + 1.0)
-            blocks.append((at_face(S_MID + ds, (0.5 + PCB_F) / 2, (x_in + x_out) / 2) * bd.Box(abs(x_out - x_in), 8.0, PCB_F - 0.5)) & env)
-            if sy < 0:
-                pilots.append(at_face(S_MID + ds, PCB_F, x) * bd.Cylinder(1.05, 2.6, align=mn))
-    return blocks, pilots
-
-
 def _poly_sd(pts, x, w):
     """Đa giác trong mặt phẳng (s dọc mặt màn, d sâu vào trong), kéo dày w quanh x."""
     face = bd.Polygon(*[(sv, -dv) for sv, dv in pts], align=None)
     return at_face(0.0, 0.0, x) * bd.extrude(bd.Plane.YZ * face, amount=w / 2, both=True)
-
-
-HOOK_X, HOOK_W = 50.0, 8.0             # 2 móc bật mép trên khung đỡ, cách tâm ±50 (tránh gờ màn ±75 và kẹp bo ±71)
-
-
-def display_hooks():
-    """Móc bật trên vỏ, treo từ trần xuống giữ thanh trên khung đỡ: vai chặn + lẫy bật (khung đỡ ấn thẳng vào). Thân móc 1,5 × 8."""
-    sc, dcf, dcb = S_MID + 56.0, CARRIER_D[0], CARRIER_D[1]   # mép trên khung đỡ, mặt trước, mặt sau
-    a0, a1, top = sc + 0.3, sc + 1.8, dcb + 1.8
-    shapes = [[(a0, 3.0), (a1, 3.0), (a1, top), (a0, top)],                                            # thân 1,5 mm
-              [(a0, dcf - 1.4), (a0, dcf - 0.1), (sc - 1.0, dcf - 0.1)],                                 # vai chặn khung
-              [(sc - 1.0, dcb + 0.1), (a0, dcb + 0.1), (a0, top), (sc - 1.0, dcb + 0.5)]]               # lẫy khung
-    out = []
-    for sx in (-1, 1):
-        h = None
-        for pts in shapes:
-            piece = _poly_sd(pts, sx * HOOK_X, HOOK_W)
-            h = piece if h is None else h.fuse(piece)
-        out.append(h)
-    return out
 
 
 def board_loc():
@@ -462,18 +417,6 @@ def board_loc():
     u = bd.Vector(0, CA, SA)
     origin = pc + bd.Vector(125.0, 0, 0) + u * 100.0
     return bd.Location(bd.Plane(origin=origin, x_dir=(-1, 0, 0), z_dir=(0, SA, -CA)))
-
-
-def _rib(x, y, z0, z1, cav):
-    """Gân 2 mm nối trụ ra vách hông gần nhất, nằm trong lòng vỏ."""
-    x0, x1 = (0.0, x) if x < CX else (x, W)
-    return (bd.Pos((x0 + x1) / 2, y, (z0 + z1) / 2) * bd.Box(x1 - x0, 2.0, z1 - z0)) & cav
-
-
-def _rib_y(x, y, z0, z1, cav):
-    """Gân 2 mm nối trụ góc ra vách trước, hoặc ra vách hốc cổng phía sau (không lấn vào lòng hốc)."""
-    y0, y1 = (0.0, y) if y < D / 2 else (y, Y_BAY - WALL + 0.5)
-    return (bd.Pos(x, (y0 + y1) / 2, (z0 + z1) / 2) * bd.Box(2.0, y1 - y0, z1 - z0)) & cav
 
 
 def safe_cut(shape, tools, what):
@@ -492,10 +435,238 @@ def safe_cut(shape, tools, what):
     return shape
 
 
-@memo                                   # vỏ dùng chung cho cụm lắp ráp, mặt cắt và bản in: dựng một lần
-def shell():
-    """Vỏ liền một khối: khoét lòng, cửa màn, khe, cổng, rãnh led; cộng khối đỡ + móc bật màn, dải liên kết sau rãnh LED, vòng giữ
-    loa, ngàm mic / cảm biến sáng / 3 mắt hồng ngoại, 4 trụ vít tấm đáy."""
+def groove_clear(env):
+    """Vùng rãnh ron + 0,3 mm: không chi tiết nào khác được lấn vào."""
+    return band(env, RECESS + RON_T + CHANNEL + 0.3, Z_LED1 - Z_LED0 + 0.6)
+
+
+# =====================================================================================================================
+# Bản 8 (chủ nhà 2026-12-01, sau bản in thử bản 7: hốc cổng in hỏng khi in úp mặt, màn không lọt cửa).
+# Còn 2 mảnh in: THÂN (vỏ + đáy liền một khối, mọi ngàm giữ màn, bo full, nguồn, cảm biến) và NẮP HÔNG PHẢI bắt 4 vít M3.
+# Thân in đứng trên vách hông trái (như ảnh chủ nhà gửi), mọi linh kiện luồn ngang vào qua hông phải. Ngàm dày gấp 3 bản 7.
+# Hướng in: x hướng lên. Mọi khối mọc từ vách mà nhô xa (> ~6 mm) đều có chân vát 45° phía dưới (lead_in) để không cần đỡ.
+# =====================================================================================================================
+SEAM_X = W - 13.0                      # mặt ghép thân / nắp: nắp chứa trọn bo R8, cả dải vát chân hông phải (vát vào tới x 189,2) và
+#                                        đầu tấm than đáy (tới x 186,2, nắp giữ 1,2): thân in đứng không còn mặt chìa ở đỉnh
+K3 = 3.0                               # ngàm dày gấp 3 bản 7 (chủ nhà: PETG yếu)
+OUT_F = bd.Vector(0, -SA, CA)          # pháp tuyến ra ngoài mặt màn
+
+# màn: luồn ngang sau vách trước (mặt trước mạch ở SLIDE_D), hạ thấp DROP, ấn ra trước cho kính lọt cửa, đẩy lên DROP cho mép
+# trên lọt dưới 2 gờ trên cố định; mép dưới giữ bằng 2 thanh bật dọc trục x (thanh dài, uốn theo dọc mặt màn)
+SLIDE_D = PCB_F + 4.3                  # 8,3: kính lùi sau mặt trong khung 0,3 khi luồn
+RET_D = SLIDE_D - 0.3                  # 8,0: mọi ngàm sau màn nằm trước đường luồn
+DROP, LIP_OVER = 1.0, 0.8              # hạ màn 1,0 khi ấn vào; gờ trên đè lưng mạch 0,8
+LIP_X, LIP_W = 76.0, 22.0              # 2 gờ trên ở ±76 (tránh khe TF +31,5..+48,6, cụm giắc −63,8..+18,5)
+BEAM_X, BEAM_L, BEAM_T = (28.0, 104.0), 40.0, 1.5 * K3   # 2 thanh bật mép dưới: chân ở x, dài 40, dày 4,5 (né cáp FPC 146..176)
+assert (WIN[1] - LCD[1]) / 2 >= DROP + 0.2, "cửa màn không đủ chỗ hạ màn"
+
+# bo full: 2 mép ngắn ăn rãnh. Mép trái (KiCad x 200, cọc J1 / J9) vào rãnh liền thân, mép phải (x 50) vào rãnh trên nắp.
+# Toạ độ bo như file node.xbf (x, y = −y KiCad; z = 0 mặt sau bo, +z mặt linh kiện quay vào trong máy).
+SLOT_LIP = 1.5 * K3                    # 2 má rãnh dày 4,5
+SLOT_L = [(-153.0, -124.0, -150.3, None), (-66.0, -47.0, None, -49.7)]   # mép trái: y0, y1, chặn dưới, chặn trên (né J1, J9, vòng loa)
+SLOT_R = [(-153.0, -110.0, -150.3, None), (-90.0, -47.0, None, -49.7)]   # mép phải: né J10 (y −106..−94)
+
+# nắp hông: 4 vít M3 × 12 tự ren vào 4 trụ liền thân (y, z, bán kính trụ)
+BOSSES = [(40.0, 10.2, 4.5), (143.0, 47.0, 4.5), (114.5, 95.0, 4.5), (85.0, 127.3, 4.5)]
+BOSS_L, BOSS_PILOT = 14.0, 1.3
+SPIGOT_R, SPIGOT_H = 3.0, 1.8         # chốt định vị nắp: trên đầu ống vít nắp, cắm vào hõm đầu trụ thân
+SCREW_SEAT = 3.0                       # mặt tựa đầu vít nắp cách mặt ghép 3: M3 × 12 tự ren ăn 9 mm vào trụ thân (lỗ mồi sâu 13)
+
+
+def halfspace(p, n, size=800.0):
+    """Nửa không gian phía +n của mặt phẳng qua p."""
+    return bd.Location(bd.Plane(origin=p, z_dir=n)) * bd.Box(size, size, size, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+
+
+def lead_in(x_at, p_wall, out):
+    """Phần bỏ đi để khối mọc từ vách (p_wall trên mặt vách, out: pháp tuyến ra ngoài, vuông góc trục x) bắt đầu ở x_at và nhô sâu
+    dần 45° theo +x: in đứng (x lên trên) không có mặt chìa."""
+    o = bd.Vector(*out).normalized()
+    return halfspace(bd.Vector(x_at, p_wall.Y, p_wall.Z), -(bd.Vector(1, 0, 0) + o).normalized())
+
+
+def _poly_x(pts, x0, x1):
+    """Đa giác (s dọc mặt màn, d sâu vào trong) kéo theo x từ x0 tới x1."""
+    return _poly_sd(pts, (x0 + x1) / 2 - CX, x1 - x0)
+
+
+def display_blocks():
+    """Khung đỡ màn sau viền vỏ (vỏ chỗ màn dày 4 mm bằng kính): vách trước dày tới mặt trước mạch màn quanh cửa kính, ôm mép mạch
+    181 × 108; gờ chặn mép trái mạch dày 6 nối vách hông (gờ phải nằm trên nắp); 2 khối góc trái nối ra vách hông. Phần khung sau
+    mặt ghép thuộc nắp."""
+    env = cavity(0.5)
+    blocks, cuts = [], []
+    hx, hs = DPCB[0] / 2 + 1.5, DPCB[1] / 2 + 1.5
+    wx, ws = WIN[0] / 2, WIN[1] / 2
+    dz, dt = (0.5 + PCB_F) / 2, PCB_F - 0.5
+    x_lo, x_hi = CX - hx, CX + hx
+    s_lo, s_hi = -2.0, S_MID + hs                                       # khung kéo xuống tới góc gập: nhập hẳn vách, không vụn mỏng
+    frame = at_face((s_lo + s_hi) / 2, dz, (x_lo + x_hi) / 2 - CX) * bd.Box(x_hi - x_lo, s_hi - s_lo, dt) - at_face(S_MID, dz) * bd.Box(2 * wx, 2 * ws, dt + 2)
+    blocks.append(frame & env)
+    x_edge, x_wall = -DPCB[0] / 2 - 0.5, WALL - 0.5 - CX
+    blocks.append(at_face(S_MID, PCB_F + 0.75, (x_edge + x_wall) / 2) * bd.Box(x_edge - x_wall, DPCB[1] - 24.0, 1.7))
+    for sy in (-1, 1):                                                  # 2 khối góc trái nối ra vách hông
+        x_in, x_out = -(hx - 1.5), -(W / 2 + 1.0)
+        blocks.append((at_face(S_MID + sy * (DPCB[1] / 2 - DHOLE), (0.5 + PCB_F) / 2, (x_in + x_out) / 2) * bd.Box(abs(x_out - x_in), 8.0, PCB_F - 0.5)) & env)
+    # khe cho cáp cảm ứng FPC của LCD vòng qua mép dưới mạch (138..167 mm từ mép trái mạch, chừa 2,2 mm vách ngoài)
+    cuts.append(at_face(S_MID - (ws + hs) / 2, (2.2 + PCB_F) / 2 + 0.05, FPC_X) * bd.Box(FPC_W, hs - ws + 0.4, PCB_F - 2.2 + 0.1))
+    return blocks, cuts
+
+
+def display_retainers():
+    """2 gờ trên cố định (đè lưng mép trên mạch màn LIP_OVER) + 2 thanh bật mép dưới (chân liền vách trước, đầu tự do có lẫy ôm lưng
+    mạch 1,0; mặt vát phía sau để màn ấn vào tự đẩy thanh xuống). Thanh dọc trục x: in đứng là cột thẳng."""
+    env = cavity(0.5)
+    sp, sb = S_MID + DPCB[1] / 2, S_MID - DPCB[1] / 2
+    dpb = PCB_F + DPCB_T
+    out = []
+    lip = [(sp + 0.3, 3.5), (sp + 4.8, 3.5), (sp + 4.8, RET_D), (sp - LIP_OVER, RET_D), (sp - LIP_OVER, dpb + 0.2), (sp + 0.3, dpb + 0.2)]
+    for sx in (-1, 1):
+        x1 = CX + sx * LIP_X + LIP_W / 2
+        x0 = x1 - LIP_W - (RET_D - 3.5)                                 # kéo dài xuống 4,5 cho chân vát 45°
+        out.append((_poly_x(lip, x0, x1) - lead_in(x0, at_face(S_MID, 3.5).position, OUT_F)) & env)
+    t0 = sb - 0.2 - BEAM_T
+    beam = [(t0, 4.8), (sb - 0.2, 4.8), (sb - 0.2, 6.49), (sb - 1.6, RET_D), (t0, RET_D)]
+    barb = [(t0, 4.8), (sb - 0.2, 4.8), (sb - 0.2, 5.2), (sb + 1.0, 5.2), (sb - 1.6, RET_D), (t0, RET_D)]
+    base = [(t0, 2.0), (sb - 2.2, 2.0), (sb - 2.2, RET_D), (t0, RET_D)]  # chân thấp hơn mép mạch khi hạ (sb − DROP) 1,2
+    for i, x0 in enumerate(BEAM_X):
+        xb = WALL - 0.5 if i == 0 else x0 - 12.0                         # thanh 1: chân chạy từ vách hông trái; thanh 2: chân vát
+        b = _poly_x(base, xb, x0 + 1.0)
+        if i:
+            b -= lead_in(xb, at_face(S_MID, 2.5).position, OUT_F)
+        out += [b & env, _poly_x(beam, x0, x0 + BEAM_L - 9.5), _poly_x(barb, x0 + BEAM_L - 10.0, x0 + BEAM_L)]
+    return out
+
+
+def window_fins():
+    """3 gân tạm dày 1 trong cửa màn: in đứng thì mép trên cửa (x 181,7) là cầu dài 101 mm; gân chia còn 4 nhịp ~25. Cắt bỏ sau khi in."""
+    x0, x1 = CX - WIN[0] / 2 - 0.5, CX + WIN[0] / 2 + 0.5
+    return [at_face(S_MID + k * 25.0, 2.0, (x0 + x1) / 2 - CX) * bd.Box(x1 - x0, 1.0, 2.8) for k in (-1, 0, 1)]
+
+
+def board_slot(edge_x, y0, y1, stop_lo, stop_hi, x_far, lip_in):
+    """Khối rãnh ôm mép ngắn bo full (toạ độ bo): má trước / sau dày SLOT_LIP, rãnh sâu lip_in vào bo, chặn đầu dưới / trên."""
+    sgn = 1.0 if x_far > edge_x else -1.0                               # phía ngoài mép bo
+    xa, xb = edge_x - sgn * lip_in, x_far
+    blk = bd.Pos((xa + xb) / 2, (y0 + y1) / 2, PCB_T / 2) * bd.Box(abs(xb - xa), y1 - y0, PCB_T + 0.5 + 2 * SLOT_LIP)
+    ga, gb = edge_x - sgn * (lip_in + 0.1), edge_x + sgn * 0.3
+    g0 = stop_lo if stop_lo is not None else y0 - 1.0
+    g1 = stop_hi if stop_hi is not None else y1 + 1.0
+    blk -= bd.Pos((ga + gb) / 2, (g0 + g1) / 2, PCB_T / 2) * bd.Box(abs(gb - ga), g1 - g0, PCB_T + 0.5)
+    return board_loc() * blk
+
+
+def board_slots_body():
+    """Rãnh mép trái bo (cọc J1 / J9): khối mọc từ vách hông trái, rãnh sâu 3 (mép trái bo 5 mm không linh kiện trừ J1, J9)."""
+    env = cavity(0.5)
+    x_wall = 224.0 - (WALL - 0.5)                                        # toạ độ bo của mặt trong vách trái (x thế giới = 224 − x bo)
+    return [board_slot(200.0, y0, y1, lo, hi, x_wall, 3.0) & env for y0, y1, lo, hi in SLOT_L]
+
+
+def board_slots_cover(env):
+    """Rãnh mép phải bo trên nắp: khối mọc từ mặt trong nắp, rãnh sâu 1,5 (SW1, SW2 cách mép 1,9; J10 thò ra ngoài mép, né)."""
+    x_wall = 224.0 - (W - WALL + 0.5)
+    return [board_slot(50.0, y0, y1, lo, hi, x_wall, 1.5) & env for y0, y1, lo, hi in SLOT_R]
+
+
+def bosses():
+    """4 trụ nhận vít nắp ở miệng hông phải, gân vào vách; đáy trụ vát côn 45° (in đứng); đầu trụ có hõm nhận chốt định vị nắp."""
+    out, holes = [], []
+    x0 = SEAM_X - BOSS_L
+    for y, z, r in BOSSES:
+        ax = bd.Pos(x0, y, z) * bd.Rot(0, 90, 0)                        # cục bộ +z = +x
+        out.append(ax * (zcyl(r, 0.0, BOSS_L) + bd.Pos(0, 0, -r) * bd.Cone(0.3, r, r, align=MIN_Z)))
+        holes += [ax * zcyl(BOSS_PILOT, 1.0, BOSS_L + 1.0), ax * zcyl(SPIGOT_R + 0.15, BOSS_L - SPIGOT_H - 0.2, BOSS_L + 1.0)]   # lỗ mồi + hõm chốt
+    return out, holes
+
+
+def snap_latch(edge, inward, along, width, z_top, z_root=2.0, t=1.5 * K3, barb=0.6):
+    """Lẫy bật giữ mép sau linh kiện trên đáy (mép ở y = edge): thanh dày t từ đáy hõm z_root lên quá mặt trên linh kiện, lẫy `barb`
+    ôm mặt trên, mặt vát phía trên (ấn xuống là lẫy tự mở). inward ±1: phía linh kiện. In đứng thì thanh là bản nằm ngang nên chân
+    thanh vát 45° theo x (rộng dần về gốc, không đổi độ cứng uốn theo y). Trả về (khối, hõm đáy quanh chân cho thanh uốn tự do)."""
+    a = edge - inward * 0.2
+    top = z_top + 1.5
+    arm = [(a, z_root), (a - inward * t, z_root), (a - inward * t, top), (a, top)]
+    hook = [(a, z_top + 0.1), (edge + inward * barb, z_top + 0.1), (edge + inward * barb, z_top + 0.5), (a, top)]
+    x_lo, x_hi = along - width / 2 - (top - z_root), along + width / 2
+    s = bd.Pos((x_lo + x_hi) / 2, 0, 0) * bd.extrude(bd.Plane.YZ * bd.Polygon(*arm, align=None), amount=(x_hi - x_lo) / 2, both=True)
+    s -= halfspace(bd.Vector(x_lo, 0, z_root), bd.Vector(-1, 0, 1).normalized())     # chân vát: giữ x ≥ x_lo + (z − z_root)
+    s += bd.Pos(along, 0, 0) * bd.extrude(bd.Plane.YZ * bd.Polygon(*hook, align=None), amount=width / 2, both=True)
+    y_in, y_out = a + inward * 0.5, a - inward * (t + 1.2)                       # hở 0,5 phía linh kiện, 1,2 phía uốn ra
+    gap = bd.Pos((x_lo + x_hi) / 2, (y_in + y_out) / 2, Z_SK + PLUG + 0.01) * bd.Box(x_hi - x_lo + 1.0, abs(y_in - y_out), Z_SK + PLUG - z_root,
+                                                                               align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
+    return s, gap
+
+
+def front_lip(xc, width, y_edge, z_top):
+    """Gờ cố định treo từ vách vát trước đè mép trước linh kiện 1,0 (lắp nghiêng: mép trước luồn dưới gờ, ấn mép sau qua lẫy); dày 3,
+    chân vát 45° theo x."""
+    t12 = math.radians(FB_TAPER)
+    out = (0.0, -math.cos(t12), -math.sin(t12))
+    z0, z1 = z_top + 0.2, z_top + 0.2 + 1.0 * K3
+    y_wall = face_y(z1) + WALL / math.cos(t12)                                   # mặt trong vách trước ở đỉnh gờ
+    depth = y_edge + 1.0 - y_wall
+    x0, x1 = xc - width / 2 - depth, xc + width / 2
+    blk = bd.Pos((x0 + x1) / 2, (y_wall - 2.0 + y_edge + 1.0) / 2, (z0 + z1) / 2) * bd.Box(x1 - x0, y_edge + 3.0 - y_wall, z1 - z0)
+    return (blk - lead_in(x0, bd.Vector(0, y_wall, z1), out)) & cavity(WALL - 0.5)
+
+
+def sensor_mounts():
+    """Ngàm cảm biến khí trên đáy (liền thân). Mép trước: gờ cố định treo từ vách trước (không đủ chỗ cho lẫy uốn); mép sau: lẫy bật
+    dày 4,5, gốc lún trong hõm đáy cho đủ dài. PMS7003: gờ trước giữa 2 cửa gió, 2 lẫy sau né ổ 10 chân, 2 vấu chặn hai đầu;
+    SCD41, SGP41: 4 chân kê 8, gờ trước, lẫy sau, vách chặn trái."""
+    zb = Z_SK + PLUG
+    adds, cuts = [], []
+    px, py, pz = PMS_AT
+    adds.append(front_lip(px + 29.0, 6.0, py, pz + 12.0))
+    for xl in (6.0, 44.0):
+        s, g = snap_latch(py + 37.0, -1, px + xl, 6.0, pz + 12.0)
+        adds.append(s)
+        cuts.append(g)
+    for x in (px - 0.3 - 1.8, px + 48.0 + 0.3 + 1.8):                        # vấu chặn hai đầu PMS (thấp 6)
+        adds.append(bd.Pos(x, py + 18.5, zb) * bd.Box(3.6, 10.0, 6.0, align=MIN_Z))
+    for (bx, by, bz), (w, h) in ((SCD41_AT, SCD41_PCB), (SGP41_AT, SGP41_PCB)):
+        for cx in (bx + 1.5, bx + w - 1.5):                                  # 4 chân kê
+            for cy in (by + 1.5, by + h - 1.5):
+                adds.append(bd.Pos(cx, cy, zb) * bd.Box(3.0, 3.0, bz - zb, align=MIN_Z))
+        adds.append(front_lip(bx + w / 2, 6.0, by, bz + PCB_T))
+        s, g = snap_latch(by + h, -1, bx + w / 2, 6.0, bz + PCB_T)
+        adds.append(s)
+        cuts.append(g)
+        adds.append(bd.Pos(bx - 0.3 - 1.8, by + h / 2, zb) * bd.Box(3.6, 8.0, bz - zb + PCB_T + 0.5, align=MIN_Z))   # vách chặn trái
+    return adds, cuts
+
+
+def floor():
+    """Đáy liền thân (bản 7 là tấm đáy rời): tấm than thụt dưới vành, sàn trong, hõm + 4 trụ nguồn (vít nylon từ dưới), khe gió, hõm
+    chân cao su, vách mỏng chắn nhiệt nguồn -> cảm biến."""
+    env = body()
+    p = bd.Pos(CX, D / 2, 0) * bd.extrude(bd.RectangleRounded(W - 2 * (BI_X + SK_IN), D - 2 * (BI_Y + SK_IN), 14.0), Z_SK)
+    p += (bd.Pos(CX, D / 2, Z_SK - 0.5) * bd.Box(W + 10, D + 10, PLUG + 0.5, align=MIN_Z)) & env
+    x0, y0, z0, lx, ly, lz = PSU
+    p -= bd.Pos(x0 + lx / 2, y0 + ly / 2, PSU_POCKET) * bd.Box(lx + 1.0, ly + 1.0, 10.0, align=MIN_Z)   # hõm nguồn lún 4 mm
+    for hx, hy in ((x0 + 4, y0 + 4), (x0 + lx - 4, y0 + 4), (x0 + 4, y0 + ly - 4), (x0 + lx - 4, y0 + ly - 4)):
+        p += bd.Pos(hx, hy, PSU_POCKET) * bd.Cylinder(3.5, z0 - PSU_POCKET, align=MIN_Z)
+        p -= bd.Pos(hx, hy, 0) * bd.Cylinder(1.7, 20)
+        p -= bd.Pos(hx, hy, 0) * bd.Cylinder(3.2, 1.2)                     # loe đầu vít nylon từ dưới
+    # khe gió đáy chạy dọc x (bản 8): in đứng khe dựng thẳng, không thành cầu ngang
+    vents = [bd.Pos(x, y, Z_SK / 2) * bd.SlotOverall(18.0, 2.2) for x in (80.0, 104.0, 128.0, 152.0) for y in (78.0, 90.0, 102.0, 114.0)]
+    vents += [bd.Pos(x, y, Z_SK / 2) * bd.SlotOverall(18.0, 2.0) for x in (46.0, 66.0) for y in (20.0, 28.5, 37.0)]
+    for v in vents:
+        p -= bd.extrude(v, Z_SK + 4, both=True)
+    for fx, fy in ((29.0, 28.0), (W - 29.0, 28.0), (30.0, D - 28.0), (W - 30.0, D - 28.0)):
+        p -= bd.Pos(fx, fy, 0) * bd.Cylinder(6.5, 2.0)                        # hõm chân cao su Ø12
+    hy, ht, hz = HEAT_WALL
+    p += (bd.Pos(CX, hy + ht / 2, (Z_SK + hz) / 2) * bd.Box(W, ht, hz - Z_SK)) & cavity(WALL - 0.5)
+    adds, cuts = sensor_mounts()
+    p = p.cut(*cuts).fuse(*adds)
+    return p
+
+
+@memo                                   # dùng chung cho thân, nắp, cụm lắp ráp: dựng một lần
+def shell_full():
+    """Vỏ trọn khối trước khi tách nắp: khoét lòng, cửa màn, khe, cổng, rãnh led; đáy liền; khung + ngàm màn, gân tạm trong cửa
+    màn, dải liên kết sau rãnh LED, vòng giữ loa, ngàm mic / cảm biến sáng / 3 mắt hồng ngoại."""
     env = body()
     cav = cavity()
     groove = band(env, RECESS + RON_T + CHANNEL)
@@ -506,127 +677,75 @@ def shell():
         for j in range(2):
             cuts.append(on_face(128.0 + i * 3.2, 12.9 + j * 3.2) * bd.Cylinder(0.55, 8))
     sh = env.cut(*cuts)
-    # hốc cổng: thêm khối bao vách hốc (trong thân) rồi khoét lòng hốc, sau đó khoét cổng trên mặt đứng
-    sh = (sh + (bay_box(WALL) & env)).cut(bay_box())
+    # hốc cổng: khối bao vách hốc rồi khoét lòng hốc; đầu phải hốc vát 45° (in đứng đó là mái hốc)
+    recess = bay_box() - halfspace(bd.Vector(BAY[1], Y_BAY, 0), bd.Vector(1, 1, 0).normalized())
+    x0, x1, z0, z1 = BAY
+    fill = bd.Pos((WALL - 0.5 + x0) / 2, (Y_BAY - WALL + D + 10.0) / 2, (z0 + z1) / 2) * bd.Box(x0 - WALL + 0.5, D + 10.0 - Y_BAY + WALL, z1 - z0 + 2 * WALL)
+    sh = (sh + (bay_box(WALL) & env) + (fill & env)).cut(recess)
     ports = [port(xc, zc, w, h, dep, fw, fh, wh)[0] for _, xc, zc, w, h, dep, fw, fh, wh in PORTS]
     ports += [loc * bd.Cylinder(1.7, 2 * WALL + 4.0) for loc in spk_screw_locs()]   # lỗ vít M3 cọc loa (ê-cu phía trong)
-    holes = ports + ir_windows() + back_vents()                         # khoét sau cùng (sau khi gộp khối thêm): ổn định hơn
-    mn = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
-    # khối đỡ mạch màn liền vách (2 dưới bắt vít M2.5 × 14 xuyên khung đỡ + ống đệm + mạch màn), 2 móc bật mép trên
-    blocks, pilots = display_blocks()
-    adds = blocks + display_hooks()
-    adds.append(band(env, BRIDGE_T, BRIDGE_H, extra=4.0) - band(env, 0.5, BRIDGE_H + 1.0, extra=5.0))   # lùi 0,5 khỏi mặt ngoài                                     # dải liên kết sau rãnh LED
-    adds += speaker_ring()                                              # vòng giữ loa Ø40 sau cụm khe hông trái
-    # trụ nhận vít tấm đáy (đứng trên gờ tấm đáy), gân ra vách hông
-    z0 = Z_SK + PLUG
-    for x, y in COLUMNS:
-        adds.append(bd.Pos(x, y, z0) * (bd.Cylinder(COL_R, PLATE_BOSS_H, align=mn) - bd.Cylinder(COL_PILOT, PLATE_BOSS_H, align=mn)))
-        for rib in (_rib, _rib_y):                                      # gân ra cả hai vách của góc
-            adds.append(rib(x, y, z0, z0 + PLATE_BOSS_H, cav) - bd.Pos(x, y, z0) * bd.Cylinder(COL_PILOT, PLATE_BOSS_H, align=mn))
-    adds += [lux_frame(), u_frame(on_face(*MIC), 14.3, 14.3, 4.0)] + ir_parts()
+    holes = ports + ir_windows() + back_vents()
+    blocks, fpc = display_blocks()
+    adds = blocks + display_retainers()
+    bridge = band(env, BRIDGE_T, BRIDGE_H, extra=4.0) - band(env, 0.5, BRIDGE_H + 1.0, extra=5.0)   # lùi 0,5 khỏi mặt ngoài
+    adds.append(bridge - halfspace(bd.Vector(SEAM_X - 8.0, 0, 0), bd.Vector(1, 0, 0)))   # thân: dừng trước mặt ghép 8 (in đứng)
+    adds.append(bridge & halfspace(bd.Vector(SEAM_X, 0, 0), bd.Vector(1, 0, 0)))         # phần của nắp
+    adds += speaker_ring()
+    adds += [lux_frame(), u_frame(on_face(*MIC), 14.3, 14.3, 4.0, t=K3)] + ir_parts()
+    adds.append(floor())
     wire = on_face(CX, (Z_LED0 + Z_LED1) / 2) * bd.Pos(0, 0, -5.0) * bd.Cylinder(1.5, 6.0, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MAX))
-    post = [groove_clear(env), wire, *pilots]                           # gân không cắt qua chỗ ron
     s = sh.fuse(*adds)
-    if len(s.solids()) != 1:            # gộp nhiều khối một lần đôi khi hỏng (OCC): gộp lần lượt từng khối
+    if len(s.solids()) != 1 or not s.is_valid:   # gộp nhiều khối một lần đôi khi hỏng (OCC): gộp lần lượt, sửa khối nếu cần
         s = sh
         for a in adds:
-            s = s.fuse(a)
-    assert len(s.solids()) == 1 and s.is_valid and s.volume > sh.volume, f"vỏ dựng hỏng khi gộp: {len(s.solids())} khối"
-    s = safe_cut(s, post + holes, "rãnh / lỗ mồi / cổng / hồng ngoại / khe lưng").clean()
-    s.label, s.material, s.color = "shell", PETG, WHITE
-    return s
+            nxt = s.fuse(a)
+            s = nxt if nxt.is_valid else s.fix().fuse(a.fix())
+    assert len(s.solids()) == 1 and s.is_valid, f"vỏ dựng hỏng khi gộp: {len(s.solids())} khối, hợp lệ {s.is_valid}"
+    return safe_cut(s, [groove_clear(env), wire, *fpc] + holes, "rãnh / cáp FPC / cổng / hồng ngoại / khe lưng").clean()
 
 
-def groove_clear(env):
-    """Vùng rãnh ron + 0,3 mm: không chi tiết nào khác được lấn vào."""
-    return band(env, RECESS + RON_T + CHANNEL + 0.3, Z_LED1 - Z_LED0 + 0.6)
+def _one(shape, what):
+    solids = shape.solids()
+    assert len(solids) == 1 and shape.is_valid, f"{what} dựng hỏng: {len(solids)} khối"
+    return solids[0]
 
 
-def carrier():
-    """Khung đỡ bo full (in rời). Mép dưới bắt chung 2 vít M2.5 × 12 của màn (xuyên khung + ống đệm + mạch màn vào khối đỡ vỏ), thanh
-    trên gài 2 móc bật của vỏ. Bo full gài ngàm, không vít: tựa 4 trụ, đưa mép trên bo vào 2 gờ trên trước rồi ấn mép dưới qua 2
-    lẫy bật (chủ nhà: bo mạch dùng ngàm giữ)."""
-    mn = (bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)
-    sr = BOARD_DS / 2 + 2.0
-    plate = bd.Rectangle(DPCB[0], 112.0) - bd.Pos(0, BOARD_DS) * bd.Rectangle(160.0, 80.0)
-    f = at_face(S_MID + sr, CARRIER_D[1]) * bd.extrude(bd.Pos(0, -sr) * plate, CARRIER_D[1] - CARRIER_D[0])
-    for sx in (-1, 1):                                                      # 2 lỗ vít dưới (chung vít màn)
-        f -= at_face(S_MID - (DPCB[1] / 2 - DHOLE), CARRIER_D[1] + 1, sx * (DPCB[0] / 2 - DHOLE)) * bd.Cylinder(1.4, 5, align=mn)
-    for x, ds in BOARD_BOSS:                                                # 4 trụ tựa bo (không lỗ vít)
-        f += at_face(S_MID + ds, BOARD_T, x) * bd.Cylinder(3.0, BOARD_T - CARRIER_D[1] + 0.5, align=mn)
-    s_top, s_bot = S_MID + BOARD_DS + 50.0, S_MID + BOARD_DS - 50.0        # mép trên / dưới bo full
-    d_bf, d_bb = BOARD_T, BOARD_T + PCB_T                                   # mặt trước / sau bo full
-    dcf, dcb = CARRIER_D
-    for x in (BOARD_BOSS[0][0], BOARD_BOSS[1][0]):
-        # gờ trên: tai nối thanh trên khung, cột sau mép trên bo, gờ ôm mặt sau bo 1,5
-        f += _poly_sd([(s_top - 2.0, dcf), (s_top + 2.3, dcf), (s_top + 2.3, d_bb + 1.6), (s_top - 1.5, d_bb + 1.6),
-                       (s_top - 1.5, d_bb + 0.3), (s_top + 0.3, d_bb + 0.3), (s_top + 0.3, dcb), (s_top - 2.0, dcb)], x, 8.0)
-        # lẫy bật dưới: thanh 1,5 dài ~17 mọc từ khung, lẫy 1 ôm mặt sau bo, mặt vát phía sau để bo ấn vào tự mở
-        f += _poly_sd([(s_bot - 1.6, dcf), (s_bot - 0.1, dcf), (s_bot - 0.1, d_bb + 1.9), (s_bot - 1.6, d_bb + 1.9)], x, 6.0)
-        f += _poly_sd([(s_bot - 0.1, d_bb + 0.1), (s_bot + 0.9, d_bb + 0.1), (s_bot + 0.9, d_bb + 0.5), (s_bot - 0.1, d_bb + 1.5)], x, 6.0)
-    f = f & cavity(WALL + 0.3)                                             # thanh dưới khung không chạm cung bo dưới màn
-    f.label, f.material, f.color = "board carrier", PETG, GRAPHITE
-    return f
+@memo
+def body_part():
+    """THÂN: vỏ + đáy phía trái mặt ghép, 4 trụ vít nắp, 2 khối rãnh mép trái bo full."""
+    env = body()
+    b = shell_full() & halfspace(bd.Vector(SEAM_X, 0, 0), bd.Vector(-1, 0, 0))
+    bs, pilots = bosses()
+    b = b.fuse(*[x & env for x in bs], *board_slots_body())
+    b = _one(safe_cut(b, pilots, "lỗ mồi vít nắp").clean(), "thân")
+    b.label, b.material, b.color = "body (shell + floor, one piece)", PETG, WHITE
+    return b
 
 
-def snap_latch(edge, inward, along, width, z_top, axis):
-    """Lẫy bật đứng trên gờ tấm đáy giữ mép linh kiện: thanh 1,5 từ gờ lên quá mặt trên linh kiện, lẫy 0,8 ôm mặt trên, mặt vát
-    phía trên (ấn linh kiện xuống là lẫy tự mở). axis 'x': mép linh kiện nằm ở x = edge; 'y': ở y = edge. inward ±1: phía linh kiện."""
-    zb, a = Z_SK + PLUG, edge - inward * 0.2
-    arm = [(a, zb), (a - inward * 1.5, zb), (a - inward * 1.5, z_top + 1.5), (a, z_top + 1.5)]
-    barb = [(a, z_top + 0.1), (edge + inward * 0.8, z_top + 0.1), (edge + inward * 0.8, z_top + 0.5), (a, z_top + 1.5)]
-    plane, pos = (bd.Plane.YZ, bd.Pos(along, 0, 0)) if axis == "y" else (bd.Plane.XZ, bd.Pos(0, along, 0))
-    shapes = [pos * bd.extrude(plane * bd.Polygon(*pts, align=None), amount=width / 2, both=True) for pts in (arm, barb)]
-    return shapes[0].fuse(shapes[1])
-
-
-def sensor_mounts():
-    """Ngàm cảm biến khí trên tấm đáy (in liền tấm đáy, mọi chi tiết mọc lên: in phẳng không cần đỡ)."""
-    zb = Z_SK + PLUG
-    out = []
-    px, py, pz = PMS_AT
-    for edge, inward in ((px, 1), (px + 48.0, -1)):                          # PMS7003: lẫy hai đầu ngắn (không che cửa gió trước)
-        out.append(snap_latch(edge, inward, py + 18.5, 8.0, pz + 12.0, "x"))
-    for x in (px + 3.0, px + 39.0):                                          # vấu chặn sau (tránh ổ cắm 10 chân giữa cạnh sau)
-        out.append(bd.Pos(x + 3.0, py + 37.2 + 0.5, zb) * bd.Box(6.0, 1.0, 6.0, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)))
-    for (bx, by, bz), (w, h) in ((SCD41_AT, SCD41_PCB), (SGP41_AT, SGP41_PCB)):
-        for cx in (bx + 1.5, bx + w - 1.5):                                  # 4 chân kê
-            for cy in (by + 1.5, by + h - 1.5):
-                out.append(bd.Pos(cx, cy, zb) * bd.Box(3.0, 3.0, bz - zb, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)))
-        for edge, inward in ((by, 1), (by + h, -1)):                         # lẫy ôm mép trước / sau
-            out.append(snap_latch(edge, inward, bx + w / 2, 6.0, bz + PCB_T, "y"))
-        for edge, inward in ((bx, 1), (bx + w, -1)):                         # vách chặn hai bên
-            out.append(bd.Pos(edge - inward * 0.8, by + h / 2, zb) * bd.Box(1.2, 8.0, bz - zb + PCB_T + 0.5, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN)))
-    return out
-
-
-def bottom_plate(cav_clr):
-    """Tấm đáy than: thụt vào dưới vành đế, gờ cắm vào miệng đáy, lỗ vít ghép (loe đầu), trụ nguồn, khe gió, hõm chân cao su,
-    hõm + 4 trụ cho nguồn, vách mỏng chắn nhiệt nguồn -> cảm biến (chủ nhà: không cần bao kín nguồn)."""
-    plate = bd.Pos(CX, D / 2, 0) * bd.extrude(bd.RectangleRounded(W - 2 * (BI_X + SK_IN), D - 2 * (BI_Y + SK_IN), 14.0), Z_SK)
-    plug = ((bd.Pos(CX, D / 2, Z_SK) * bd.Box(W, D, PLUG, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))) & cav_clr) - bay_box(WALL + 0.3)
-    p = plate + plug
-    x0, y0, z0, lx, ly, lz = PSU
-    hy, ht, hz = HEAT_WALL
-    wall = bd.Pos(CX, hy + ht / 2, (Z_SK + hz) / 2) * bd.Box(W, ht, hz - Z_SK)
-    p = p + ((wall & cav_clr) - band(body(), BRIDGE_T + 0.3, BRIDGE_H + 0.6, extra=4.3))    # vách mỏng chắn nhiệt nguồn -> cảm biến
-    p -= bd.Pos(x0 + lx / 2, y0 + ly / 2, PSU_POCKET + 5.0) * bd.Box(lx + 1.0, ly + 1.0, 10.0)   # hõm cho nguồn lún 4 mm
-    for hx, hy2 in ((x0 + 4, y0 + 4), (x0 + lx - 4, y0 + 4), (x0 + 4, y0 + ly - 4), (x0 + lx - 4, y0 + ly - 4)):
-        p += bd.Pos(hx, hy2, PSU_POCKET) * bd.Cylinder(3.5, z0 - PSU_POCKET, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-        p -= bd.Pos(hx, hy2, 0) * bd.Cylinder(1.7, 20)
-        p -= bd.Pos(hx, hy2, 0) * bd.Cylinder(3.2, 1.2)                     # loe đầu vít nylon từ dưới
-    for x, y in COLUMNS:
-        p -= bd.Pos(x, y, 0) * bd.Cylinder(1.7, 20)
-        p -= bd.Pos(x, y, 0) * bd.Cylinder(3.2, 2.5)
-    vents = [bd.Pos(x, y, Z_SK / 2) * bd.SlotOverall(24.0, 2.2, rotation=90) for x in range(64, 160, 8) for y in (99.0,)]
-    vents += [bd.Pos(x, 28.5, Z_SK / 2) * bd.SlotOverall(20.0, 2.0, rotation=90) for x in range(38, 68, 6)]
-    for v in vents:
-        p -= bd.extrude(v, Z_SK + 4, both=True)
-    for fx, fy in ((29.0, 28.0), (W - 29.0, 28.0), (30.0, D - 28.0), (W - 30.0, D - 28.0)):   # tránh lỗ vít góc và khe gió trước
-        p -= bd.Pos(fx, fy, 0) * bd.Cylinder(6.5, 2.0)                        # hõm chân cao su Ø12
-    p = p.fuse(*sensor_mounts()).clean()
-    p.label, p.material, p.color = "bottom plate + heat wall + sensor snaps", PETG, GRAPHITE
-    return p
+@memo
+def cover_part():
+    """NẮP HÔNG PHẢI: phần vỏ phải mặt ghép (trọn bo R8, dải vát chân, cụm khe hông phải), gờ chặn mép phải màn, 2 khối rãnh mép
+    phải bo full, 4 ống vít (lỗ M3 + hõm đầu vít) có chốt định vị Ø6 cắm vào hõm đầu trụ thân. Lỗ khoét trước khi gộp (OCC)."""
+    env = body()
+    c = shell_full() & halfspace(bd.Vector(SEAM_X, 0, 0), bd.Vector(1, 0, 0))
+    holes, tubes = [], []
+    for y, z, r in BOSSES:
+        ax = bd.Pos(SEAM_X, y, z) * bd.Rot(0, 90, 0)                      # cục bộ +z = +x
+        h = [ax * zcyl(1.7, -SPIGOT_H - 1.0, 20.0), ax * zcyl(3.1, SCREW_SEAT, 20.0)]   # lỗ M3, hõm đầu vít tới cách mặt ghép 3
+        holes += h
+        tubes.append(((ax * (zcyl(r, 0.0, W - SEAM_X) + zcyl(SPIGOT_R, -SPIGOT_H, 0.0))) & env).cut(*h))
+    c = _one(safe_cut(c, holes, "lỗ vít nắp"), "nắp (khoét lỗ)")
+    xs0, xs1 = CX + DPCB[0] / 2 + 0.5, W - WALL + 0.5                    # gờ chặn mép phải mạch màn
+    adds = [(at_face(S_MID, PCB_F + 0.75, (xs0 + xs1) / 2 - CX) * bd.Box(xs1 - xs0, DPCB[1] - 24.0, 1.7)) & env]
+    adds += board_slots_cover(env) + tubes
+    f = c.fuse(*adds)
+    if len(f.solids()) != 1 or not f.is_valid:
+        f = c
+        for a in adds:
+            f = f.fuse(a)
+    c = _one(f.clean(), "nắp")
+    c.label, c.material, c.color = "right side cover", PETG, WHITE
+    return c
 
 
 # ---- linh kiện mô phỏng (không in): đủ hình để nhận ra từng món. Số đo chủ nhà gửi: C8, KCD1-101, cọc loa; còn lại giả định.
@@ -779,12 +898,6 @@ def placeholders():
     add("display active area 153.84x85.63", aa, "#4b4f55")
     add("display PCB", at_face(S_MID, PCB_F + DPCB_T / 2) * bd.Box(*DPCB, DPCB_T), "#e0a020")
     add("display back parts", at_face(S_MID, PCB_F + DPCB_T + DBACK / 2) * bd.Box(DPCB[0] - 20, DPCB[1] - 12, DBACK), "#c08010")
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            if sy > 0:
-                continue
-            add("spacer tube 5x7 (M2.5 x 12 screw through)", at_face(S_MID + sy * (DPCB[1] / 2 - DHOLE), CARRIER_D[0], sx * (DPCB[0] / 2 - DHOLE))
-                * bd.extrude(bd.Circle(2.5) - bd.Circle(1.4), CARRIER_D[0] - (PCB_F + DPCB_T) - 0.1), "#efefef")
     loc = board_loc()
     board = xbf.read(str(REF / "node.xbf"))
     out.append(loc * bd.Compound(children=[c for c in board.children if c.label not in fb.MOVED], label="main board"))
@@ -822,9 +935,8 @@ def placeholders():
 
 
 def assembly_parts():
-    cav_clr = cavity(WALL + 0.3)
     shell_dummy, ron = shell_and_gasket()
-    return [shell(), ron, carrier(), bottom_plate(cav_clr), logo()] + placeholders()
+    return [body_part(), cover_part(), ron, logo()] + placeholders()
 
 
 @model
@@ -849,45 +961,36 @@ def desk_hub_section():
     return bd.Compound(children=kids, label="desk hub section")
 
 
+# ---- chi tiết in, đúng tư thế in trên Bambu A1 (PETG)
+BODY_UP = (0.0, -90.0, 0.0)            # thân: hông trái nằm trên bàn, x hướng lên (như ảnh chủ nhà gửi)
+COVER_DOWN = (0.0, 90.0, 0.0)          # nắp: mặt ngoài nằm trên bàn
 
-# ---- chi tiết in, đúng tư thế in trên Bambu A1 (PETG, không cần đỡ)
-FACE_DOWN = 90.0 + 35.0               # quay quanh X: pháp tuyến mặt màn (ra ngoài) chúc thẳng xuống bàn
 
-
-def on_bed(shape, rot_x=0.0):
-    """Quay (độ, quanh X) rồi đặt sát bàn in z = 0, tâm XY ở gốc."""
-    s = bd.Rot(rot_x, 0, 0) * shape
+def on_bed(shape, rot=(0.0, 0.0, 0.0)):
+    """Quay (độ, quanh X, Y, Z) rồi đặt sát bàn in z = 0, tâm XY ở gốc."""
+    s = bd.Rot(*rot) * shape
     bb = s.bounding_box()
     return bd.Pos(-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z) * s
 
 
-def _printed(shape, label, color, rot_x=0.0, ref=None):
-    """ref: chi tiết chung một bàn in (AMS) thì đặt theo cùng phép dời của ref để hai STL khớp nhau."""
-    if ref is None:
-        out = on_bed(shape, rot_x)
-    else:
-        s = bd.Rot(rot_x, 0, 0) * ref
-        bb = s.bounding_box()
-        out = bd.Pos(-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z) * (bd.Rot(rot_x, 0, 0) * shape)
+def _printed(shape, label, color, rot):
+    out = on_bed(shape, rot)
     out.label, out.material, out.color = label, PETG, color
     return out
 
 
 @model
-def desk_shell_print():
-    """Vỏ liền một khối, úp mặt màn xuống bàn (mặt màn phẳng nhẵn, cửa màn nằm trên bàn)."""
-    return _printed(shell(), "shell one piece (white)", WHITE, FACE_DOWN)
+def desk_body_print():
+    """Thân một khối (vỏ + đáy + mọi ngàm), in đứng trên hông trái. Gân tạm trong cửa màn cắt bỏ sau khi in."""
+    b = body_part().fuse(*window_fins())
+    assert len(b.solids()) == 1
+    return _printed(b, "body one piece (white), left side down", WHITE, BODY_UP)
 
 
 @model
-def desk_plate_print():
-    return _printed(bottom_plate(cavity(WALL + 0.3)), "bottom plate + heat wall + sensor snaps (black)", GRAPHITE)
-
-
-@model
-def desk_carrier_print():
-    """Khung đỡ bo full: mặt khung nằm trên bàn, trụ nhận vít hướng lên."""
-    return _printed(carrier(), "board carrier (black)", GRAPHITE, FACE_DOWN)
+def desk_cover_print():
+    """Nắp hông phải, mặt ngoài nằm trên bàn."""
+    return _printed(cover_part(), "right side cover (white), outside down", WHITE, COVER_DOWN)
 
 
 @model
@@ -899,7 +1002,7 @@ def desk_hub():
 if __name__ == "__main__":
     desk_hub_assembly()
     desk_hub_section()
-    for m in (desk_shell_print, desk_plate_print, desk_carrier_print):
+    for m in (desk_body_print, desk_cover_print):
         m()
     h = desk_hub()
     bb = h.shape.bounding_box()
