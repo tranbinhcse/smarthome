@@ -80,6 +80,16 @@ print("4. nguồn luồn ngang, nâng 2,5 mm qua trụ:")
 x0, y0, z0, lx, ly, lz = d.PSU
 psu = bd.Pos((x0 + X_OUT) / 2, y0 + ly / 2, z0 - 2.0 + 2.5 + (lz + 2.0) / 2) * bd.Box(X_OUT - x0, ly, lz + 2.0)
 hit("nguồn trượt", psu)
+# 5) hộp cảm biến: luồn ngang ở đúng độ cao lắp từ ngoài hông phải tới chỗ lắp (trước khi gắn GY-302: bỏ GY-302 khỏi phép quét)
+print("5. hộp cảm biến luồn ngang ở độ cao lắp:")
+box = d.sensor_tray() + d.sensor_lid()
+bb = box.bounding_box()
+swept = bd.extrude(bd.Plane.YZ * bd.Rectangle(1, 1), 1)
+outline = d._xbox(d.CAS_X0, d.CAS_XN + d.CAS_W, d.CAS_YF, d.CAS_YB, d.CAS_Z0, d.CAS_TOP) + d._xbox(d.CAS_XN, d.CAS_X1, d.CAS_YFN, d.CAS_YB, d.CAS_Z0, d.CAS_TOP)
+wide = d._xbox(d.CAS_X0, X_OUT, d.CAS_YF, d.CAS_YB, d.CAS_Z0 + 0.05, d.CAS_TOP)        # đoạn rộng kéo dài ra ngoài: phủ mọi chỗ hộp đi qua
+narrow = d._xbox(d.CAS_XN, X_OUT, d.CAS_YFN, d.CAS_YB, d.CAS_Z0 + 0.05, d.CAS_TOP)
+hit("hộp trượt (đoạn rộng kéo dài)", wide)
+hit("hộp ở chỗ lắp", box)
 print("KẾT QUẢ:", "SẠCH" if bad == 0 else f"{bad} chỗ chạm")
 
 print("chi tiết chỗ chạm:")
@@ -93,4 +103,4 @@ def where(name, a):
 where("nguồn", psu)
 for dd in (2.3, 1.3, 0.0):
     where(f"màn ấn sâu +{dd}", display(-d.DROP, dd))
-print("thanh bật x:", [(x0, x0 + d.BEAM_L) for x0 in d.BEAM_X], " gờ trên x:", [(d.CX + sx * d.LIP_X - d.LIP_W / 2, d.CX + sx * d.LIP_X + d.LIP_W / 2) for sx in (-1, 1)])
+print("thanh bật x:", [(x0, x0 + d.BEAM_L) for x0 in d.BEAM_X], " gờ trên x:", [(d.CX + xc - d.LIP_W / 2, d.CX + xc + d.LIP_W / 2) for xc in d.LIP_XS])
